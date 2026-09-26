@@ -178,6 +178,22 @@ function ensureStyle() {
 }
 
 function secPerBeat(tempo) { return 60 / tempo.bpm; }
+
+/**
+ * The lead-in the audio ACTUALLY has, in SOURCE seconds: clock.pre_roll_seconds
+ * + manifest.effective_pre_roll_beats, then clamped to what exists before
+ * start_s exactly as clock.Render.effective_pre_roll_s / renderClock do. 0 with
+ * no tempo (never a divide-by-zero).
+ *
+ * FOUND LIVE 2026-09-26, for-my-grana/46b90340 (start_s 0.0) at 65%: unclamped,
+ * the playhead held in "Lead-in" for 3.3s over a render with no lead-in, then
+ * trailed the audio by that much all lap.
+ */
+export function sectionPreRollSourceSeconds(section, payload) {
+  if (!(payload.tempo.bpm > 0)) return 0;
+  const beats = section.lead_in_beats ?? payload.practice.pre_roll_beats;
+  return Math.max(0, Math.min(beats * secPerBeat(payload.tempo), section.start_s));
+}
 function beatsPerBar(tempo) {
   const n = parseInt(String(tempo.time_signature).split('/')[0], 10);
   return Number.isFinite(n) && n > 0 ? n : 4;
@@ -761,15 +777,8 @@ export function mount(el, payload) {
   // over whatever the next screen is doing."
   let unmounted = false;
 
-  // Mirrors clock.pre_roll_seconds + manifest.effective_pre_roll_beats
-  // (Phase 1, G2): SOURCE seconds, 0 with no tempo (never a divide-by-
-  // zero -- secPerBeat(payload.tempo) alone would be Infinity/NaN at
-  // bpm<=0), section.lead_in_beats overriding the song's pre_roll_beats
-  // when set.
   function preRollSourceSeconds() {
-    const beats = section.lead_in_beats ?? payload.practice.pre_roll_beats;
-    if (!(payload.tempo.bpm > 0)) return 0;
-    return beats * secPerBeat(payload.tempo);
+    return sectionPreRollSourceSeconds(section, payload);
   }
   /**
    * The speed the room is ACTUALLY playing, which is not `speedPct` while a
