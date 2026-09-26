@@ -59,22 +59,19 @@
  * stretched section. CLAUDE.md's two-clock rule: this is the boundary, and
  * it is the only place in the metronome where the conversion happens.
  *
- * Mirrors `clock.to_playback` exactly — `(t - (start_s -
- * effective_pre_roll_s)) / speed` — with `clock.preRollS` already the
- * EFFECTIVE (clamped) lead-in, which is what `player.renderClock` returns.
+ * The conversion itself is `player.renderClock().toPlayback` -- never
+ * re-derived here.
  *
  * A beat earlier than the rendered lead-in comes back negative rather than
  * clamped: it names audio that was never rendered, and the scheduler drops
  * it. Clamping would pile those beats onto sample 0 as a flam.
  *
  * @param {number[]} beatsSourceS
- * @param {{startS: number}} section
- * @param {{speed: number, preRollS: number}} clock - player.renderClock()'s
+ * @param {{toPlayback: (s: number) => number}} clock - player.renderClock()'s
  * @returns {number[]} playback seconds, same order
  */
-export function beatsToPlayback(beatsSourceS, section, clock) {
-  const origin = section.startS - clock.preRollS;
-  return beatsSourceS.map((t) => (t - origin) / clock.speed);
+export function beatsToPlayback(beatsSourceS, clock) {
+  return beatsSourceS.map(clock.toPlayback);
 }
 
 /**
@@ -266,7 +263,7 @@ export class Metronome {
   setBeats(beatsSourceS, section, clock, multiplier = 1) {
     this._clock = clock;
     const effective = subdivideBeats(beatsSourceS || [], multiplier);
-    this._beats = beatsToPlayback(effective, section, clock)
+    this._beats = beatsToPlayback(effective, clock)
       .filter((t) => t >= 0 && t <= clock.loopEnd);
     this.resync();
   }

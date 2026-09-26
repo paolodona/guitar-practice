@@ -112,7 +112,7 @@ test('the debounce window is stated as a number, not left to a literal at the ca
 // ---- 2. one clock, and it is the engine's ------------------------------
 
 test('the cosmetic playback clocks are derived from the audible speed', () => {
-  for (const fn of ['preRollPlaybackSeconds', 'loopDurationPlayback']) {
+  for (const fn of ['loopDurationPlayback']) {
     const start = src.indexOf(`function ${fn}()`);
     assert.ok(start !== -1, `no ${fn}()`);
     const body = src.slice(start, src.indexOf('\n  }', start));
@@ -167,7 +167,6 @@ test('the ladder advances on the engine rung event, not on the press', () => {
   const body = src.slice(start, src.indexOf('\n  }', start));
   assert.ok(body.includes('ladder.setSpeed'), 'onRung() should own the ladder speed');
   assert.ok(body.includes('detail.pending'), 'a pending rung must not drag the ladder backwards');
-  assert.ok(body.includes('beginLap()'), 'a swap lands at a seam — re-freeze the lap estimate there');
   assert.ok(src.includes("addEventListener('rung'"), 'nothing subscribes to the rung event');
 });
 

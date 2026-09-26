@@ -709,10 +709,11 @@ await test('pause adopts a pending swap instead of discarding it (#4)', async ()
   assert.ok(Math.abs(engine.sourcePosition() - 63) < 1e-9);
 });
 
-await test('sourcePosition answers 0 before anything is loaded', async () => {
+await test('sourcePosition answers null (unknown) before anything is loaded', async () => {
   // FOUND BY REVIEW: the guard was after the dereference, so this threw.
+  // null, not 0: the screen holds the playhead rather than guess.
   const engine = new BufferEngine(new FakeContext());
-  assert.equal(engine.sourcePosition(), 0);
+  assert.equal(engine.sourcePosition(), null);
   assert.equal(engine.position(), 0);
 });
 

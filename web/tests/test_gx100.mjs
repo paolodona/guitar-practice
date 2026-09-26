@@ -213,13 +213,18 @@ test('practice.js\'s section load resolves and sends the applicable patch', () =
 // already divides a source duration by the speed ratio to get a playback
 // duration; going the other way (playback elapsed -> source elapsed) means
 // multiplying by that same ratio.
-test('practice.js\'s tick() re-resolves the patch every frame while playing, same as song.js\'s playheadTick, converting playback time to source time', () => {
+//
+// Since 2026-09-26 there is no conversion left here to get wrong: the engine
+// reports SOURCE seconds (sourcePosition()), the clock patch_changes is in.
+test('practice.js\'s tick() re-resolves the patch every frame while playing, from the engine\'s SOURCE position', () => {
   const match = practiceSrc.match(/function tick\(ts\) \{[\s\S]*?\n  \}/);
   assert.ok(match, 'tick not found in practice.js -- has it been renamed?');
+  assert.ok(match[0].includes('engine.sourcePosition()'), 'tick() should read the engine\'s source-seconds position');
   assert.ok(
-    /applyPatchAt\(section\.start_s \+ Math\.max\(0, elapsed\) \* \(audibleSpeedPct\(\) \/ 100\)\)/.test(match[0]),
-    'tick() must call applyPatchAt with the current SOURCE position, converting playback-time `elapsed` to source seconds via audibleSpeedPct() (section.start_s + elapsed * ratio), not add the two clocks directly',
+    /applyPatchAt\(Math\.max\(section\.start_s, s\)\)/.test(match[0]),
+    'tick() must resolve the patch at the source position, clamped to the section start during the lead-in',
   );
+  assert.ok(!match[0].includes('audibleSpeedPct'), 'no playback-time arithmetic belongs in tick() any more');
 });
 
 test('the patch-change lane commits through POST /api/patch-change, not a second write path', () => {

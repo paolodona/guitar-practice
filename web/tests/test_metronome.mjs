@@ -39,8 +39,10 @@ function approx(actual, expected, tolerance = 1e-6, message = '') {
 // from 4 (the lead-in, doubled by the stretch) to 64 - 0.01 (the baked
 // crossfade). renderClock()'s own arithmetic, spelled out here so this
 // file does not depend on player.js to state its own fixture.
-const CLOCK = { speed: 0.5, loopStart: 4, loopEnd: 63.99, total: 64, lap: 59.99, preRollS: 2 };
-const SECTION = { startS: 60, endS: 90 };
+const CLOCK = {
+  speed: 0.5, loopStart: 4, loopEnd: 63.99, total: 64, lap: 59.99, preRollS: 2,
+  toPlayback: (s) => (s - 58) / 0.5, // origin = 60 - 2
+};
 
 // ---------------------------------------------------------------------------
 // beatsToPlayback — source seconds (what the fit and song.yaml are in) to
@@ -48,22 +50,22 @@ const SECTION = { startS: 60, endS: 90 };
 // ---------------------------------------------------------------------------
 
 test('a beat at the section start lands at the end of the lead-in', () => {
-  const [p] = beatsToPlayback([60], SECTION, CLOCK);
+  const [p] = beatsToPlayback([60], CLOCK);
   approx(p, 4, 1e-9, 'the section starts where the lead-in ends:');
 });
 
 test('a beat inside the lead-in lands before loopStart, not at a negative time', () => {
-  const [p] = beatsToPlayback([59], SECTION, CLOCK);
+  const [p] = beatsToPlayback([59], CLOCK);
   approx(p, 2, 1e-9);
 });
 
 test('slowing down pushes beats further apart, in playback seconds', () => {
-  const [a, b] = beatsToPlayback([60, 60.5], SECTION, CLOCK);
+  const [a, b] = beatsToPlayback([60, 60.5], CLOCK);
   approx(b - a, 1.0, 1e-9, 'half a source second at 50% is a whole playback second:');
 });
 
 test('a beat before the rendered lead-in is simply negative -- callers drop it', () => {
-  const [p] = beatsToPlayback([57], SECTION, CLOCK);
+  const [p] = beatsToPlayback([57], CLOCK);
   assert.ok(p < 0, 'nothing was rendered that early; the scheduler must not click it');
 });
 
@@ -100,7 +102,6 @@ test('an empty or missing list stays empty', () => {
 const BEATS = beatsToPlayback(
   // every beat of a 120bpm section from 59s (in the lead-in) to 90s
   Array.from({ length: 63 }, (_, i) => 59 + i * 0.5),
-  SECTION,
   CLOCK,
 );
 

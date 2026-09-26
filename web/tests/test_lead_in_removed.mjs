@@ -87,6 +87,6 @@ test('the BPM readout survives untouched -- #5 explicitly keeps it', () => {
 });
 
 test('pre-roll itself is untouched -- #5\'s narrower reading keeps the render\'s own lead-in audio', () => {
-  assert.ok(src.includes('preRollPlaybackSeconds'), 'the pre-roll cosmetic accounting should still exist');
-  assert.ok(src.includes('cosmeticPreRoll'), 'elapsed still tracks the real pre-roll audio playing before the section');
+  assert.ok(src.includes('preRollS: preRollSourceSeconds()'), 'the engine is still asked to play a lead-in');
+  assert.ok(src.includes("'Lead-in'"), 'the screen still says so while it plays');
 });

@@ -40,7 +40,9 @@
  * wraps `readPos` back to `loopStartFrame` and keeps feeding the same
  * never-finalized Rubber Band stream (rb_process's `final` argument is
  * always 0 here — a continuous stream is exactly what "loop" means to a
- * pull-driven stretcher). Each wrap posts `{type:'boundary', contextTime}`
+ * pull-driven stretcher). Each lap posts `{type:'boundary', contextTime}`
+ * once its end has been HEARD (`playPos`, not `readPos`, which leads the
+ * audio by the stretcher's latency)
  * to the main thread; player.js's RealtimeEngine turns that into a
  * `pass` event, or withholds one, per the pass-detection contract in its
  * own module doc — this file only reports "reached the end", it does
@@ -85,6 +87,9 @@
  * Worklet -> main: {type:'ready'} (once, after construction succeeds)
  *   {type:'boundary', contextTime} (once per completed lap, `loop: true` only)
  *   {type:'ended'} (once, `loop: false` only -- see below)
+ *   {type:'position', frame, contextTime, playing} (~every 23ms, and at once
+ *     after play/pause/seek/restart/setRatio): `frame` is the input frame
+ *     audible at `contextTime` -- RealtimeEngine.sourcePosition()'s input
  *
  * ---- seek (Phase 1.5, P1) ----
  * player.js converts the clicked position from absolute source seconds to
@@ -185,8 +190,35 @@ class RubberBandLooper extends AudioWorkletProcessor {
     this.toDrop = this.startDelay; // output frames still to discard before real audio begins
     this._feedSilence(this.preferredStartPad);
 
+    // The input frame the AUDIBLE output corresponds to. `readPos` leads it
+    // by whatever the stretcher is holding; once the warm-up is dropped,
+    // every real output frame advances this by 1/timeRatio input frames.
+    // This, not readPos, decides the lap boundary and the reported position.
+    this.timeRatio = o.timeRatio;
+    this.playPos = 0;
+    this.quantaSinceReport = 0;
+
     this.port.onmessage = (e) => this._onMessage(e.data);
     this.port.postMessage({ type: 'ready' });
+    this._reportPosition();
+  }
+
+  _reportPosition() {
+    this.quantaSinceReport = 0;
+    this.port.postMessage({ type: 'position', frame: this.playPos, contextTime: currentTime, playing: this.playing });
+  }
+
+  /** Advance the audible position by `got` real output frames, wrapping the
+   *  lap (and posting its boundary) when the end has actually been heard. */
+  _advancePlayPos(got) {
+    this.playPos += got / this.timeRatio;
+    if (this.playPos < this.sourceLen) return;
+    if (!this.loop) {
+      this.playPos = this.sourceLen;
+      return;
+    }
+    this.playPos = this.loopStartFrame + (this.playPos - this.sourceLen);
+    this.port.postMessage({ type: 'boundary', contextTime: currentTime });
   }
 
   _refresh() {
@@ -238,8 +270,9 @@ class RubberBandLooper extends AudioWorkletProcessor {
       n -= k;
       if (this.readPos >= this.sourceLen) {
         if (this.loop) {
+          // No boundary here: this is the INPUT wrapping, ahead of the
+          // audio by the stretcher's latency. _advancePlayPos posts it.
           this.readPos = this.loopStartFrame;
-          this.port.postMessage({ type: 'boundary', contextTime: currentTime });
         } else {
           this.x.rb_process(this.rb, this.inPtrs, 0, 1); // final -- flush what's left inside Rubber Band
           this.ended = true;
@@ -253,9 +286,11 @@ class RubberBandLooper extends AudioWorkletProcessor {
     switch (msg.type) {
       case 'play':
         this.playing = true;
+        this._reportPosition();
         break;
       case 'pause':
         this.playing = false;
+        this._reportPosition();
         break;
       case 'restart':
         // Back to the true beginning, pre-roll included, with a fresh
@@ -263,6 +298,7 @@ class RubberBandLooper extends AudioWorkletProcessor {
         // the old position's content cannot smear into the new one.
         this.x.rb_reset(this.rb);
         this.readPos = 0;
+        this.playPos = 0;
         this.toDrop = this.startDelay;
         this.ended = false; // R1: a restarted non-looping source can end again
         this.endedPosted = false;
@@ -272,6 +308,7 @@ class RubberBandLooper extends AudioWorkletProcessor {
         // anyway -- player.js's RealtimeEngine.restartSection() now sends
         // the caller's actual playing state instead of assuming one.
         this.playing = msg.playing !== false;
+        this._reportPosition();
         break;
       case 'seek': {
         // Authoritative clamp -- player.js clamps too (against the section's
@@ -281,14 +318,18 @@ class RubberBandLooper extends AudioWorkletProcessor {
         const clamped = Math.max(0, Math.min(this.sourceLen - 1, msg.frame | 0));
         this.x.rb_reset(this.rb);
         this.readPos = clamped;
+        this.playPos = clamped;
         this.toDrop = this.startDelay;
         this.ended = false; // R1: seeking back into range un-ends a non-looping source
         this.endedPosted = false;
         this._feedSilence(this.preferredStartPad);
+        this._reportPosition();
         break;
       }
       case 'setRatio':
         this.x.rb_set_time_ratio(this.rb, msg.ratio);
+        this.timeRatio = msg.ratio;
+        this._reportPosition();
         break;
       case 'setPitch':
         this.x.rb_set_pitch_scale(this.rb, msg.scale);
@@ -320,6 +361,10 @@ class RubberBandLooper extends AudioWorkletProcessor {
       for (let c = 0; c < out.length; c++) out[c].fill(0);
       return true;
     }
+
+    // ~23ms at 128-frame quanta: often enough that the main thread's
+    // extrapolation between reports is tiny, rare enough to cost nothing.
+    if (++this.quantaSinceReport >= 8) this._reportPosition();
 
     let filled = 0;
     let guard = 0;
@@ -360,6 +405,7 @@ class RubberBandLooper extends AudioWorkletProcessor {
           for (let i = 0; i < got; i++) dst[filled + i] = this.HEAPF32[base + i];
         }
         filled += got;
+        this._advancePlayPos(got);
       }
     }
     for (let c = 0; c < out.length; c++) {

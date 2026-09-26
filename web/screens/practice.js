@@ -62,21 +62,15 @@
  *    practice, since the engine and the displayed number are already
  *    correct locally regardless of whether the write lands.
  *
- * 3. Playback PROGRESS (the one 0-1 fraction driving the ring, the
- *    waveform's clip-path and the playhead) is read from the engine when
- *    the engine can answer, and estimated when it cannot. `BufferEngine`
- *    (the practice engine since Phase 2) answers exactly: a native loop's
- *    position is arithmetic — start time, elapsed AudioContext time,
- *    wrapped at the loop points — so `tick()` reads `engine.position()`
- *    and the ring is truth, not a guess.
- *    `RealtimeEngine` still has no position, deliberately: the only
- *    position inside it is the worklet's `readPos`, the next SOURCE frame
- *    fed to the stretcher, which leads the audible output by whatever the
- *    stretcher currently holds. Reporting that as "where you are" would be
- *    confidently wrong by a variable margin, which is worse than a
- *    wall-clock estimate that is honestly approximate. So when that engine
- *    is in use (the fallback path, no render cache), this screen keeps its
- *    own estimate, resynced to 0 at every 'pass'.
+ * 3. Playback PROGRESS -- the ring, the waveform's clip-path, the playhead,
+ *    the "Lead-in" label and the GX-100 patch timeline -- is drawn from ONE
+ *    number: `engine.sourcePosition()`, where the audible output is, in
+ *    SOURCE seconds. Every engine answers it (BufferEngine exactly, from its
+ *    native loop's arithmetic; RealtimeEngine from the worklet's audible-frame
+ *    reports) or answers null while it cannot, and then the playhead holds at
+ *    the top of what will play rather than guessing. This screen keeps no
+ *    position, lap duration or pre-roll clock of its own: every one it used
+ *    to keep drifted from the engine's at least once.
  *    Neither path ever re-derives "was this a pass": player.js owns that
  *    exclusively and this screen never counts a rep from its own timer.
  *
@@ -194,6 +188,21 @@ export function sectionPreRollSourceSeconds(section, payload) {
   const beats = section.lead_in_beats ?? payload.practice.pre_roll_beats;
   return Math.max(0, Math.min(beats * secPerBeat(payload.tempo), section.start_s));
 }
+
+/**
+ * The ring/playhead fraction and the lead-in flag for a SOURCE-seconds
+ * position -- the whole of what the screen draws from the engine's clock.
+ * @param {number} sourceS
+ * @param {{start_s: number, end_s: number}} section
+ * @returns {{p: number, leadIn: boolean}}
+ */
+export function progressAt(sourceS, section) {
+  const span = section.end_s - section.start_s;
+  if (sourceS < section.start_s) return { p: 0, leadIn: true };
+  if (!(span > 0)) return { p: 0, leadIn: false };
+  return { p: Math.min(1, (sourceS - section.start_s) / span), leadIn: false };
+}
+
 function beatsPerBar(tempo) {
   const n = parseInt(String(tempo.time_signature).split('/')[0], 10);
   return Number.isFinite(n) && n > 0 ? n : 4;
@@ -751,14 +760,13 @@ export function mount(el, payload) {
 
   // The engine's three bindings, declared HERE rather than beside
   // ensureEngine() (further down, under "the engine") because
-  // audibleSpeedPct() reads `engineReady`/`engine` and mount()'s own
-  // `let cosmeticPreRoll = preRollPlaybackSeconds()` calls it while the
-  // screen is still being built. `let` is not hoisted-and-initialised the
-  // way `function` is, so declaring them below that line put them in the
-  // temporal dead zone at mount: "Cannot access 'engineReady' before
+  // audibleSpeedPct() reads `engineReady`/`engine` and anything mount()
+  // runs while the screen is still being built may call it. `let` is not
+  // hoisted-and-initialised the way `function` is, so declaring them lower
+  // down once put them in the temporal dead zone at mount: "Cannot access 'engineReady' before
   // initialization", thrown inside route()'s promise -- a blank screen and
   // one console line (FOUND LIVE 2026-09-12, Paolo). Nothing may move
-  // these below the first cosmetic-clock call.
+  // these further down.
   let engine = null;
   let engineReady = false;
   let engineInitPromise = null;
@@ -798,9 +806,6 @@ export function mount(el, payload) {
   function audibleSpeedPct() {
     if (engineReady && engine && typeof engine.speedPct === 'number') return engine.speedPct;
     return speedPct;
-  }
-  function preRollPlaybackSeconds() {
-    return preRollSourceSeconds() / (audibleSpeedPct() / 100);
   }
 
   // isolate_guitar's own clamp (separate.py): the clip it caches covers
@@ -1120,13 +1125,9 @@ export function mount(el, payload) {
     guitarBusy = true;
     // Separation (a fresh clip, first time) can take many seconds, and no
     // audio reaches the speakers for the whole `await` below -- engine.play()
-    // below is the first sound once it resolves. `playing` drives BOTH
-    // tick()'s wall-clock `elapsed` advance and the play/pause foot icon
-    // (renderFootIcon's doc, above), so leaving it true here silently
-    // advanced the cosmetic playhead/pass-% ring (and could even cross a
-    // loop boundary) while the room was actually silent -- caught live
-    // 2026-09-06. Drop it to false for the duration; restored to `wasPlaying`
-    // once the swap (or its revert) settles, whether or not it succeeded.
+    // below is the first sound once it resolves. Show it as paused for the
+    // duration (caught live 2026-09-06); restored to `wasPlaying` once the
+    // swap (or its revert) settles, whether or not it succeeded.
     if (wasPlaying) {
       playing = false;
       renderFootIcon();
@@ -1140,8 +1141,6 @@ export function mount(el, payload) {
       if (unmounted) return;
       engine.setSpeedPct(speedPct);
       engine.setSemitones(shift);
-      beginLap();
-      elapsed = -cosmeticPreRoll;
       if (wasPlaying) engine.play();
     } catch (err) {
       if (unmounted) return;
@@ -1155,8 +1154,6 @@ export function mount(el, payload) {
         if (unmounted) return;
         engine.setSpeedPct(speedPct);
         engine.setSemitones(shift);
-        beginLap();
-        elapsed = -cosmeticPreRoll;
         if (wasPlaying) engine.play();
       } catch (revertErr) {
         if (unmounted) return;
@@ -1182,34 +1179,12 @@ export function mount(el, payload) {
     return (section.end_s - section.start_s) / (audibleSpeedPct() / 100);
   }
 
-  // Cosmetic-only durations for the ring/waveform/playhead estimate (module
-  // doc, decision 3), FROZEN at the start of each lap rather than
-  // recomputed live from speedPct on every frame.
-  //
-  // FOUND LIVE 2026-09-05: engine.setSpeedPct() takes effect immediately
-  // (correct -- this is the real-time "exploring" engine, ratio changes are
-  // meant to be instant), but currentP()'s dur used to call
-  // loopDurationPlayback() straight off the live speedPct while `elapsed`
-  // keeps counting real wall-clock time since the last genuine 'pass'. A
-  // mid-lap speed_up shrinks that recomputed dur immediately, so
-  // `elapsed % dur` wraps -- the ring/waveform/playhead visually snap back
-  // to 0 -- well before the real engine actually reaches the section end.
-  // That reads as "it looped and didn't record a rep, then looped again a
-  // few seconds later", but no pass was missed: onPass()/POST /api/rep are
-  // driven only by the engine's genuine 'pass' event (worklet.js's
-  // input-position-driven boundary, unaffected by ratio), which is why the
-  // ledger stayed correct throughout. Freezing dur per-lap means a speed
-  // change only reshapes the NEXT lap's cosmetic estimate, matching what
-  // the engine itself does (the current lap keeps whatever timing its
-  // already-fed audio implies).
-  let cosmeticPreRoll = preRollPlaybackSeconds();
-  let cosmeticLoopDur = loopDurationPlayback();
-  function beginLap() {
-    cosmeticPreRoll = preRollPlaybackSeconds();
-    cosmeticLoopDur = loopDurationPlayback();
+  // Where the audible output is, in SOURCE seconds (module doc, decision 3).
+  // Before any engine has answered, the top of what will play.
+  function sourcePos() {
+    const s = engineReady ? engine.sourcePosition() : null;
+    return s ?? (section.start_s - preRollSourceSeconds());
   }
-
-  let elapsed = -cosmeticPreRoll;
 
   // ---- #3: the GX-100 patch-change timeline, resolved against wherever
   // the loop actually is right now ----
@@ -1481,10 +1456,7 @@ export function mount(el, payload) {
   // decision 3, for why this is a local wall-clock estimate rather than
   // read from the engine. ----
   function currentP() {
-    if (elapsed < 0) return 0;
-    const dur = cosmeticLoopDur;
-    if (dur <= 0) return 0;
-    return Math.min(1, (elapsed % dur) / dur);
+    return progressAt(sourcePos(), section).p;
   }
 
   const durationS = payload.recording.duration_s;
@@ -1537,13 +1509,10 @@ export function mount(el, payload) {
     playheadEl.style.left = `${p * 100}%`;
     playheadCapEl.style.left = `${p * 100}%`;
 
-    // Eyebrow text tracks `elapsed`'s sign continuously (it flips the
-    // instant the pre-roll ends, mid-frame) so it belongs here, not in the
-    // discrete-event render below, even though it is otherwise a "static
-    // until something happens" label. #5 removed the count-in overlay, not
-    // the pre-roll audio itself (the render still plays it) or this label
-    // -- "Lead-in" is still the honest word for what is currently audible.
-    eyebrowEl.textContent = advancing ? 'Ladder advanced' : (elapsed < 0 ? 'Lead-in' : 'Practising');
+    // Per-frame, not in renderDiscrete: it flips the instant the lead-in
+    // ends. #5 removed the count-in overlay, not the lead-in audio itself.
+    const { leadIn } = progressAt(sourcePos(), section);
+    eyebrowEl.textContent = advancing ? 'Ladder advanced' : (leadIn ? 'Lead-in' : 'Practising');
     eyebrowEl.style.color = advancing ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
   }
 
@@ -1638,11 +1607,7 @@ export function mount(el, payload) {
   // ---- Phase 1.5, P2: waveform click-to-seek ----
   // Click position -> fraction of the visible window (view(), the SAME
   // view math the ring/playhead already use) -> source seconds ->
-  // engine.seek() (P1). The local wall-clock estimate (module doc,
-  // decision 3) gains a new sync point here, alongside 'pass' (onPass's
-  // own `elapsed = 0`, above): a seek resets `elapsed` to the clicked
-  // fraction IMMEDIATELY (renderCheap() called synchronously, not left
-  // for the next tick() frame), same pattern, same reason. Never itself
+  // engine.seek() (P1), redrawn at once rather than on the next frame. Never itself
   // counts a rep -- seekToClientX below touches neither `repCount` nor
   // `/api/rep` (asserted directly, as a lint-style check against its own
   // source -- see web/tests/test_practice_seek.mjs), and engine.seek()
@@ -1650,14 +1615,13 @@ export function mount(el, payload) {
   // than producing one.
   waveHost.addEventListener('pointerdown', (e) => seekToClientX(e.clientX));
   function seekToClientX(clientX) {
-    if (elapsed < 0) return; // lead-in -- the overlay already blocks this click in practice
+    if (progressAt(sourcePos(), section).leadIn) return; // not during the lead-in
     const rect = waveHost.getBoundingClientRect();
-    const { sourceS, frac } = computeSeekPosition(clientX, rect, view());
+    const { sourceS } = computeSeekPosition(clientX, rect, view());
     if (engineReady) {
       try { engine.seek(sourceS); } catch { /* no node yet -- nothing to seek */ }
     }
     if (metronome) metronome.resync();
-    elapsed = frac * cosmeticLoopDur;
     renderCheap();
   }
 
@@ -1810,9 +1774,7 @@ export function mount(el, payload) {
    *
    *  - the ladder's own speed, so a clean rep is credited to the rung the
    *    recording was really playing at;
-   *  - the cosmetic lap durations, re-frozen here as well as at a pass,
-   *    because a swap lands AT a seam and the lap that begins there is the
-   *    first one in the new clock.
+   *  - the metronome's timing, re-read through the new clock.
    */
   function onRung(detail) {
     // Only once the press has LANDED. While `pending` is true the engine is
@@ -1820,7 +1782,6 @@ export function mount(el, payload) {
     // `onPass`'s auto-advance moves the ladder itself at a seam, and that
     // advance is already correct for the lap that just finished.
     if (!detail.pending && detail.speedPct !== ladder.speed) ladder.setSpeed(detail.speedPct);
-    beginLap();
     // The rung that just became audible stretched every beat with it. The
     // beats themselves are source seconds and did not move -- only the
     // clock they are read through -- so this is a re-time, never a re-fit.
@@ -1835,7 +1796,6 @@ export function mount(el, payload) {
   }
 
   function onPass() {
-    elapsed = 0;
     // The ladder decides whether this lap counted and whether it moved the
     // rung -- and it can only ever be asked here, at a seam the ENGINE
     // reported (player.js owns what a pass is; this screen never counts one
@@ -1880,10 +1840,6 @@ export function mount(el, payload) {
         renderDiscrete();
       }, 4000);
     }
-    // A fresh lap starts now (whatever speedPct is in effect this instant --
-    // possibly just bumped by the ladder advance above) -- freeze the
-    // cosmetic estimate for it. See beginLap()'s doc.
-    beginLap();
     renderDiscrete();
   }
 
@@ -1898,42 +1854,15 @@ export function mount(el, payload) {
   // play_pause below), and was already doing everything this dead copy
   // attempted, correctly.
 
-  // ---- playback progress: engine truth when there is any, else the local
-  // wall-clock estimate (module doc, decision 3) ----
+  // ---- per-frame redraw; the engine owns the position (module doc, decision 3) ----
   let rafId = null;
-  let lastTs = null;
   let lastWaveDrawTs = 0;
   function tick(ts) {
     if (playing) {
-      // BufferEngine knows exactly where it is -- a native loop's position
-      // is arithmetic (start time, elapsed context time, wrapped at the
-      // loop points), not a guess -- so read it rather than integrating
-      // requestAnimationFrame deltas that drift under load and reset only
-      // at each 'pass'. `position()` is in the render's own playback
-      // seconds with the lead-in at the head, so subtracting the pre-roll
-      // gives exactly what `elapsed` means here: seconds since the section
-      // started, negative during the lead-in.
-      if (engineReady && typeof engine.position === 'function') {
-        elapsed = engine.position() - cosmeticPreRoll;
-      } else if (lastTs != null) {
-        elapsed += (ts - lastTs) / 1000;
-      }
-      lastTs = ts;
-      // Two clocks (CLAUDE.md): `elapsed` is playback time, source seconds
-      // is what `patch_changes` is keyed on -- converted right here, at
-      // the boundary, same as everywhere else that crosses between them.
-      // FOUND LIVE 2026-09-26, for-my-grana/46b90340: this used to add
-      // `elapsed` straight onto `section.start_s` with no ratio, which is
-      // only correct at 100% -- below that, playback time runs slower
-      // than source time (loopDurationPlayback's own source_dur/ratio
-      // shape, inverted here: source_covered = elapsed * ratio), so the
-      // patch fired early relative to where the loop actually was, worse
-      // the slower the section played. Clamped at 0 so the pre-roll
-      // (elapsed < 0) still resolves to the section's own start rather
-      // than to whatever sits before it.
-      applyPatchAt(section.start_s + Math.max(0, elapsed) * (audibleSpeedPct() / 100));
-    } else {
-      lastTs = null;
+      // `patch_changes` are source seconds, and so is the position. The
+      // lead-in resolves to the section's own start, not whatever precedes it.
+      const s = engineReady ? engine.sourcePosition() : null;
+      if (s != null) applyPatchAt(Math.max(section.start_s, s));
     }
     renderCheap();
     if (ts - lastWaveDrawTs > 66) {
@@ -2042,8 +1971,6 @@ export function mount(el, payload) {
       // Playback jumped; anything already scheduled belongs to the lap
       // that no longer exists. The next tick re-reads the position.
       if (metronome) metronome.resync();
-      beginLap();
-      elapsed = -cosmeticPreRoll;
       advancing = false;
       clearTimeout(advanceTimer);
       renderDiscrete();

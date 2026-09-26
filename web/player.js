@@ -311,6 +311,9 @@ export class RealtimeEngine extends EventTarget {
     // module doc and _onBoundary() below for the full state machine.
     this._qualified = false;
     this._destroyed = false;
+    /** The worklet's latest {frame, contextTime, playing}: the input frame
+     *  audible at that AudioContext time. See sourcePosition(). */
+    this._report = null;
   }
 
   /**
@@ -359,6 +362,9 @@ export class RealtimeEngine extends EventTarget {
     this._sampleRate = sr;
     this._sliceStartS = sliceStartS;
     this._sliceEndS = sliceEndS;
+    this._loopStartFrame = loopStartFrame;
+    this._sliceFrames = endFrame - rawStartFrame;
+    this._report = null;
 
     const channels = decoded.numberOfChannels;
     const source = [];
@@ -506,6 +512,7 @@ export class RealtimeEngine extends EventTarget {
   restartSection(playing) {
     this._requireNode('restartSection');
     this._node.port.postMessage({ type: 'restart', playing: playing !== false });
+    this._report = { frame: 0, contextTime: this.ctx.currentTime, playing: playing !== false };
     this._qualified = true; // back at the true beginning -- a fresh window starts now
   }
 
@@ -525,7 +532,35 @@ export class RealtimeEngine extends EventTarget {
     const clampedS = Math.min(this._sliceEndS, Math.max(this._sliceStartS, sourceSeconds));
     const frame = Math.round((clampedS - this._sliceStartS) * this._sampleRate);
     this._node.port.postMessage({ type: 'seek', frame });
+    // Reflected at once: the worklet's own report is one message away, and
+    // extrapolating the pre-seek one would jump the playhead back for it.
+    this._report = { frame, contextTime: this.ctx.currentTime, playing: !!this._report?.playing };
     this._qualified = false;
+  }
+
+  /**
+   * Where the AUDIBLE output is, in SOURCE seconds, or null before the
+   * worklet has reported. The worklet counts real output frames at the
+   * current time ratio (worklet.js's playPos), so this lags its read
+   * pointer by exactly what the stretcher is holding -- which is the
+   * difference between the playhead and the music. Between ~23ms reports it
+   * extrapolates at the current speed, wrapping at the loop the same way the
+   * worklet does.
+   * @returns {number | null}
+   */
+  sourcePosition() {
+    const r = this._report;
+    if (!r || !this._sampleRate) return null;
+    let frame = r.frame;
+    if (r.playing) frame += (this.ctx.currentTime - r.contextTime) * this._sampleRate * (this._speedPct / 100);
+    const len = this._sliceFrames;
+    if (frame >= len) {
+      const lap = len - this._loopStartFrame;
+      frame = this._section?.loop === false || lap <= 0
+        ? len
+        : this._loopStartFrame + ((frame - len) % lap);
+    }
+    return this._sliceStartS + frame / this._sampleRate;
   }
 
   /** Tear down the audio graph and worklet. No further events fire after this. */
@@ -567,6 +602,8 @@ export class RealtimeEngine extends EventTarget {
   _onWorkletMessage(msg, onReady) {
     if (msg.type === 'ready') {
       onReady();
+    } else if (msg.type === 'position') {
+      this._report = msg;
     } else if (msg.type === 'boundary') {
       this._onBoundary();
     } else if (msg.type === 'ended') {
@@ -627,16 +664,30 @@ export class RealtimeEngine extends EventTarget {
 export function renderClock(section, speedPct) {
   const speed = speedPct / 100;
   const crossfadeS = (section.crossfadeMs ?? 10) / 1000;
-  // `clock.Render.effective_pre_roll_s`, mirrored: the server cuts
-  // [max(0, start_s - pre_roll_s), end_s], so a section 0.5s into a
-  // recording has 0.5s of lead-in however many beats the song asks for.
-  // FOUND BY REVIEW 2026-09-07 -- without the clamp every lap of such a
-  // section began late and loopEnd pointed past the end of the buffer.
-  const preRollS = Math.max(0, Math.min(section.preRollS, section.startS));
+  const preRollS = effectivePreRollS(section.startS, section.preRollS);
   const loopStart = section.preRollEveryPass ? 0 : preRollS / speed;
   const total = (preRollS + (section.endS - section.startS)) / speed;
   const loopEnd = total - crossfadeS;
-  return { speed, loopStart, loopEnd, total, lap: loopEnd - loopStart, crossfadeS, preRollS };
+  // Source seconds at playback t=0 -- clock.to_playback/to_source's offset.
+  const origin = section.startS - preRollS;
+  return {
+    speed, loopStart, loopEnd, total, lap: loopEnd - loopStart, crossfadeS, preRollS, origin,
+    /** clock.to_playback: SOURCE seconds -> PLAYBACK seconds in this render. */
+    toPlayback: (sourceS) => (sourceS - origin) / speed,
+    /** clock.to_source: PLAYBACK seconds in this render -> SOURCE seconds. */
+    toSource: (playbackS) => playbackS * speed + origin,
+  };
+}
+
+/**
+ * `clock.Render.effective_pre_roll_s`: the lead-in that actually exists. The
+ * server cuts [max(0, start_s - pre_roll_s), end_s], so a section 0.5s into a
+ * recording has 0.5s of lead-in however many beats the song asks for.
+ * FOUND BY REVIEW 2026-09-07, and again LIVE 2026-09-26 when the practice
+ * screen had its own unclamped copy -- use this, never re-derive it.
+ */
+export function effectivePreRollS(startS, preRollS) {
+  return Math.max(0, Math.min(preRollS, startS));
 }
 
 /**
@@ -897,12 +948,10 @@ export class BufferEngine extends EventTarget {
   /** `position()` converted back to SOURCE seconds — the recording's own
    *  clock, what the waveform and the section boundaries are in. */
   sourcePosition() {
-    // The guard comes FIRST: _clock() dereferences _section, so asking
-    // before a section is loaded used to throw instead of answering 0
-    // (found by review 2026-09-07).
-    if (!this._section) return 0;
-    const clock = this._clock();
-    return this.position() * clock.speed + (this._section.startS - clock.preRollS);
+    // null, not 0, before anything is loaded: "don't know" must not read as
+    // "at the top of the recording".
+    if (!this._section) return null;
+    return this._clock().toSource(this.position());
   }
   /** The shift currently loaded, in semitones. */
   get semitones() { return this._semitones; }
@@ -1009,14 +1058,12 @@ export class BufferEngine extends EventTarget {
       // SOURCE seconds, the same boundary crossing seek() already makes, so
       // resuming lands on the same instant in the recording rather than on
       // the same raw number re-read against a different clock.
-      const sourceS = playbackPos * activeClock.speed
-        + (this._section.startS - activeClock.preRollS);
+      const sourceS = activeClock.toSource(playbackPos);
       this._speedPct = swap.speedPct;
       this._semitones = swap.semitones;
       this._buffer = swap.buffer;
       const newClock = this._clock();
-      const playback = (sourceS - (this._section.startS - newClock.preRollS)) / newClock.speed;
-      this._position = Math.min(newClock.loopEnd, Math.max(0, playback));
+      this._position = Math.min(newClock.loopEnd, Math.max(0, newClock.toPlayback(sourceS)));
     } else {
       this._position = playbackPos;
     }
@@ -1094,11 +1141,7 @@ export class BufferEngine extends EventTarget {
   seek(sourceSeconds) {
     this._require('seek');
     const clock = this._clock();
-    const section = this._section;
-    // The render's own t=0 is start_s minus the pre-roll that actually
-    // exists -- clock.to_playback's exact arithmetic, via the same clamp.
-    const playback = (sourceSeconds - (section.startS - clock.preRollS)) / clock.speed;
-    const clamped = Math.min(clock.loopEnd, Math.max(0, playback));
+    const clamped = Math.min(clock.loopEnd, Math.max(0, clock.toPlayback(sourceSeconds)));
     const wasPlaying = this._playing;
     this._stopEverything();
     this._position = clamped;
@@ -1418,15 +1461,12 @@ export class BufferEngine extends EventTarget {
       // new render's loopEnd, where Web Audio plays to the end of the
       // buffer and stops rather than looping -- "the section looping for
       // the first few seconds and getting stuck".
-      const oldClock = this._clock();
-      const sourceS = this._position * oldClock.speed
-        + (this._section.startS - oldClock.preRollS);
+      const sourceS = this._clock().toSource(this._position);
       this._speedPct = speedPct;
       this._semitones = semitones;
       this._buffer = buffer;
       const newClock = this._clock();
-      const playback = (sourceS - (this._section.startS - newClock.preRollS)) / newClock.speed;
-      this._position = Math.min(newClock.loopEnd, Math.max(0, playback));
+      this._position = Math.min(newClock.loopEnd, Math.max(0, newClock.toPlayback(sourceS)));
       this._announceRung();
       return;
     }
@@ -2018,12 +2058,12 @@ export class HybridEngine extends EventTarget {
     }));
   }
 
-  /** `position()` converted to SOURCE seconds — passthrough to `_buffer`'s
-   *  own (RealtimeEngine has no honest position at all, see the class
-   *  doc; 0 matches BufferEngine.sourcePosition()'s own "nothing loaded"
-   *  default). */
+  /** SOURCE seconds from whichever engine is audible; null before load.
+   *  (RealtimeEngine's is an estimate good to a few ms -- fine for a
+   *  playhead, still not trusted to schedule a metronome click.) */
   sourcePosition() {
-    return this._active === 'buffer' ? this._buffer.sourcePosition() : 0;
+    if (!this._active) return null;
+    return this._activeEngine().sourcePosition();
   }
 
   /**
