@@ -33,7 +33,7 @@ C2's pass, so those were placeholders (0 / omitted) until now:
     GET  /api/stem/<slug>/<section>     -> the isolated guitar clip,
                                            RANGE-SERVED, isolating (blocking)
                                            on a miss (Phase 1.5, S3)         (S3)
-    GET  /api/render/<slug>/<section>?speed=&semitones=&source=mix|guitar
+    GET  /api/render/<slug>/<section>?speed=&semitones=&source=mix|guitar[&warm=1]
                                         -> the cache file, RANGE-SERVED;
                                            202 + {"rendering": true,
                                            "stage"?: "separating"|
@@ -1202,8 +1202,17 @@ class WoodshedHandler(BaseHTTPRequestHandler):
             self.repo, slug, section.id, speed_pct, semitones, fp, source=source
         )
 
+        # `warm=1`: build it if missing (202, as usual) but never send the
+        # audio -- the practice screen asks this at mount, before play.
+        warm = params.get("warm", ["0"])[0] == "1"
+
         if dest.is_file():
-            self._send_file(dest, "audio/flac")
+            if warm:
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+            else:
+                self._send_file(dest, "audio/flac")
             cfg = LadderConfig(
                 start_speed=(
                     section.start_speed if section.start_speed is not None

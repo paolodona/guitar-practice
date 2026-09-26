@@ -48,4 +48,12 @@ test('the screen keeps no position clock of its own', () => {
   }
 });
 
+test('mount warms the starting rung, so the first play rarely needs the live stretcher', () => {
+  const src = readFileSync(fileURLToPath(new URL('../screens/practice.js', import.meta.url)), 'utf8');
+  assert.ok(
+    src.includes('fetch(`${renderUrl(sectionLoadParams(), speedPct, shift)}&warm=1`)'),
+    'mount() should ask the server to build the render it is about to want',
+  );
+});
+
 process.exit(failures === 0 ? 0 : 1);

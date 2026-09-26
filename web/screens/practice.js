@@ -111,7 +111,7 @@
 import { currentSetlist, get, post } from '../app.js';
 import { drawWave, PRACTICE_WAVE_OPTS } from '../wave.js';
 import { computeGrid, drawGrid, sizeCanvas, computeSeekPosition, slicePeaksToWindow, viewX } from '../timeline.js';
-import { createEngine, renderClock } from '../player.js';
+import { createEngine, renderClock, renderUrl } from '../player.js';
 import { Metronome } from '../metronome.js';
 import { Ladder, nextRung, rungs } from '../ladder.js';
 import { ACTIONS, on, dispatch } from '../actions.js';
@@ -1872,6 +1872,13 @@ export function mount(el, payload) {
     rafId = requestAnimationFrame(tick);
   }
   rafId = requestAnimationFrame(tick);
+
+  // Start building the starting rung now, not on the first play press, so
+  // play usually lands on the sample-exact cache instead of the live
+  // stretcher. `warm=1` never sends the audio (server.py's `_render`).
+  fetch(`${renderUrl(sectionLoadParams(), speedPct, shift)}&warm=1`).catch(() => {
+    // best-effort: play() asks again and handles a cold cache itself
+  });
 
   // ---- action wiring (module doc, decision 4) ----
   // Every trigger — the foot chips and transpose buttons above (source

@@ -865,6 +865,45 @@ def test_api_render_returns_202_while_not_yet_cached(served, monkeypatch):
     release.set()  # let the background thread finish before the fixture tears down
 
 
+def test_api_render_warm_starts_a_missing_render_and_answers_202(served, monkeypatch):
+    # The practice screen asks for its starting rung at mount, before play is
+    # pressed, so the render is usually built by the time it is wanted.
+    import woodshed.render as render_module
+
+    base, _, slug = served
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render_section(repo_, song, section, speed_pct, semitones, **kw):
+        started.set()
+        release.wait(timeout=2.0)
+        return Path("fake.flac")
+
+    monkeypatch.setattr(render_module, "render_section", fake_render_section)
+    status, data = _get_json(base, f"/api/render/{slug}/solo-full?speed=60&semitones=0&warm=1")
+    assert status == 202
+    assert data == {"rendering": True}
+    assert started.wait(timeout=2.0), "warm did not start the render"
+    release.set()
+
+
+def test_api_render_warm_on_a_cache_hit_sends_no_audio(served, monkeypatch):
+    import woodshed.render as render_module
+
+    base, repo, slug = served
+    song = load_song(repo.song_dir(slug) / "song.yaml")
+    section = next(s for s in song.sections if s.id == "solo-full")
+    dest = _render_cache_path(repo, slug, section, 60.0, 0)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b"FAKE FLAC BYTES")
+    monkeypatch.setattr(render_module, "render_section", lambda *a, **kw: Path("unused"))
+
+    url = base + f"/api/render/{slug}/solo-full?speed=60&semitones=0&warm=1"
+    with urllib.request.urlopen(url) as response:
+        assert response.status == 204
+        assert response.read() == b""
+
+
 def test_api_render_unknown_section_is_404(served):
     base, _, slug = served
     with pytest.raises(urllib.error.HTTPError) as caught:
