@@ -166,3 +166,14 @@ def test_every_state_changing_api_route_refuses_a_foreign_origin(client, login) 
             if res.status_code != 403 or res.json().get("error") != "bad_origin":
                 unguarded.append((method.upper(), route, res.status_code))
     assert checked > 20 and unguarded == []
+
+
+def test_favicon_is_a_play_button_and_every_page_links_it(client) -> None:
+    # The browser asked for /favicon.ico on every load and got a 404 in the console.
+    res = client.get("/web/favicon.svg")
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("image/svg+xml")
+    assert "<path" in res.text and "E0913F" in res.text  # the accent-coloured play triangle
+    for page in ("/signin.html", "/web/index.html", "/web/join.html"):
+        body = client.get(page).text
+        assert '<link rel="icon" type="image/svg+xml" href="/web/favicon.svg">' in body, page

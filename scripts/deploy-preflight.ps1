@@ -35,7 +35,7 @@ Write-Host " OK" -ForegroundColor Green
 
 Write-Host "  [4/4] Git clean and pushed..." -NoNewline
 git fetch -q origin main
-$dirty = git status --porcelain
+$dirty = git status --porcelain -- . ":(exclude)songs" ":(exclude)setlists" ":(exclude)practice"  # owner data, never in the image
 $ahead = git rev-list --count origin/main..HEAD
 if ($dirty -or $ahead -ne "0") {
     Write-Host " WARNING" -ForegroundColor Yellow

@@ -18,7 +18,10 @@ $verifyPollIntervalSec = 5
 Set-Location (Join-Path $PSScriptRoot "..")
 
 git fetch -q origin main
-if (git status --porcelain) { Write-Host "Uncommitted changes: commit and push first." -ForegroundColor Red; exit 1 }
+# songs/, setlists/ and practice/ are the owner's own data: .dockerignore keeps them out of the image,
+# so edits there cannot make the deployed build differ from origin/main and must not block a deploy.
+$dirty = git status --porcelain -- . ":(exclude)songs" ":(exclude)setlists" ":(exclude)practice"
+if ($dirty) { Write-Host "Uncommitted changes: commit and push first." -ForegroundColor Red; $dirty | ForEach-Object { Write-Host "  $_" }; exit 1 }
 $ahead = git rev-list --count origin/main..HEAD
 if ($ahead -ne "0") { Write-Host "$ahead commit(s) not pushed: git push first." -ForegroundColor Red; exit 1 }
 $behind = git rev-list --count HEAD..origin/main
