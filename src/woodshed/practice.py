@@ -145,16 +145,37 @@ def next_up(
     setlist against itself for "urgency" needs a comparison point, and the
     other setlists on disk are it.
     """
-    reps = list(reps)
     now = now or _utcnow()
     is_next_gig = _is_next_gig_setlist(repo, setlist, now)
 
-    ranked: list[Ranked] = []
+    songs: list[manifest.Song] = []
     for entry in setlist.songs:
         song_path = repo.song_dir(entry.slug) / "song.yaml"
         if not song_path.is_file():
             continue
-        song = manifest.load_song(song_path)
+        songs.append(manifest.load_song(song_path))
+    return next_up_from(songs, reps, cfg, now=now, is_next_gig=is_next_gig)
+
+
+def next_up_from(
+    songs: Iterable[manifest.Song],
+    reps: Iterable[ledger.Rep],
+    cfg,
+    *,
+    now: datetime,
+    is_next_gig: bool,
+) -> list[Ranked]:
+    """The repo-free core of `next_up`: rank every section of *songs*.
+
+    Takes already-loaded songs and an already-decided `is_next_gig` (the one
+    input that needed the other setlists on disk), so a caller with a
+    different store -- the hosted database -- can feed it rows. Same formula
+    and ordering as `next_up`, which is now a thin wrapper over this.
+    """
+    reps = list(reps)
+
+    ranked: list[Ranked] = []
+    for song in songs:
         for section in song.sections:
             if section.full_song:
                 # A rep counter, not a practice target -- never the tool's

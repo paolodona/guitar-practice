@@ -139,7 +139,7 @@ export function mount(el, payload) {
 
 async function reload(el, slug, weeks) {
   const query = weeks > 0 ? `?weeks=${weeks}` : '?weeks=all';
-  const data = await get(`/api/progress/${encodeURIComponent(slug)}${query}`);
+  const data = await get(`/songs/${encodeURIComponent(slug)}/progress${query}`);
   render(el, { ...data, params: { slug }, selectedWeeks: weeks });
 }
 

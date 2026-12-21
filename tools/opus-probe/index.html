@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>opus-probe</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+  pre { background: #f3f3f3; padding: .75rem; overflow: auto; }
+  button { font: inherit; padding: .4rem .9rem; margin-right: .5rem; }
+  .pass { color: #0a7a2f; font-weight: 600 } .fail { color: #b00020; font-weight: 600 }
+</style>
+<h1>opus-probe</h1>
+<p>Does <code>decodeAudioData</code> keep an Opus render's loop seam where the FLAC render has it?
+Serve this folder over http (see README), then press <b>Run</b>.</p>
+<p>
+  <button id="run">Run</button>
+  <button id="play" disabled>Play Opus loop</button>
+  <button id="stop" disabled>Stop</button>
+  <button id="save" disabled>Download results.json</button>
+</p>
+<p id="verdict"></p>
+<pre id="out">not run yet</pre>
+<script src="probe.js"></script>

@@ -22,6 +22,7 @@
 
 import assert from 'node:assert/strict';
 import { BufferEngine, renderClock } from '../player.js';
+import { twoStepRender } from './render_stub.mjs';
 import { describeEngineError, statusBarState } from '../screens/practice.js';
 
 let failures = 0;
@@ -88,7 +89,7 @@ function makeSection(extra = {}) {
 }
 
 const urlFor = (speed, semitones = 0) =>
-  `/api/render/i-want-it-all/solo?speed=${speed}&semitones=${semitones}&source=mix`;
+  `/api/v1/songs/i-want-it-all/sections/solo/render?speed=${speed}&shift=${semitones}&codec=flac`;
 
 const settle = async (rounds = 6) => {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setTimeout(r, 2));
@@ -125,7 +126,7 @@ await test('a failed render rolls the target back to what is actually playing', 
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
   const gate = gatedFetch();
-  globalThis.fetch = gate;
+  globalThis.fetch = twoStepRender(gate);
   engine.setSpeedPct(65);
   const loading = engine.loadSection(makeSection());
   await settle(2);
@@ -160,10 +161,10 @@ await test('play() rolls itself back when the browser leaves the context stuck s
   ctx.resumeBehavior = 'stall'; // resolves, but never actually reaches 'running'
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
-  globalThis.fetch = async () => ({
+  globalThis.fetch = twoStepRender(async () => ({
     ok: true, status: 200,
     async arrayBuffer() { return { tag: 'x' }; },
-  });
+  }));
   await engine.loadSection(makeSection());
 
   const errors = [];
@@ -189,10 +190,10 @@ await test('play() rolls itself back when resume() rejects outright', async () =
   ctx.resumeBehavior = 'reject';
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
-  globalThis.fetch = async () => ({
+  globalThis.fetch = twoStepRender(async () => ({
     ok: true, status: 200,
     async arrayBuffer() { return { tag: 'x' }; },
-  });
+  }));
   await engine.loadSection(makeSection());
 
   const errors = [];
@@ -211,10 +212,10 @@ await test('play() succeeds quietly when the resume actually lands', async () =>
   ctx.resumeBehavior = 'run';
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
-  globalThis.fetch = async () => ({
+  globalThis.fetch = twoStepRender(async () => ({
     ok: true, status: 200,
     async arrayBuffer() { return { tag: 'x' }; },
-  });
+  }));
   await engine.loadSection(makeSection());
 
   const errors = [];
@@ -240,7 +241,7 @@ await test('describeEngineError tells a blocked resume, a worklet crash and a fa
     'the audio engine crashed — reload to keep practising',
   );
   assert.equal(
-    describeEngineError(new Error('BufferEngine: fetch /api/render/x/y?speed=40: 500 500')),
+    describeEngineError(new Error('BufferEngine: fetch /api/v1/songs/x/sections/y/render?speed=40&shift=0&codec=flac: 500 500')),
     'that render failed — still practising the last speed that worked',
   );
   assert.equal(

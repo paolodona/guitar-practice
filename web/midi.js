@@ -60,6 +60,16 @@ function setConnected(value) {
   connectionTarget.dispatchEvent(new CustomEvent('change', { detail: { connected } }));
 }
 
+// Whether requestMIDIAccess has been GRANTED this page-load (task 5.5). devices.js reads it as
+// "Web MIDI permitted"; it is not reset on detach() because the permission outlives the
+// listener. A browser with no Web MIDI, or one that refused, leaves it false.
+let accessGranted = false;
+
+/** Whether this browser granted Web MIDI access (input or output) on this page. */
+export function hasAccess() {
+  return accessGranted;
+}
+
 /** Whether a port matching config.midi.input is currently attached. */
 export function isConnected() {
   return connected;
@@ -131,7 +141,9 @@ export async function attach() {
   let ccMap = CC_MAP;
   let inputSubstring = '';
   try {
-    const config = await get('/api/config');
+    // Hosted: the per-user settings document (`GET /me/settings`) is the old `/api/config`,
+    // with the same `midi` group, so everything below reads it unchanged.
+    const config = await get('/me/settings');
     ccMap = resolveCcMap(config.midi && config.midi.map);
     inputSubstring = ((config.midi && config.midi.input) || '').toLowerCase();
   } catch (err) {
@@ -147,6 +159,7 @@ export async function attach() {
   let midiAccess;
   try {
     midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+    accessGranted = true;
   } catch (err) {
     console.warn(`midi.js: requestMIDIAccess was refused (${err && err.message}) — no foot control this session`);
     setConnected(false);

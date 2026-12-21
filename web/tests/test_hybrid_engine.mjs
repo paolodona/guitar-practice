@@ -29,6 +29,7 @@ import assert from 'node:assert/strict';
 import {
   HybridEngine, BufferEngine, RealtimeEngine, createEngine, renderClock, renderUrl,
 } from '../player.js';
+import { twoStepRender } from './render_stub.mjs';
 
 let failures = 0;
 async function test(name, fn) {
@@ -174,7 +175,7 @@ function gatedFetch() {
 
 function makeHybrid({ fetch, speedPct } = {}) {
   const ctx = new FakeContext();
-  globalThis.fetch = fetch;
+  globalThis.fetch = twoStepRender(fetch); // 200 = {key,url}, then the file (docs/09 5.4)
   const engine = new HybridEngine(ctx);
   engine._buffer.pollMs = 1;
   if (speedPct !== undefined) engine.setSpeedPct(speedPct);
@@ -290,6 +291,73 @@ await test('a total render failure (no rubberband at all) stays on realtime for 
   assert.equal(engine.kind, 'realtime');
   assert.equal(engine._pendingBufferReady, false);
   assert.equal(engine._bufferUsable, false);
+});
+
+// ---- 6b. 422: an off-grid rung is not a failure, it is "not on the cache grid" ----
+
+await test('a 422 at load (off-grid speed) plays on realtime but does NOT write the cache off for the section', async () => {
+  const fetch = fetchStub([{ status: 422, body: { error: 'invalid' } }, { status: 200 }]);
+  const { engine } = makeHybrid({ fetch, speedPct: 53 });
+  const errors = [];
+  engine.addEventListener('error', (e) => errors.push(e));
+  await engine.loadSection(makeSection());
+  assert.equal(engine.kind, 'realtime', 'stays on the live stretcher');
+  assert.equal(engine._bufferUsable, true, 'one off-grid rung must not forbid the on-grid ones');
+  assert.equal(engine._pendingBufferReady, false);
+  assert.equal(fetch.seen.length, 1, 'never polled');
+  assert.equal(errors.length, 0);
+
+  // ...and the next on-grid press is a normal background render that swaps back.
+  const set = engine.setSpeedPct(55);
+  await settle();
+  await set;
+  assert.equal(engine._pendingBufferReady, true, 'the on-grid render armed the swap');
+});
+
+await test('a 422 on a mid-session press drops to realtime at once and never arms a swap to the off-grid rung', async () => {
+  seekCalls.length = 0;
+  const fetch = fetchStub([{ status: 200 }, { status: 422, body: { error: 'invalid' } }]);
+  const { ctx, engine } = makeHybrid({ fetch, speedPct: 50 });
+  const errors = [];
+  engine.addEventListener('error', (e) => errors.push(e));
+  await engine.loadSection(makeSection());
+  assert.equal(engine.kind, 'buffer');
+  engine.play();
+  ctx.currentTime = 10;
+
+  await engine.setSpeedPct(53);
+  await settle();
+  assert.equal(engine.kind, 'realtime', 'the press is audible immediately, off the live stretcher');
+  assert.equal(engine._realtime.speedPct, 53);
+  assert.equal(errors.length, 0, 'a 422 is not an engine crash');
+  assert.equal(engine._pendingBufferReady, false, 'nothing to swap back to');
+  assert.equal(engine._bufferUsable, true);
+  assert.equal(seekCalls.length, 1, 'position carried across through source seconds');
+});
+
+await test('a 422 press while already on realtime stays there; an on-grid press afterwards swaps back', async () => {
+  // By URL: 50% is still building (202, once), 53% is off-grid (422), 55% is a hit.
+  const seen = [];
+  const fetch = async (u) => {
+    seen.push(u);
+    const first50 = u.includes('speed=50&') && seen.filter((x) => x === u).length === 1;
+    const status = first50 ? 202 : u.includes('speed=53&') ? 422 : 200; // 50% finishes after one poll, so no loop outlives the test
+    return { ok: status === 200, status, statusText: String(status), async json() { return {}; } };
+  };
+  fetch.seen = seen;
+  const { engine } = makeHybrid({ fetch, speedPct: 50 });
+  await engine.loadSection(makeSection()); // 202 -> realtime
+  assert.equal(engine.kind, 'realtime');
+  await settle(); // let the 50% build land first (a load that lands later re-latches the target)
+  await engine.setSpeedPct(53); // 422
+  await settle();
+  assert.equal(engine.kind, 'realtime');
+  assert.equal(engine._realtime.speedPct, 53);
+  assert.equal(engine._pendingBufferReady, false, 'the off-grid target must not arm a swap');
+  assert.equal(engine._bufferUsable, true);
+  await engine.setSpeedPct(55); // a hit: the background build arms the swap
+  await settle();
+  assert.equal(engine._pendingBufferReady, true);
 });
 
 // ---- 7. destroy() tears down both sub-engines, double-call safe ---------

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "practice-agent"
+version = "0.1.0"
+description = "Local device agent for the hosted practice server (docs/09 section 6)."
+requires-python = ">=3.12"
+# Core only. Hardware drivers are extras added with their driver (docs/09 task 5.3/5.4); the
+# server depends on this package only for `practice_agent.protocol`.
+dependencies = [
+    "pydantic>=2",
+    "websockets",
+    "httpx",
+]
+
+[project.scripts]
+practice-agent = "practice_agent.cli:main"
+
+# Drivers register under the entry-point group "practice_agent.drivers" (see drivers/base.py).
+# The gx100 driver (docs/09 task 5.4) is deliberately not part of this package.
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/practice_agent"]

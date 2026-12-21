@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 from woodshed import tuning
 from woodshed.errors import WoodshedError
@@ -31,6 +32,8 @@ __all__ = [
     "remove_song",
     "effective_shift",
     "set_shift",
+    "resolve",
+    "ResolveSource",
 ]
 
 
@@ -162,3 +165,26 @@ def set_shift(repo: Repo, setlist_slug: str, song_slug: str, shift: int | None) 
     updated = setlist.model_copy(update={"songs": entries})
     save(repo, setlist_slug, updated)
     return updated
+
+
+ResolveSource = Literal["override", "entry", "derived"]
+
+
+def resolve[N: (int, float)](
+    user_value: N | None, entry_value: N | None, derived: N
+) -> tuple[N, ResolveSource]:
+    """The three-layer resolution of a per-song playback setting (shift,
+    tempo %, gain): the member's own override beats the setlist entry's
+    default, which beats the value derived from the data (docs/09 section 2.2).
+
+    Pure; the caller clamps. Each layer is tested with ``is None``, never
+    truthiness -- an explicit ``0`` (shift 0 on a song already in the band's
+    tuning, gain 0 dB) is a decision, not "unset", exactly the bare-``None``
+    rule `manifest.SetlistEntry` documents for ``shift``. Returns the value
+    and which layer supplied it, for the UI's ``shift.source``.
+    """
+    if user_value is not None:
+        return user_value, "override"
+    if entry_value is not None:
+        return entry_value, "entry"
+    return derived, "derived"

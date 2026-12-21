@@ -1257,6 +1257,78 @@ def cmd_capture_bind(args: argparse.Namespace) -> int:
     return 0
 
 
+# ── commands: migration to the hosted app (docs/09 section 8, task 6.2) ───
+def _migration_token(args: argparse.Namespace) -> str:
+    """The CLI bearer token, in memory only: an environment variable, else a pairing code
+    (`--code`, or asked for) traded for one. Nothing is written to disk."""
+    from woodshed import migrate
+
+    token = os.environ.get(args.token_env, "").strip()
+    if token:
+        return token
+    code = args.code
+    if not code:
+        try:
+            code = input("Pairing code (Settings -> Devices -> pair a CLI): ")
+        except EOFError:
+            code = ""
+    if not code.strip():
+        raise WoodshedError(
+            "no way to sign in. Make a CLI pairing code in Settings -> Devices, then either\n"
+            "  woodshed migrate-local --server <url> --code ABCD-EFGH\n"
+            f'  or in PowerShell:  $env:{args.token_env} = "<token>"; woodshed migrate-local '
+            "--server <url>"
+        )
+    return migrate.pair(args.server, code)
+
+
+def cmd_migrate_local(args: argparse.Namespace) -> int:
+    from woodshed import migrate
+
+    repo = _repo()
+    migrate.check_server_url(args.server)  # refuse plain http before asking for any secret
+    hosted = migrate.connect(args.server, _migration_token(args))
+    if args.verify:
+        _say(f"verifying {repo.root} against {hosted.server} ...")
+        result = migrate.verify(repo, hosted)
+        if not result.ok:
+            shown = result.mismatches[:20]
+            more = len(result.mismatches) - len(shown)
+            raise WoodshedError(
+                f"verify FAILED: {len(result.mismatches)} difference(s)\n  "
+                + "\n  ".join(shown) + (f"\n  ... and {more} more" if more > 0 else "")
+                + "\nNothing was changed. Re-run `woodshed migrate-local` (it is safe to repeat), "
+                  "then verify again."
+            )
+        _say(f"verified: {result.songs} song(s), {result.sections} section(s), "
+             f"{result.reps} rep line(s) match the server exactly")
+        return 0
+
+    _say(f"migrating {repo.root} to {hosted.server} (the local files are only read)")
+    report = migrate.migrate_local(repo, hosted, skip_corrupt=args.skip_corrupt, say=_say)
+    _say("")
+    _say(f"songs:    {report.songs_created} created, {report.songs_existing} already there, "
+         f"{report.audio_uploaded} audio file(s) uploaded")
+    _say(f"setlists: {report.setlists}")
+    _say(f"reps:     {report.reps_sent} sent, {report.reps_inserted} new, "
+         f"{report.reps_duplicate} already there")
+    if report.needs_audio:
+        _say(f"needs audio (no file on disk): {', '.join(report.needs_audio)}")
+    if report.audio_differs:
+        _say(f"WARNING audio differs from the song.yaml hash: {', '.join(report.audio_differs)}")
+    for slug, names in report.skipped_entries.items():
+        _say(f"WARNING setlist {slug}: no song for {', '.join(names)} -- left out")
+    if report.tombstones:
+        _say(f"tombstoned (ledger names a song the repo does not have): "
+             f"{', '.join(report.tombstones)}")
+    if report.skipped_lines:
+        _say(f"WARNING skipped unreadable ledger line(s): "
+             f"{', '.join(str(n) for n in report.skipped_lines)}")
+    _say("")
+    _say("now check it:  woodshed migrate-local --server " + args.server + " --verify")
+    return 0
+
+
 # ── commands: not yet implemented ────────────────────────────────────────
 def _make_stub(name: str, phase: str) -> Callable[[argparse.Namespace], int]:
     def _cmd(args: argparse.Namespace) -> int:  # noqa: ARG001 - fixed signature
@@ -1559,6 +1631,40 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true",
                     help="with a search (not a link): import the first result")
     p.set_defaults(func=cmd_import)
+
+    # -- migrate-local: the one-off move to the hosted app (docs/09 section 8) --
+    p = sub.add_parser(
+        "migrate-local",
+        help="copy this repo's songs, setlists and ledger to the hosted app (one-off)",
+        description="Upload songs/, setlists/ and practice/reps.jsonl to the hosted app. "
+                    "Idempotent: run it again and nothing is counted twice. The local files "
+                    "are only read, never changed. Run with --verify afterwards.",
+        epilog="in PowerShell:\n"
+               '  woodshed migrate-local --server https://practice.example.com --code ABCD-EFGH\n'
+               '  woodshed migrate-local --server https://practice.example.com --code ABCD-EFGH'
+               ' --verify\n'
+               'or keep the token out of the command line (in memory only, never saved):\n'
+               '  $env:WOODSHED_CLI_TOKEN = "<token>"\n'
+               '  woodshed migrate-local --server https://practice.example.com',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("--server", required=True, metavar="URL",
+                   help="the hosted app's address (https; plain http only for localhost)")
+    p.add_argument("--code", default=None, metavar="ABCD-EFGH",
+                   help="a CLI pairing code from Settings -> Devices (asked for if omitted "
+                        "and no token is set)")
+    p.add_argument("--token-env", dest="token_env", default="WOODSHED_CLI_TOKEN",
+                   metavar="NAME",
+                   help="environment variable holding an already-paired token "
+                        "(default: WOODSHED_CLI_TOKEN)")
+    p.add_argument("--verify", action="store_true",
+                   help="change nothing: compare readiness and per-section counts computed "
+                        "here with the server's, and the rep line counts; exit 2 on any "
+                        "difference")
+    p.add_argument("--skip-corrupt", dest="skip_corrupt", action="store_true",
+                   help="go on past ledger lines the tool cannot parse (they are named, and "
+                        "stay in the file); without this the command refuses")
+    p.set_defaults(func=cmd_migrate_local)
 
     # -- not yet implemented, registered so `--help` is honest about the
     #    tool's eventual shape (docs/01-architecture.md's full command list).

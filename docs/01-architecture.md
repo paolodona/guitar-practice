@@ -1,5 +1,10 @@
 # Architecture
 
+> **Superseded in part (2026-12-21).** This describes the local single-user app, which
+> still runs (`woodshed serve`, front end frozen in `web-local/`) until Phase 6.4. The
+> hosted architecture (FastAPI + SQLite, blob store, job queue, live hub, device agent)
+> is `docs/09-web-multiuser.md`.
+
 ## The shape
 
 A **local web app**: a small Python server that owns the library and the files,

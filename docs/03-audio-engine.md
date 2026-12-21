@@ -337,6 +337,29 @@ click was getting lost against the music, not just quiet against it.
   (one bucket per pixel at a few zoom levels). Do not decode a five-minute file
   in the browser to draw a waveform.
 
+### Cache files: FLAC locally, Opus in the hosted build
+
+The local cache stays FLAC. The hosted build (`docs/09-web-multiuser.md` §5.2) stores
+`render_clip(codec="opus")` renders: libopus, 160 kbps VBR, stereo, 48 kHz, Ogg. What has
+been **measured** so far (`tests/test_opus_seam.py`, 2026-12-21, ffmpeg 9.0 / libopus,
+Rubber Band 4.0.0; a synthetic click train through the real `render_clip`, both codecs
+decoded by ffmpeg to 48 kHz float):
+
+* The Ogg header declares **pre-skip = 312** samples (6.5 ms). ffmpeg removes it on decode:
+  the first click lands at the **same sample** in the Opus and the FLAC decode, **offset 0**,
+  at 100 % (sample 12000), 50 % (23736) and 62.5 % with shift -2 on a 44.1 kHz source (19046).
+* The decoded Opus is **exactly `loop_end` samples long** (119520 / 239520 / 191520),
+  identical to the FLAC. The Ogg end-granule trims the encoder's tail padding, so nothing
+  past `loop_end` exists to be mis-played.
+* Not measured by that test, and so not yet claimed: whether a browser's `decodeAudioData`
+  honours pre-skip the way ffmpeg does (that is `tools/opus-probe/`; Chrome and Edge results
+  go in `tools/opus-probe/results/`, Safari/iPad have not been tested at all), and the
+  size ratio against FLAC on real music (the synthetic click train is almost free for FLAC,
+  so its Opus file is *larger* there and says nothing about the ~5.5x in the plan).
+
+The rule is unchanged: loop points come from `Render.loop_start` / `loop_end`, never from
+the file, and the crossfade is baked before encoding.
+
 ## What "good enough" sounds like, and the honest limit
 
 At 70–100 % a Rubber Band render of a full mix is essentially transparent. At

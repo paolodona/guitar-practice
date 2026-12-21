@@ -48,7 +48,7 @@ test('a render wait names the stage and the (speed, shift) it is actually for', 
 
 test('a separation wait says so, distinctly from a plain render', () => {
   const { text, showProgress } = statusBarState({ ...QUIET, renderStage: 'separating', detail: '' });
-  assert.equal(text, 'Isolating the guitar… (first time only)');
+  assert.equal(text, 'Isolating the instrument… (first time only)');
   assert.equal(showProgress, true);
 });
 
@@ -78,14 +78,16 @@ test('an active render wait outranks a stale swapWaiting flag', () => {
   assert.equal(text, 'Rendering at 90% speed, +0 shift…');
 });
 
-test('with no render wait, a missing demucs install ranks above guitarBusy and the fallback', () => {
+test('instrument isolation being unavailable says nothing (hosted never offers it; the toggle is hidden)', () => {
+  // docs/09 task 2.9: the hosted payload always reports demucs_available: false. The old
+  // "guitar isolation unavailable — run uv sync" hint would sit on every practice screen
+  // with advice that does not apply, so it is gone; the fallback line still shows.
   const { text, showProgress } = statusBarState({
-    ...QUIET, demucsAvailable: false, guitarBusy: true, engineKind: 'realtime',
+    ...QUIET, demucsAvailable: false, engineKind: 'realtime',
   });
-  // demucs is a core dependency now, so this is an incomplete install,
-  // not a missing extra -- the fix is a bare `uv sync` and nothing else.
-  assert.equal(text, 'guitar isolation unavailable — run uv sync');
+  assert.equal(text, 'live stretch — no render cache');
   assert.equal(showProgress, false, 'only an active render/separation wait shows the indeterminate progress bar');
+  assert.equal(statusBarState({ ...QUIET, demucsAvailable: false }).text, '');
 });
 
 test('with demucs available, guitarBusy (a warm-cache swap, no render event fired) ranks above the fallback', () => {

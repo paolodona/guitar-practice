@@ -1,8 +1,14 @@
 /**
  * screens/dashboard.js — "Next up" band, stat cards, the song table
- * (design/Dashboard.dc.html). Phase 1, F2 — the endpoints this screen
- * needs (GET /api/setlists, GET /api/setlist/<slug>) are F1's, built
- * immediately ahead of this unit in the same group.
+ * (design/Dashboard.dc.html). Phase 1, F2.
+ *
+ * HOSTED (docs/09 task 2.9): setlists are addressed by ID, not slug, and the payload
+ * below is composed in the browser by web/dashboard-data.js from GET /setlists/{id},
+ * GET /songs and the per-song payload and progress (the hosted setlist endpoint carries
+ * entries only). `row.slug` is the SONG ID (the field name the screens share) and
+ * `row.entry_id` the setlist entry the order is written in. A member sees the setlist
+ * but cannot reorder or add songs (owner-only, `payload.role`); owner writes carry the
+ * setlist's `expected_version`. Capture links exist only when `capabilities().capture`.
  *
  * mount(el, payload) — app.js's contract 1. `payload` is assembled by
  * app.js's `#/` route (not the raw body of either endpoint alone):
@@ -14,7 +20,8 @@
  *                                        // spread in directly (slug, name, tuning,
  *                                        // date, venue, weeks_to_gig, song_count,
  *                                        // songs_at_target, needs_audio_count,
- *                                        // next_up, rows) — see server.py's _setlist.
+ *                                        // total_duration_s, next_up, rows) —
+ *                                        // see server.py's _setlist.
  *   params: {},
  * }
  *
@@ -67,7 +74,13 @@
  *    (capture first, name and bind segments after) is a real workflow this
  *    screen must not block.
  */
-import { get, post, postForm, setCurrentSetlist } from '../app.js';
+import {
+  get, post, postForm, put, del, setCurrentSetlist, capabilities, getSession, signOut,
+} from '../app.js';
+import { buildDashboardPayload } from '../dashboard-data.js';
+import { withConfirm, withAffected } from '../confirm.js';
+import { onSetlistChanged, onReconnect } from '../live.js';
+import { noticeView, seenVersionFor, withoutUnseen, liveAction } from '../changed-notice.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
 
 const STYLE_ID = 'dashboard-screen-style';
@@ -86,7 +99,7 @@ function ensureStyle() {
     .ws-dash .pill { font-size:15px;padding:7px 14px;border-radius:4px;color:var(--ink-2,#9CAAA4);
       background:none;border:none;cursor:pointer;font-family:inherit }
     .ws-dash .pill.sel { background:var(--raised,#1B2422);color:var(--ink,#E8EEEB) }
-    .ws-dash .row { display:grid;grid-template-columns:28px 18px 380px 1fr 210px 130px 80px 96px 20px;
+    .ws-dash .row { display:grid;grid-template-columns:28px 18px 380px 1fr 210px 130px 80px 96px 44px;
       align-items:center;gap:24px;padding:17px 12px;border-bottom:1px solid var(--hairline,#1C2523);
       text-decoration:none;color:inherit }
     .ws-dash a.row:hover { background:#111917 }
@@ -113,6 +126,18 @@ function ensureStyle() {
       border-radius:4px;padding:8px 16px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap }
     .ws-dash .go-btn:hover { background:var(--accent-hover,#EFA95C) }
     .ws-dash .form-error { font-size:12px;color:var(--warn,#C9805E) }
+    .ws-dash .rm { opacity:0;cursor:pointer;color:var(--ink-4,#5B6A64);font-size:14px;line-height:1;
+      padding:4px 6px;border-radius:3px;transition:opacity .12s }
+    .ws-dash .row:hover .rm, .ws-dash .rm:focus { opacity:1 }
+    .ws-dash .rm:hover { color:var(--warn,#C9805E);background:var(--warn-tint,#2A1D17) }
+    .ws-dash .dot { display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--accent,#E0913F);
+      margin-left:7px;vertical-align:middle }
+    .ws-dash .notice { background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);
+      border-left:3px solid var(--accent-dim,#8A5C29);border-radius:5px;padding:14px 18px;
+      display:flex;gap:18px;align-items:flex-start;margin-top:18px }
+    .ws-dash .link-btn { background:none;border:none;color:var(--ink-3,#6A7873);font:inherit;font-size:13px;
+      cursor:pointer;padding:0;letter-spacing:.03em }
+    .ws-dash .link-btn:hover { color:var(--warn,#C9805E) }
   `;
   document.head.appendChild(style);
 }
@@ -141,22 +166,39 @@ function relativeLabel(iso) {
   return `${weeks} week${weeks === 1 ? '' : 's'}`;
 }
 
-function rowHtml(row, number) {
+/** Seconds as "1h 32m" (or "45m" under an hour) -- the footer's playing-time
+ * figure, summed server-side over this setlist's bound songs only. */
+export function playingTimeLabel(totalSeconds) {
+  const minutes = Math.round((totalSeconds ?? 0) / 60);
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+}
+
+/** The owner's per-row "take it out of this setlist" control (task 3.6): hover-only like the
+ * drag grip, and wired by `wireRemoveEntry` through the confirm dialog. */
+function removeButtonHtml(canEdit) {
+  return canEdit
+    ? '<span class="rm" data-remove role="button" tabindex="0" title="Remove from this setlist" aria-label="Remove from this setlist">&#10005;</span>'
+    : '';
+}
+
+function rowHtml(row, number, canEdit) {
   if (row.needs_audio && row.readiness === null) {
     // No song.yaml at all yet -- nothing to link to, nothing measured.
     return `
-      <div class="row" style="background:none">
+      <div class="row" style="background:none" data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}">
         <div class="mono num" style="font-size:13px;color:var(--ink-4,#5B6A64)">${number}</div>
         <div><div style="font-size:17px;font-weight:500;color:var(--ink-3,#6A7873)">${escapeHtml(row.title)}</div></div>
         <div style="display:flex;align-items:center;gap:9px">
           <div class="badge" style="background:var(--raised,#1B2422);color:var(--ink-2,#9CAAA4)">needs audio</div>
-          <div style="font-size:14px;color:var(--ink-3,#6A7873)">drop a file, or scan the library</div>
+          <div style="font-size:14px;color:var(--ink-3,#6A7873)">no audio uploaded yet</div>
         </div>
         <div style="font-size:14px;color:var(--ink-4,#5B6A64)">&mdash;</div>
         <div style="font-size:14px;color:var(--ink-4,#5B6A64)">&mdash;</div>
         <div class="mono" style="font-size:13px;color:var(--ink-4,#5B6A64);text-align:right">&mdash;</div>
         <div class="mono" style="font-size:13px;color:var(--ink-4,#5B6A64);text-align:right">?</div>
-        <div></div>
+        <div>${removeButtonHtml(canEdit)}</div>
       </div>`;
   }
 
@@ -172,10 +214,10 @@ function rowHtml(row, number) {
   const shiftText = row.shift > 0 ? `+${row.shift}` : String(row.shift);
 
   return `
-    <a class="row" draggable="false" data-song="${escapeHtml(row.slug)}"
+    <a class="row" draggable="false" data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}"
        href="#/song/${encodeURIComponent(row.slug)}">
       <div class="mono num" style="font-size:13px;color:var(--ink-4,#5B6A64)">${number}</div>
-      <div class="grip" draggable="true" data-grip title="Drag to reorder">&#8942;&#8942;</div>
+      ${canEdit ? '<div class="grip" draggable="true" data-grip title="Drag to reorder">&#8942;&#8942;</div>' : '<div></div>'}
       <div>
         <div style="font-size:17px;font-weight:500">${escapeHtml(row.title)}</div>
         <div style="font-size:14px;color:var(--ink-3,#6A7873);margin-top:2px">${escapeHtml(row.artist ?? '')}</div>
@@ -193,7 +235,7 @@ function rowHtml(row, number) {
       </div>
       <div class="mono num" style="font-size:13px;color:${shiftColor};text-align:right">${shiftText}</div>
       <div class="mono num" style="font-size:13px;color:var(--ink-2,#9CAAA4);text-align:right" title="full-song reps">${row.full_song_reps}&times;</div>
-      <div><svg width="7" height="12" viewBox="0 0 7 12" fill="none"><path d="M1 1l5 5-5 5" stroke="#3E4A46" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+      <div style="display:flex;align-items:center;gap:6px">${removeButtonHtml(canEdit)}<svg width="7" height="12" viewBox="0 0 7 12" fill="none"><path d="M1 1l5 5-5 5" stroke="#3E4A46" stroke-width="1.5" stroke-linecap="round"/></svg></div>
     </a>`;
 }
 
@@ -214,9 +256,9 @@ function rowHtml(row, number) {
  * and a failure re-fetches, putting the screen back to whatever the file
  * actually says rather than leaving a lie on screen.
  */
-function wireReorder(el, setlists, currentSetlist) {
+function wireReorder(el, setlists, currentSetlist, canEdit) {
   const rowsHost = el.querySelector('[data-rows]');
-  if (!rowsHost || !currentSetlist) return;
+  if (!rowsHost || !currentSetlist || !canEdit) return;
   let dragging = null;
   let orderBeforeDrag = null;
 
@@ -298,17 +340,150 @@ function restoreOrder(rowsHost, order) {
   }
 }
 
-/** Read the order off the DOM and write it to the file. */
+/** Read the order off the DOM and write it: `PUT /setlists/{id}/order` with the entry ids
+ *  and the version this screen last saw (a stale version is a 409, and the re-fetch below
+ *  puts the screen back to what the server says -- two open tabs cannot undo each other). */
 async function commitOrder(el, rowsHost, setlists, currentSetlist) {
-  const order = [...rowsHost.querySelectorAll('[data-song]')].map((row) => row.dataset.song);
+  const entryIds = [...rowsHost.querySelectorAll('[data-song]')].map((row) => row.dataset.entry);
   try {
-    await post(`/api/setlist/${encodeURIComponent(currentSetlist)}/order`, { order });
+    const saved = await put(`/setlists/${encodeURIComponent(currentSetlist)}/order`, {
+      entry_ids: entryIds,
+      expected_version: Number(rowsHost.dataset.version),
+    });
+    rowsHost.dataset.version = String(saved.version);
   } catch (err) {
     console.error('dashboard.js: reorder failed', err);
     // Put the screen back to what the file actually says rather than
     // leaving the dragged-to order showing as if it had been saved.
     await switchTo(el, setlists, currentSetlist);
   }
+}
+
+/** The open setlist's row in the `/setlists` list: role, member count, `unseen_changes`. */
+function currentRow(payload) {
+  return payload.setlists.find((s) => s.id === payload.currentSetlist) || null;
+}
+
+/** "Changed since you last looked": what other members did since this one last dismissed it
+ * (`unseen_changes`, which never includes their own edits). */
+function noticeHtml(unseen) {
+  const view = noticeView(unseen);
+  if (!view) return '';
+  return `
+    <div class="notice" data-notice role="status">
+      <div style="flex:1;min-width:0">
+        <div class="lbl" style="font-size:11px;color:var(--accent,#E0913F)">${escapeHtml(view.title)}</div>
+        <ul style="margin:8px 0 0;padding:0;list-style:none;font-size:15px;color:var(--ink-2,#9CAAA4);line-height:1.6">
+          ${view.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+        </ul>
+        ${view.more > 0 ? `<div class="mono" style="font-size:12px;color:var(--ink-3,#6A7873);margin-top:4px">${escapeHtml(view.moreText)}</div>` : ''}
+      </div>
+      <button class="pill" data-dismiss-notice style="border:1px solid var(--line,#26302E)">Dismiss</button>
+    </div>`;
+}
+
+/** Dismiss = `POST /setlists/{id}/seen` with the newest change on screen. Cleared locally on
+ * success, without a redraw (a redraw would lose whatever else the screen is doing). */
+function wireNotice(el, payload) {
+  const button = el.querySelector('[data-dismiss-notice]');
+  if (!button) return;
+  const row = currentRow(payload);
+  button.addEventListener('click', async () => {
+    const version = seenVersionFor(row && row.unseen_changes);
+    if (version === null) return;
+    button.disabled = true;
+    try {
+      await post(`/setlists/${encodeURIComponent(payload.currentSetlist)}/seen`, { version });
+    } catch (err) {
+      console.error('dashboard.js: could not mark changes as seen', err);
+      button.disabled = false;
+      return;
+    }
+    if (current && current.payload === payload) {
+      current = { ...current, payload: { ...payload, setlists: withoutUnseen(payload.setlists, payload.currentSetlist) } };
+    }
+    const strip = el.querySelector('[data-notice]');
+    if (strip) strip.remove();
+  });
+}
+
+/** Failures worth a sentence: a stale version means the screen was out of date (it is redrawn
+ * from the server right after), anything else is shown as the server said it. */
+function explain(err, what) {
+  if (err && err.status === 409 && err.body && err.body.error === 'stale') {
+    return `The setlist changed while you were looking. It has been reloaded; ${what} was not done.`;
+  }
+  return `Could not ${what}: ${(err && err.message) || 'unknown error'}`;
+}
+
+/** The owner's per-row remove. A setlist nobody else is in asks once, plainly; a shared one is
+ * asked by the confirm dialog (the server counts who it touches and refuses without that
+ * count), which resends with `confirm_affected`. */
+function wireRemoveEntry(el, payload) {
+  const host = el.querySelector('[data-rows]');
+  if (!host || payload.role !== 'owner') return;
+  const id = payload.currentSetlist;
+  const alone = ((currentRow(payload) || {}).member_count ?? 1) <= 1;
+
+  async function remove(button) {
+    const rowEl = button.closest('[data-song]');
+    const entryId = rowEl && rowEl.dataset.entry;
+    if (!entryId) return;
+    const row = payload.rows.find((r) => r.entry_id === entryId);
+    const title = (row && row.title) || 'this song';
+    if (alone && !window.confirm(`Remove "${title}" from this setlist?`)) return;
+    try {
+      const out = await withConfirm(
+        (n) => del(`/setlists/${encodeURIComponent(id)}/entries/${encodeURIComponent(entryId)}`,
+          withAffected({ expected_version: payload.version }, n)),
+        { lead: `removing "${title}"`, confirmLabel: 'Yes, remove it' },
+      );
+      if (out.cancelled) return;
+    } catch (err) {
+      console.error('dashboard.js: remove failed', err);
+      window.alert(explain(err, `remove "${title}"`));
+    }
+    await refresh(el, id);
+  }
+
+  host.addEventListener('click', (e) => {
+    const button = e.target.closest && e.target.closest('[data-remove]');
+    if (!button) return;
+    e.preventDefault();
+    e.stopPropagation();
+    remove(button);
+  });
+  host.addEventListener('keydown', (e) => {
+    const button = e.target.closest && e.target.closest('[data-remove]');
+    if (!button || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    remove(button);
+  });
+}
+
+/** Delete the whole setlist (owner). Same shape as an entry removal: plain ask when alone,
+ * the confirm dialog (with how many people lose it) when shared. Songs stay in the library. */
+function wireDeleteSetlist(el, payload) {
+  const button = el.querySelector('[data-delete-setlist]');
+  if (!button) return;
+  const id = payload.currentSetlist;
+  const alone = ((currentRow(payload) || {}).member_count ?? 1) <= 1;
+  const name = payload.name || 'this setlist';
+  button.addEventListener('click', async () => {
+    if (alone && !window.confirm(`Delete the setlist "${name}"? Its songs stay in your library.`)) return;
+    try {
+      const out = await withConfirm(
+        (n) => del(`/setlists/${encodeURIComponent(id)}`, withAffected({ expected_version: payload.version }, n)),
+        { lead: `deleting the setlist "${name}"`, confirmLabel: 'Yes, delete it' },
+      );
+      if (out.cancelled) return;
+    } catch (err) {
+      console.error('dashboard.js: delete setlist failed', err);
+      window.alert(explain(err, `delete "${name}"`));
+    }
+    await refresh(el, null);
+  });
 }
 
 function nextUpHtml(nextUp) {
@@ -377,8 +552,8 @@ function wireCreateSetlistForm(container, onCreated) {
     const tuning = form.querySelector('[data-tuning]').value;
     if (!name || !tuning) return;
     try {
-      const created = await post('/api/setlist', { name, tuning });
-      await onCreated(created.slug);
+      const created = await post('/setlists', { name, tuning });
+      await onCreated(created.id);
     } catch (err) {
       errorEl.textContent = err.message;
     }
@@ -392,47 +567,124 @@ function wireCreateSetlistForm(container, onCreated) {
  */
 export function mount(el, payload) {
   ensureStyle();
-
-  if (!payload.setlists || payload.setlists.length === 0) {
-    el.innerHTML = `
-      <div class="ws-dash" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
-                  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px">
-        <div class="mono" style="font-size:14px;letter-spacing:.32em">WOODSHED</div>
-        <div style="font-size:17px;color:var(--ink-2,#9CAAA4)">No setlists yet -- create your first one.</div>
-        <div data-create-setlist>${createSetlistFormHtml()}</div>
-        <a href="#/capture" class="pill" style="text-decoration:none;border:1px solid var(--line,#26302E)">
-          Or capture some audio first &rarr;</a>
-      </div>`;
-    wireCreateSetlistForm(el.querySelector('[data-create-setlist]'), async (slug) => {
-      setCurrentSetlist(slug);
-      const setlists = await get('/api/setlists');
-      await switchTo(el, setlists, slug);
-    });
-    return;
-  }
-
-  render(el, payload);
+  if (!payload.setlists || payload.setlists.length === 0) renderEmpty(el);
+  else render(el, payload);
+  return attachLive(el);
 }
 
-/** Re-fetches GET /api/setlist/<slug> and re-renders in place -- used both
+/** What is on screen right now: the root element, the payload it was drawn from, and the open
+ * setlist's id. Null while the "create your first setlist" state shows. Live updates read it. */
+let current = null;
+
+function renderEmpty(el) {
+  current = null;
+  el.innerHTML = `
+    <div class="ws-dash" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
+                display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px">
+      <div class="mono" style="font-size:14px;letter-spacing:.32em">WOODSHED</div>
+      <div style="font-size:17px;color:var(--ink-2,#9CAAA4)">No setlists yet -- create your first one.</div>
+      <div data-create-setlist>${createSetlistFormHtml()}</div>
+      ${capabilities().capture === true ? `<a href="#/capture" class="pill" style="text-decoration:none;border:1px solid var(--line,#26302E)">
+        Or capture some audio first &rarr;</a>` : ''}
+    </div>`;
+  wireCreateSetlistForm(el.querySelector('[data-create-setlist]'), async (id) => {
+    setCurrentSetlist(id);
+    const setlists = await get('/setlists');
+    await switchTo(el, setlists, id);
+  });
+}
+
+/** Re-read everything and redraw, keeping setlist *wantId* open when it still exists (else the
+ * first one, else the empty state) -- after a removal, a deletion, or a live event. */
+async function refresh(el, wantId) {
+  const setlists = await get('/setlists');
+  if (setlists.length === 0) { renderEmpty(el); return; }
+  const id = setlists.some((s) => s.id === wantId) ? wantId : setlists[0].id;
+  await switchTo(el, setlists, id);
+}
+
+/**
+ * Live updates (task 3.5): the hub says a setlist changed, the screen re-reads and redraws, so
+ * an owner's removal, addition or reorder reaches a member without a reload. Events burst (a
+ * reorder is one event, a join another), so they coalesce for a moment; a redraw is held back
+ * while an upload is running or a row is being dragged, so it never throws away work in hand.
+ * Returns the unmount function (unsubscribes, and stops a redraw already in flight).
+ */
+function attachLive(el) {
+  let alive = true;
+  let timer = null;
+  let wantDashboard = false;
+
+  function schedule(dashboard, delay = 250) {
+    wantDashboard = wantDashboard || dashboard;
+    clearTimeout(timer);
+    timer = setTimeout(run, delay);
+  }
+  async function run() {
+    timer = null;
+    if (!alive) return;
+    const dashboard = wantDashboard;
+    if (el.querySelector('[data-add-song] :disabled, .row.dragging')) { schedule(dashboard, 1500); return; }
+    wantDashboard = false;
+    try {
+      if (!current || dashboard) {
+        const id = current && current.id;
+        const setlists = await get('/setlists');
+        if (!alive) return;
+        if (setlists.length === 0) { renderEmpty(el); return; }
+        const open = setlists.some((s) => s.id === id) ? id : setlists[0].id;
+        const next = await buildDashboardPayload(get, open);
+        if (!alive) return;
+        render(el, { setlists, currentSetlist: open, ...next });
+      } else {
+        const setlists = await get('/setlists');
+        if (!alive || !current) return;
+        render(el, { ...current.payload, setlists });
+      }
+    } catch (err) {
+      console.warn('dashboard.js: live refresh failed', err);
+    }
+  }
+
+  const offChanged = onSetlistChanged((event) => {
+    schedule(liveAction(event, current && current.id) === 'dashboard');
+  });
+  // Events sent while the socket was down are gone: after a reconnect, read it all again.
+  const offReconnect = onReconnect(() => schedule(true, 0));
+  return () => {
+    alive = false;
+    clearTimeout(timer);
+    offChanged();
+    offReconnect();
+  };
+}
+
+/** Re-composes the dashboard for setlist *id* and re-renders in place -- used both
  * by the initial mount and by a pill click (see decision 1 above: this
  * never goes through app.js's router). */
-async function switchTo(el, setlists, slug) {
-  setCurrentSetlist(slug);
-  const dashboard = await get(`/api/setlist/${encodeURIComponent(slug)}`);
-  render(el, { setlists, currentSetlist: slug, ...dashboard });
+async function switchTo(el, setlists, id) {
+  setCurrentSetlist(id);
+  const dashboard = await buildDashboardPayload(get, id);
+  render(el, { setlists, currentSetlist: id, ...dashboard });
 }
 
 function render(el, payload) {
   const { setlists, currentSetlist } = payload;
+  current = { el, payload, id: currentSetlist };
+  const captureEnabled = capabilities().capture === true;
+  const canEdit = payload.role === 'owner';
+  const user = getSession().user;
 
   const pills = setlists.map((s) => `
-    <button class="pill${s.slug === currentSetlist ? ' sel' : ''}" data-setlist="${escapeHtml(s.slug)}">${escapeHtml(s.name)}</button>
+    <button class="pill${s.id === currentSetlist ? ' sel' : ''}" data-setlist="${escapeHtml(s.id)}">${escapeHtml(s.name)}${
+      s.id !== currentSetlist && (s.unseen_changes || []).length > 0
+        ? '<span class="dot" title="Changed since you last looked"></span>' : ''
+    }</button>
   `).join('');
 
   const weeksBlock = payload.weeks_to_gig === null
     ? `<div class="lbl" style="font-size:10px">No gig date</div>
-       <div style="font-size:14px;color:var(--ink-3,#6A7873);margin-top:8px">set one with woodshed setlist</div>`
+       <div style="font-size:14px;color:var(--ink-3,#6A7873);margin-top:8px">&mdash;</div>`
     : `<div class="lbl" style="font-size:10px">To the gig</div>
        <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px">
          <div class="num" style="font-size:34px;font-weight:600">${payload.weeks_to_gig}</div>
@@ -449,22 +701,29 @@ function render(el, payload) {
         <div style="display:flex;gap:6px;align-items:center" data-pills>${pills}</div>
         <button class="pill" data-new-setlist-toggle style="border:1px dashed var(--line,#26302E)">+ New setlist</button>
         <div style="margin-left:auto;display:flex;align-items:center;gap:14px">
-          <a href="#/capture" class="pill" style="text-decoration:none;border:1px solid var(--line,#26302E)">Capture</a>
+          <a href="#/share/${encodeURIComponent(currentSetlist)}" class="pill" data-share style="text-decoration:none;border:1px solid var(--line,#26302E)">${
+            canEdit ? 'Share' : 'People'
+          }${(currentRow(payload) || {}).member_count > 1 ? ` &middot; ${currentRow(payload).member_count}` : ''}</a>
+          ${captureEnabled ? '<a href="#/capture" class="pill" style="text-decoration:none;border:1px solid var(--line,#26302E)">Capture</a>' : ''}
+          <a href="#/devices" class="pill" data-devices-link style="text-decoration:none;border:1px solid var(--line,#26302E)">Devices</a>
           <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.06em">${payload.song_count} SONGS</div>
-          <div style="border:1px solid var(--line,#26302E);border-radius:4px;padding:6px 12px;font-size:14px">${escapeHtml(payload.tuning)}</div>
+          <div style="border:1px solid var(--line,#26302E);border-radius:4px;padding:6px 12px;font-size:14px">${escapeHtml(payload.tuning ?? '\u2014')}</div>
+          ${user ? `<div class="mono" data-user title="Signed in" style="font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.04em">${escapeHtml(user.display_name || user.email || '')}</div>` : ''}
+          <button class="pill" data-sign-out style="border:1px solid var(--line,#26302E)">Sign out</button>
         </div>
       </div>
       <div data-new-setlist-form hidden style="padding:14px 0;border-bottom:1px solid var(--line,#26302E)">
         ${createSetlistFormHtml()}
       </div>
 
+      ${noticeHtml((currentRow(payload) || {}).unseen_changes)}
       <div style="display:flex;gap:14px;padding:22px 0 26px">
         ${nextUpHtml(payload.next_up)}
         <div style="width:250px;display:flex;flex-direction:column;gap:10px">
           <div style="flex:1;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;padding:14px 18px">
             ${weeksBlock}
           </div>
-          <a href="#/capture" style="flex:1;display:block;text-decoration:none;color:inherit;
+          <${captureEnabled ? 'a href="#/capture"' : 'div'} style="flex:1;display:block;text-decoration:none;color:inherit;
                       background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);
                       border-radius:5px;padding:14px 18px">
             <div class="lbl" style="font-size:10px">Needs audio</div>
@@ -472,8 +731,8 @@ function render(el, payload) {
               <div class="num" style="font-size:34px;font-weight:600;color:var(--ink-2,#9CAAA4)">${payload.needs_audio_count}</div>
               <div style="font-size:15px;color:var(--ink-2,#9CAAA4)">songs</div>
             </div>
-            <div class="mono" style="font-size:12px;color:var(--ink-3,#6A7873);margin-top:4px">BIND A FILE &rarr;</div>
-          </a>
+            ${captureEnabled ? '<div class="mono" style="font-size:12px;color:var(--ink-3,#6A7873);margin-top:4px">BIND A FILE &rarr;</div>' : ''}
+          </${captureEnabled ? 'a' : 'div'}>
         </div>
       </div>
 
@@ -488,9 +747,9 @@ function render(el, payload) {
         <div class="lbl" style="font-size:10px;text-align:right">Full song</div>
         <div></div>
       </div>
-      <div data-rows>${payload.rows.map((row, i) => rowHtml(row, i + 1)).join('')}</div>
+      <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit)).join('')}</div>
 
-      <div style="display:flex;gap:8px;align-items:center;padding:14px 12px 0">
+      <div style="display:${canEdit ? 'flex' : 'none'};gap:8px;align-items:center;padding:14px 12px 0">
         <form data-add-song style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <label class="pill" style="border:1px dashed var(--line,#26302E);cursor:pointer;max-width:220px;overflow:hidden">
             <span data-file-label style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Choose audio file&hellip;</span>
@@ -503,14 +762,17 @@ function render(el, payload) {
             ${tuningOptionsHtml()}
           </select>
           <button type="submit" class="go-btn" data-submit>Add song</button>
-          <div data-importing class="mono" style="display:none;font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.04em">Importing&hellip; detecting tempo, this can take a few seconds</div>
+          <div data-importing class="mono" style="display:none;font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.04em">Uploading&hellip; reading the file, this can take a few seconds</div>
           <div data-error class="form-error"></div>
         </form>
       </div>
 
       <div style="margin-top:auto;padding-top:18px;display:flex;justify-content:space-between">
-        <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${payload.rows.length} SONGS IN THIS SETLIST</div>
-        <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${setlists.length} SETLIST${setlists.length === 1 ? '' : 'S'}</div>
+        <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${payload.rows.length} SONGS IN THIS SETLIST &middot; ${playingTimeLabel(payload.total_duration_s).toUpperCase()} PLAYING TIME</div>
+        <div style="display:flex;align-items:center;gap:22px">
+          ${canEdit ? '<button class="link-btn" data-delete-setlist>Delete this setlist</button>' : ''}
+          <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${setlists.length} SETLIST${setlists.length === 1 ? '' : 'S'}</div>
+        </div>
       </div>
     </div>`;
 
@@ -520,15 +782,20 @@ function render(el, payload) {
     });
   }
 
-  wireReorder(el, setlists, currentSetlist);
+  wireReorder(el, setlists, currentSetlist, canEdit);
+  wireRemoveEntry(el, payload);
+  wireDeleteSetlist(el, payload);
+  wireNotice(el, payload);
+
+  el.querySelector('[data-sign-out]').addEventListener('click', () => { signOut(); });
 
   const newSetlistForm = el.querySelector('[data-new-setlist-form]');
   el.querySelector('[data-new-setlist-toggle]').addEventListener('click', () => {
     newSetlistForm.hidden = !newSetlistForm.hidden;
   });
-  wireCreateSetlistForm(newSetlistForm, async (slug) => {
-    const freshSetlists = await get('/api/setlists');
-    await switchTo(el, freshSetlists, slug);
+  wireCreateSetlistForm(newSetlistForm, async (id) => {
+    const freshSetlists = await get('/setlists');
+    await switchTo(el, freshSetlists, id);
   });
 
   const addSongForm = el.querySelector('[data-add-song]');
@@ -557,20 +824,22 @@ function render(el, payload) {
     // nothing to re-enable there -- only the catch path needs to restore
     // it, for a retry.
     for (const field of addSongForm.elements) field.disabled = true;
-    addSongSubmit.textContent = 'Importing…';
+    addSongSubmit.textContent = 'Uploading…';
     addSongImporting.style.display = 'block';
     try {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('title', title);
       formData.append('artist', artist);
-      formData.append('tuning', tuning);
-      // Two calls, not one -- POST /api/song/upload only binds the file;
-      // adding it to THIS setlist is the same second call the old
-      // title-only form always made, so a bound song lands here exactly
-      // like a needs_audio placeholder used to.
-      const bound = await postForm('/api/song/upload', formData);
-      await post(`/api/setlist/${encodeURIComponent(currentSetlist)}/songs`, { song: bound.slug });
+      formData.append('recording_tuning', tuning);
+      // Two calls, not one -- POST /songs only creates the song and stores the file;
+      // adding it to THIS setlist is a separate owner write against the setlist's
+      // version (a stale one is a 409, and nothing is half-added: the song exists
+      // either way and can be added again).
+      const bound = await postForm('/songs', formData);
+      await post(`/setlists/${encodeURIComponent(currentSetlist)}/entries`, {
+        song_id: bound.id, expected_version: payload.version,
+      });
       await switchTo(el, setlists, currentSetlist);
     } catch (err) {
       addSongError.textContent = err.message;

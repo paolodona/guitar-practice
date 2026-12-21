@@ -21,8 +21,18 @@ from pathlib import Path
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
-#: Heavy or platform-specific packages promoted from an extra to `dependencies`.
-PROMOTED = ("demucs", "pyaudiowpatch", "librosa")
+#: Heavy packages promoted from an extra to `dependencies` and kept there.
+PROMOTED = ("librosa",)
+
+#: Local-machine-only packages (docs/09 task 1.1): a PEP 735 group, not core,
+#: so the hosted image (`uv sync --frozen --no-default-groups`) installs no torch.
+LOCAL_ONLY = ("demucs", "pyaudiowpatch")
+
+#: What the hosted layer needs (docs/09 section 2, "Layering").
+HOSTED_CORE = (
+    "fastapi", "uvicorn", "sqlmodel", "alembic", "httpx", "pyjwt",
+    "python-multipart", "pydantic-settings",
+)
 
 #: Packages that stay genuine extras -- CLAUDE.md's layering rule is about
 #: what the pure modules import, and it is unchanged by any promotion above.
@@ -65,3 +75,49 @@ def test_the_remaining_optional_extras_are_still_extras() -> None:
     core = _names(_pyproject()["project"]["dependencies"])
     for still_optional in STILL_OPTIONAL:
         assert still_optional not in core
+
+
+def test_demucs_and_pyaudiowpatch_are_not_core_dependencies() -> None:
+    core = _names(_pyproject()["project"]["dependencies"])
+    for name in LOCAL_ONLY:
+        assert name not in core, f"{name!r} belongs in the `local` dependency group"
+
+
+def test_local_group_holds_demucs_and_pyaudiowpatch() -> None:
+    groups = _pyproject()["dependency-groups"]
+    assert set(LOCAL_ONLY) <= _names(groups["local"])
+    win32 = [r for r in groups["local"] if r.lower().startswith("pyaudiowpatch")]
+    assert win32 and "win32" in win32[0]
+
+
+def test_dev_group_holds_pytest_and_ruff() -> None:
+    groups = _pyproject()["dependency-groups"]
+    assert {"pytest", "ruff"} <= _names(groups["dev"])
+
+
+def test_default_groups_keep_the_local_machine_whole() -> None:
+    assert _pyproject()["tool"]["uv"]["default-groups"] == ["dev", "local"]
+
+
+def test_hosted_dependencies_are_core() -> None:
+    core = _names(_pyproject()["project"]["dependencies"])
+    for name in HOSTED_CORE:
+        assert name in core, f"{name!r} should be a core dependency"
+
+
+def test_old_extras_still_exist_for_old_command_lines() -> None:
+    extras = _pyproject()["project"]["optional-dependencies"]
+    for name in ("analyze", "capture", "separate", "render", "dev"):
+        assert name in extras
+
+
+def test_the_device_agent_is_a_workspace_member_the_server_uses_for_the_protocol() -> None:
+    """docs/09 task 5.1: `agent/` is a uv workspace member, and the server depends on it
+    (for `practice_agent.protocol` only) without taking its hardware extras."""
+    pyproject = _pyproject()
+    assert "agent" in pyproject["tool"]["uv"]["workspace"]["members"]
+    assert pyproject["tool"]["uv"]["sources"]["practice-agent"] == {"workspace": True}
+    assert "practice-agent" in _names(pyproject["project"]["dependencies"])
+    agent = tomllib.loads((PYPROJECT.parent / "agent" / "pyproject.toml").read_text("utf-8"))
+    assert agent["project"]["name"] == "practice-agent"
+    assert _names(agent["project"]["dependencies"]) == {"pydantic", "websockets", "httpx"}

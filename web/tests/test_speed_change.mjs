@@ -40,6 +40,7 @@
 
 import assert from 'node:assert/strict';
 import { BufferEngine, renderClock } from '../player.js';
+import { twoStepRender } from './render_stub.mjs';
 
 let failures = 0;
 async function test(name, fn) {
@@ -108,7 +109,7 @@ function makeSection(extra = {}) {
 }
 
 const urlFor = (speed, semitones = 0) =>
-  `/api/render/cant-stop/solo?speed=${speed}&semitones=${semitones}&source=mix`;
+  `/api/v1/songs/cant-stop/sections/solo/render?speed=${speed}&shift=${semitones}&codec=flac`;
 
 /** Let every already-queued microtask and 1ms timer run. */
 const settle = async (rounds = 6) => {
@@ -152,7 +153,7 @@ async function mounted({ speedPct = 50, fetch = null } = {}) {
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
   const gate = fetch ?? gatedFetch();
-  globalThis.fetch = gate;
+  globalThis.fetch = twoStepRender(gate);
   engine.setSpeedPct(speedPct);
   const loading = engine.loadSection(makeSection());
   await settle(2);

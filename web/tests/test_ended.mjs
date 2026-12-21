@@ -79,7 +79,7 @@ test("R1's own test contract, enforced as a lint-style check (same pattern as Ph
      "planned playbackRate grep): screens/song.js never writes a rep or listens for 'pass'", () => {
   const songJsPath = fileURLToPath(new URL('../screens/song.js', import.meta.url));
   const src = readFileSync(songJsPath, 'utf8');
-  assert.ok(!src.includes('/api/rep'), 'song.js must never POST /api/rep -- practice.js owns every rep');
+  assert.ok(!src.includes("'/reps'"), 'song.js must never POST /reps -- practice.js owns every rep');
   assert.ok(
     !/addEventListener\(\s*['"]pass['"]/.test(src),
     // Found live 2026-09-06: song.js's preview now loads `loop: true` for

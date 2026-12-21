@@ -1,5 +1,11 @@
 # Woodshed — product spec
 
+> **Superseded in part (2026-12-21).** The product is now a hosted, multi-user,
+> instrument-neutral web app ("practice", practice.rambass.com). Where this spec says
+> "one guitarist", "local" or "not hosted/authenticated", `docs/09-web-multiuser.md` and
+> `CLAUDE.md` are authoritative. The practice-view posture below (hands busy, screen two
+> metres away) still governs.
+
 ## Who it is for, and where
 
 One guitarist. Standing or sitting, guitar in hands, both hands occupied, screen

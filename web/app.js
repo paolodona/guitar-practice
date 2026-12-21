@@ -20,6 +20,19 @@
  * no way to carry the sectionId a practice route names, so the router
  * merges params in rather than changing mount()'s two-argument shape.
  *
+ * ---- Hosted target (docs/09 task 2.9) ----
+ * Every call goes through web/api.js against /api/v1 (cookie session; a 401 leaves for the
+ * sign-in page; a 409 {error:"confirm"} is a ConfirmNeeded). Song and setlist ids replace
+ * slugs: the hosted song payload keeps a `slug` field that carries the song ID, so the
+ * route params and screens below still say `slug` where they mean "song id". `/auth/me`
+ * is read once at start(); its `capabilities` decide which routes exist at all
+ * (`requires` on a route, `matchRoute`) -- a hidden screen is not routable, not merely
+ * unlinked. All false in v1.
+ *
+ * The old local `woodshed serve` app is NOT supported by this front end: its endpoints
+ * (/api/setlist/<slug>, /api/render returning bytes, slug-keyed ledger posts) have different
+ * shapes, not just a different base. See the task 2.9 report.
+ *
  * ---- Contract 2: routes ----
  * Hash-based, matched against `location.hash` with the leading '#' and
  * leading '/' stripped down to nothing (`'#/song/x'` -> pattern tested
@@ -38,7 +51,10 @@
  */
 
 import { attach } from './keys.js';
-import { attach as attachMidi } from './midi.js';
+import { api, toSignIn } from './api.js';
+import { buildDashboardPayload } from './dashboard-data.js';
+import { connect as connectLive } from './live.js';
+import { start as startDevices, capabilities as deviceCapabilities, mergeCapabilities } from './devices.js';
 
 const SCREEN_ROOT_ID = 'screen-root';
 const SETLIST_STORAGE_KEY = 'woodshed:setlist';
@@ -76,16 +92,82 @@ export function setCurrentSetlist(slug) {
 
 /** `?setlist=<currentSetlist()>`, or '' when there is none -- shared by the
  * song and practice routes below, both of which need it to resolve a real
- * shift (see server.py's `_song`). */
+ * shift (hosted `songs.py`'s `_playback`). The value is a setlist ID. */
 function setlistQuery() {
-  const slug = currentSetlist();
-  return slug ? `?setlist=${encodeURIComponent(slug)}` : '';
+  const id = currentSetlist();
+  return id ? `?setlist=${encodeURIComponent(id)}` : '';
+}
+
+// ---- who is signed in, and what this deployment can do ------------------
+
+/** Every capability `GET /auth/me` can report (docs/09 6.6). Anything absent or not
+ * literally `true` is false: the client hides, it never guesses a feature on. */
+export const CAPABILITY_KEYS = ['devices', 'capture', 'library_scan', 'spotify_import'];
+
+let session = { signedIn: false, user: null, capabilities: {} };
+
+/** Reduce whatever the server sent to a complete {key: boolean} map. */
+export function normalizeCapabilities(raw) {
+  const out = {};
+  for (const key of CAPABILITY_KEYS) out[key] = !!(raw && raw[key] === true);
+  return out;
+}
+
+/** @returns {{signedIn: boolean, user: any, capabilities: Record<string, boolean>}} */
+export function getSession() { return session; }
+
+/** What this deployment can do. `GET /auth/me` still reports `devices: false` for everyone (the
+ * server cannot see the browser's Web MIDI permission), so the client ORs in what web/devices.js
+ * found out itself: an agent is online, or Web MIDI is permitted (docs/09 6.6). */
+export function capabilities() { return mergeCapabilities(session.capabilities, deviceCapabilities()); }
+
+/** Test seam, and what loadSession() calls. */
+export function setSession(me) {
+  session = {
+    signedIn: !!(me && me.signed_in),
+    user: (me && me.user) || null,
+    capabilities: normalizeCapabilities(me && me.capabilities),
+  };
+  return session;
+}
+
+/** Read `/auth/me` once. A failure to ask leaves every capability false (the safe side). */
+export async function loadSession() {
+  try {
+    return setSession(await api('/auth/me'));
+  } catch (err) {
+    console.warn(`app.js: could not read /auth/me (${err && err.message}) -- no capabilities this session`);
+    return setSession(null);
+  }
+}
+
+/** Sign out: drop the server session, then leave for the sign-in page. */
+export async function signOut() {
+  try {
+    await api('/auth/logout', { method: 'POST' });
+  } finally {
+    globalThis.location.assign('/signin.html');
+  }
+}
+
+/** The song payload as the screens read it. Hosted `shift` is `{value, source}`
+ * (override > entry > derived); the screens want the number, so it is unwrapped here,
+ * once, and the source is kept beside it. */
+export function normalizeSong(payload) {
+  const shift = payload.shift && typeof payload.shift === 'object' ? payload.shift : null;
+  return {
+    ...payload,
+    shift: shift ? shift.value : (payload.shift ?? 0),
+    shift_source: shift ? shift.source : null,
+  };
 }
 
 /**
  * @typedef {Object} Route
  * @property {RegExp} pattern - tested against location.hash with the '#'
  *   stripped; named groups (`(?<slug>[^/]+)`) become `params`.
+ * @property {string} [requires] - a capability key; when it is not true the route
+ *   does not exist (see `matchRoute`).
  * @property {() => Promise<{mount: (el: HTMLElement, payload: any) => (void | (() => void))}>} loadModule
  * @property {(params: Record<string, string>) => Promise<any>} loadPayload
  */
@@ -96,18 +178,18 @@ export const ROUTES = [
     pattern: /^\/$/,
     loadModule: () => import('./screens/dashboard.js'),
     loadPayload: async () => {
-      const setlists = await get('/api/setlists');
+      const setlists = await get('/setlists');
       if (setlists.length === 0) return { setlists: [] };
-      let slug = currentSetlist();
-      if (!slug || !setlists.some((s) => s.slug === slug)) slug = setlists[0].slug;
-      const dashboard = await get(`/api/setlist/${encodeURIComponent(slug)}`);
-      return { setlists, currentSetlist: slug, ...dashboard };
+      let id = currentSetlist();
+      if (!id || !setlists.some((s) => s.id === id)) id = setlists[0].id;
+      const dashboard = await buildDashboardPayload(get, id);
+      return { setlists, currentSetlist: id, ...dashboard };
     },
   },
   {
     pattern: /^\/song\/(?<slug>[^/]+)$/,
     loadModule: () => import('./screens/song.js'),
-    loadPayload: async (params) => get(`/api/song/${encodeURIComponent(params.slug)}${setlistQuery()}`),
+    loadPayload: async (params) => normalizeSong(await get(`/songs/${encodeURIComponent(params.slug)}${setlistQuery()}`)),
   },
   {
     pattern: /^\/practice\/(?<slug>[^/]+)\/(?<sectionId>[^/]+)$/,
@@ -115,15 +197,38 @@ export const ROUTES = [
     // Same endpoint as the song screen — there is no separate practice
     // payload; practice.js finds its section by params.sectionId within
     // payload.sections.
-    loadPayload: async (params) => get(`/api/song/${encodeURIComponent(params.slug)}${setlistQuery()}`),
+    loadPayload: async (params) => normalizeSong(await get(`/songs/${encodeURIComponent(params.slug)}${setlistQuery()}`)),
+  },
+  {
+    // Task 3.6: the invite link, the people in a setlist, leaving, and (owner) the starting
+    // settings every member begins from. Invites are the owner's to list, so a member's
+    // payload carries `invites: null` rather than a request that would 404.
+    pattern: /^\/share\/(?<id>[^/]+)$/,
+    loadModule: () => import('./screens/setlist-share.js'),
+    loadPayload: async (params) => {
+      const id = encodeURIComponent(params.id);
+      const [setlist, members] = await Promise.all([get(`/setlists/${id}`), get(`/setlists/${id}/members`)]);
+      const invites = setlist.role === 'owner' ? await get(`/setlists/${id}/invites`) : null;
+      return { setlist, members, invites };
+    },
+  },
+  {
+    // Task 5.5: pair a device, see which are online, the Program Change switch, revoke. Always
+    // routable (you need it to get an agent in the first place); it loads its own state, which
+    // changes while you watch it.
+    pattern: /^\/devices$/,
+    loadModule: () => import('./screens/devices.js'),
+    loadPayload: async () => ({}),
   },
   {
     pattern: /^\/capture$/,
+    requires: 'capture',
     loadModule: () => import('./screens/capture.js'),
     loadPayload: async () => ({}),
   },
   {
     pattern: /^\/library$/,
+    requires: 'library_scan',
     loadModule: () => import('./screens/library.js'),
     // Phase 3, M3: every song, which of them still need audio, and the
     // state of the two ways in that are not capture (library_paths,
@@ -136,89 +241,68 @@ export const ROUTES = [
     // Phase 2, K2: `<slug>` is a SONG here (the plan's module map fixes
     // the endpoint as per-song), and the screen's own range chips re-fetch
     // with `?weeks=` without going back through the router.
-    loadPayload: async (params) => get(`/api/progress/${encodeURIComponent(params.slug)}`),
+    loadPayload: async (params) => get(`/songs/${encodeURIComponent(params.slug)}/progress`),
   },
 ];
 
 /**
- * GET *path*, parse the JSON body, throw on a non-2xx response. The
- * thrown Error's `.message` is the server's `{error}` body when present
- * (every WoodshedError/ValidationError the handler catches becomes exactly
- * that shape — see server.py's `_error`), else `"<status> <statusText>"`.
+ * GET *path* (relative to /api/v1) and parse the JSON body. Failures are web/api.js's:
+ * an `ApiError` (`.status`, `.body`; `.message` is the server's `{error}`), a
+ * `ConfirmNeeded` for a 409 confirm, and a navigation to the sign-in page for a 401.
  * @param {string} path
  * @returns {Promise<any>}
  */
 export async function get(path) {
-  const res = await fetch(path);
-  if (!res.ok) throw await responseError(res);
-  return res.json();
+  return parsed(api(path));
 }
 
-/**
- * POST *body* (JSON-encoded) to *path*; same error contract as get().
- * @param {string} path
- * @param {any} [body]
- * @returns {Promise<any>}
- */
+/** POST *body* (JSON-encoded) to *path*; same error contract as get(). */
 export async function post(path, body) {
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  });
-  if (!res.ok) throw await responseError(res);
-  return res.json();
+  return parsed(api(path, { method: 'POST', json: body ?? {} }));
 }
 
-/**
- * POST a `FormData` (multipart) body to *path*; same error contract as
- * post(). Only route this phase that isn't JSON -- a file input has no
- * other shape to send. Never sets Content-Type itself: `fetch` derives
- * the correct `multipart/form-data; boundary=...` from the FormData body,
- * and overriding it here would drop that boundary.
- * @param {string} path
- * @param {FormData} formData
- * @returns {Promise<any>}
- */
+/** PUT *body* (JSON) to *path*. */
+export async function put(path, body) {
+  return parsed(api(path, { method: 'PUT', json: body ?? {} }));
+}
+
+/** PATCH *body* (JSON) to *path*. */
+export async function patch(path, body) {
+  return parsed(api(path, { method: 'PATCH', json: body ?? {} }));
+}
+
+/** DELETE *path*; `body` carries `expected_version` / `confirm_affected` when given. */
+export async function del(path, body) {
+  return parsed(api(path, body === undefined ? { method: 'DELETE' } : { method: 'DELETE', json: body }));
+}
+
+/** POST a `FormData` (multipart) body. Never sets Content-Type itself: `fetch` derives
+ * the `multipart/form-data; boundary=...` from the body, and overriding it drops the boundary. */
 export async function postForm(path, formData) {
-  const res = await fetch(path, { method: 'POST', body: formData });
-  if (!res.ok) throw await responseError(res);
-  return res.json();
+  return parsed(api(path, { method: 'POST', body: formData }));
 }
 
-/** @param {Response} res */
-async function responseError(res) {
-  let message = `${res.status} ${res.statusText}`;
-  try {
-    const body = await res.json();
-    if (body && typeof body.error === 'string') message = body.error;
-  } catch {
-    // body wasn't JSON (or was empty) -- keep the status-line message.
+/** api() hands back the raw Response when a body is not labelled JSON; every caller here
+ * wants the parsed body, so finish the job (a 204 is already `null`). */
+async function parsed(call) {
+  const out = await call;
+  if (out && typeof out === 'object' && typeof out.json === 'function' && typeof out.ok === 'boolean') {
+    return out.json();
   }
-  // FOUND LIVE 2026-09-06 and diagnosed the slow way: a long-running
-  // `woodshed serve` keeps the Python it started with, but serves web/*.js
-  // fresh off disk on every request. So after a pull, the PAGE can know
-  // about routes the SERVER has never heard of, and the only symptom is a
-  // 404 on a route that is plainly right there in server.py. The page
-  // cannot tell that case apart from a genuine typo -- but the advice is
-  // sound either way, and it is the difference between a puzzling
-  // afternoon and a restart.
-  if (res.status === 404 && new URL(res.url, location.href).pathname.startsWith('/api/')) {
-    message += ' — if this endpoint should exist, the running `woodshed serve` '
-      + 'predates it (it serves web/ from disk but keeps the Python it started '
-      + 'with). Restart it.';
-  }
-  return new Error(message);
+  return out;
 }
 
 /**
- * Match the current location.hash against ROUTES.
+ * Match a location hash against ROUTES, skipping routes whose capability is off.
  * @returns {{route: Route, params: Record<string, string>} | null}
  */
-function matchRoute() {
-  const hash = location.hash.replace(/^#/, '') || '/';
-  for (const route of ROUTES) {
-    const m = hash.match(route.pattern);
+export function matchRoute(hash = location.hash, caps = capabilities(), routes = ROUTES) {
+  const path = hash.replace(/^#/, '') || '/';
+  for (const route of routes) {
+    // A route behind a capability that is not true does not exist: it neither
+    // matches nor mounts, so typing #/capture into the bar gets "No such page".
+    if (route.requires && caps[route.requires] !== true) continue;
+    const m = path.match(route.pattern);
     if (m) return { route, params: m.groups ?? {} };
   }
   return null;
@@ -270,16 +354,24 @@ export async function route() {
  * index.html.
  * @returns {void}
  */
-export function start() {
+export async function start() {
+  // Who am I, and what can this deployment do? Before any route resolves, so a hidden
+  // screen is never even loaded. A signed-out answer means the cookie went stale since
+  // the shell was served: back to sign-in.
+  const me = await loadSession();
+  if (!me.signedIn && toSignIn()) return;
   attach(window);
-  // Fire-and-forget: attach()'s own contract is "never throws, never
-  // blocks" (no Web MIDI at all, a refused permission, or no matching
-  // port all degrade to no foot control this session), so start() does
-  // not await it -- the page is interactive on the keyboard/mouse
-  // regardless of how long requestMIDIAccess takes to resolve.
-  attachMidi().catch((err) => {
-    console.warn(`app.js: midi.attach() failed unexpectedly (${err && err.message})`);
-  });
+  // The device layer (task 5.5) is started BEFORE the live socket so it hears the first
+  // `agent` frame. It decides whether the foot controller arrives through the agent or through
+  // Web MIDI (never both) and opens Web MIDI itself, fire-and-forget: midi.attach()'s own
+  // contract is "never throws, never blocks" (no Web MIDI, a refused permission, no matching
+  // port all degrade to no foot control this session), so the page is interactive on the
+  // keyboard and mouse regardless of how long requestMIDIAccess takes.
+  startDevices();
+  // The live hub (task 3.5): one socket for the whole session, so a change another member
+  // commits reaches whichever screen is open. It reconnects on its own; no WebSocket (or a
+  // refused one) only means no live updates, never a broken page.
+  if (typeof WebSocket !== 'undefined') connectLive();
   window.addEventListener('hashchange', () => {
     route();
   });

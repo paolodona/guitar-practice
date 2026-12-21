@@ -134,9 +134,9 @@ test('an active render still outranks every metronome message', () => {
   assert.equal(text, 'Rendering at 60% speed, 0 shift…');
 });
 
-test('a missing demucs still shows when the metronome has nothing to say', () => {
-  const { text } = statusBarState({ ...QUIET, demucsAvailable: false, metronome: 'on' });
-  assert.match(text, /guitar isolation/i);
+test('a missing instrument isolation does not nag, with the metronome on or off', () => {
+  // (Hosted never has isolation; the old "run uv sync" hint was removed in task 2.9.)
+  assert.equal(statusBarState({ ...QUIET, demucsAvailable: false, metronome: 'on' }).text, '');
 });
 
 test('a FAILED fit stays retryable; an empty one is remembered', () => {

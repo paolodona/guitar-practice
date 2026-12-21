@@ -1,0 +1,36 @@
+# Only what the image needs. The audio is commercial (licensed to listen to, not to publish) and
+# the ledger is personal: none of it may ever enter an image. The Dockerfile copies only
+# pyproject.toml, uv.lock, src/ and web/; this file is the second lock on the door.
+.git
+.github
+.agent_session
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.deploy.example
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/*.db
+**/*.db-*
+songs/
+setlists/
+cache/
+**/cache/
+capture/
+practice/
+credentials.json
+**/*.wav
+**/*.mp3
+**/*.flac
+**/*.m4a
+**/*.ogg
+tests/
+web/tests/
+tools/
+design/
+docs/
+scripts/

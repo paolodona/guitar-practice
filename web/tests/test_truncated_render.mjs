@@ -23,6 +23,7 @@
 
 import assert from 'node:assert/strict';
 import { BufferEngine, renderClock } from '../player.js';
+import { twoStepRender } from './render_stub.mjs';
 
 let failures = 0;
 function test(name, fn) {
@@ -94,7 +95,7 @@ const FULL = renderClock(SECTION, SPEED).total; // 21.79s
 function engineWith(durations, { responses = [{ status: 200 }] } = {}) {
   const ctx = new FakeContext(durations);
   const fetches = [];
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = twoStepRender(async (url) => {
     fetches.push(url);
     const r = responses[Math.min(fetches.length - 1, responses.length - 1)];
     return {
@@ -104,7 +105,7 @@ function engineWith(durations, { responses = [{ status: 200 }] } = {}) {
       async json() { return r.body ?? {}; },
       async arrayBuffer() { return new ArrayBuffer(8); },
     };
-  };
+  });
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
   return { ctx, engine, fetches };

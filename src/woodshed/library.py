@@ -118,7 +118,10 @@ class Repo:
 
     @property
     def web_dir(self) -> Path:
-        return self.root / "web"
+        # The LOCAL app's front end, frozen at the last pre-hosted version (plus the
+        # playing-time footer). `web/` is now the hosted app's and speaks /api/v1, which
+        # `woodshed serve` does not. Retired with server.py in Phase 6.4 (docs/09).
+        return self.root / "web-local"
 
     # ── per-song directories ─────────────────────────────────────────────
     def song_dir(self, slug: str) -> Path:

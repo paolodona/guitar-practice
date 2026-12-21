@@ -29,6 +29,7 @@
  */
 
 import { get } from './app.js';
+import { sendPatch as sendPatchViaAgent } from './devices.js';
 
 /** A bare Program Change is 7-bit, and this pedal never receives Bank
  *  Select (see the module doc) — 0-127 is the whole reachable range. */
@@ -147,7 +148,7 @@ function findOutput() {
       if (!navigator.requestMIDIAccess) return null;
       let outputSubstring = '';
       try {
-        const config = await get('/api/config');
+        const config = await get('/me/settings');
         outputSubstring = (config.gx100 && config.gx100.midi_output) || '';
       } catch {
         // No config reachable -- fall through to the pedal-hint match, the
@@ -170,6 +171,13 @@ function findOutput() {
 }
 
 /**
+ * Hosted (docs/09 task 5.5): when the player's agent reports a device with `patches`, the
+ * Program Change goes THROUGH THE AGENT (`agent_cmd select_patch`, web/devices.js), which has
+ * two keys of its own -- the device's "Send Program Changes" setting and the agent's local
+ * `allow-pc` switch -- and explains a refusal. Only when there is no such device does this
+ * fall through to the Web MIDI output below, gated on `settings.gx100.send_program_changes`.
+ * Either way a Program Change is never sent without an explicit toggle, and never twice.
+ *
  * Send a bare Program Change selecting *memory* — and ONLY a Program
  * Change; never a Bank Select pair (see the module doc: that exact pair
  * wedged the physical unit until its power was pulled). Gated on
@@ -192,14 +200,6 @@ function findOutput() {
  * @returns {Promise<void>}
  */
 export async function sendProgramChange(memory) {
-  let config;
-  try {
-    config = await get('/api/config');
-  } catch {
-    return; // no config reachable -- degrade silently
-  }
-  if (!config.gx100 || !config.gx100.send_program_changes) return;
-
   let index;
   try {
     index = memoryToIndex(memory);
@@ -207,6 +207,19 @@ export async function sendProgramChange(memory) {
     console.warn(`gx100.js: ${err.message}`);
     return;
   }
+
+  // The agent route owns its own two-key gate (see above); a device that reports `patches`
+  // is the whole answer, refusal included.
+  const viaAgent = await sendPatchViaAgent(indexToMemory(index));
+  if (viaAgent.code !== 'no_patch_device') return;
+
+  let config;
+  try {
+    config = await get('/me/settings');
+  } catch {
+    return; // no settings reachable -- degrade silently
+  }
+  if (!config.gx100 || !config.gx100.send_program_changes) return;
 
   const output = await findOutput();
   if (!output) return;

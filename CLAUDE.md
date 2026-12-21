@@ -4,10 +4,17 @@ Guidance for Claude Code working in this repository.
 
 ## What this repo is
 
-A guitar practice tool for one person: slow a song down without changing its
-pitch, drop it to the band's tuning, loop a named section, and count the reps and
-the speed. Local web app plus a CLI. Not a product — optimise for *my*
-repeatability, not for generality.
+A practice tool for musicians — guitar, bass, voice, anything with a recording
+to learn from: slow a song down without changing its pitch, move it to the band's
+key, loop a named section, and count the reps and the speed. It is a **hosted,
+multi-user web app** at `practice.rambass.com` (FastAPI + SQLite on the Hetzner
+VPS, Google sign-in), built for a band and the people around it, not for the
+public. `docs/09-web-multiuser.md` is the design of the hosted app and is
+authoritative where it and `docs/00-spec.md` differ. The original single-user
+local app (`woodshed serve`, front end frozen in `web-local/`) still runs until
+Phase 6.4 retires it. Still not a product — optimise for repeatability, not for
+generality. The copy and code are **instrument-neutral**: say "Transpose", not
+"Tuning", and never assume a guitar.
 
 Read `docs/00-spec.md` before changing behaviour and `docs/03-audio-engine.md`
 before touching anything that makes sound. The engine doc is not preference; it
@@ -50,40 +57,64 @@ original file (what `song.yaml` stores). *Playback time* is seconds in the
 rendered, stretched section, where the pre-roll occupies the head. Two functions,
 two names, converted at the boundary and nowhere else.
 
-**Transpose is per song; the setlist only supplies a default.** A band in E♭ does
-not mean every record needs moving — some are already in E♭. The shift lives on
-the **setlist entry** (`setlist.songs[].shift`), because the same song wants a
-different shift in the E♭ band and the E covers duo; the derivation
-`pitch(setlist.tuning) - pitch(song.recording.tuning)` fills it in and nothing
-more. It is directly editable from the practice view (`−`/`+`, or `-`/`=`), shown
-as a number, and range-limited to ±6.
+**Transpose is per song; the setlist only supplies a default — in three layers.**
+A band in E♭ does not mean every record needs moving — some are already in E♭.
+`effective = user override ?? entry.default_shift ?? derived`, where
+`derived = pitch(setlist.tuning) - pitch(song.recording.tuning)` when both are set
+and 0 otherwise. Both tunings are **optional**, so a singer's setlist with no
+tuning still works and the shift is just a number. An explicit `0` is a value,
+not "unset" (`setlist.resolve` tests `is None`). The `−`/`+` stepper (or `-`/`=`)
+writes the **user's own override**, never the entry default; only the setlist's
+owner edits entry defaults. Shown as a number, range-limited to ±6.
 
-**The ledger is append-only and it is the only irreplaceable file.**
-`practice/reps.jsonl`, one line per rep, never rewritten. A retraction is an
-appended line, not a deletion. Every count on every screen is an aggregate of it.
-**Never write a summary into `song.yaml`** — the moment a count lives in two
-files they can disagree and nothing says which is right.
+**The ledger is append-only, and four things are irreplaceable.** The ledger is
+the `reps` table: SQLite triggers refuse `UPDATE` and `DELETE` on it, and a
+retraction is an appended row, not a deletion. Every count on every screen is an
+aggregate of it. What cannot be regenerated is: `reps`, the declarations (songs,
+sections, setlists), the uploaded audio, and `setlist_changes`. The nightly
+snapshot covers the database, Hetzner backups cover the blobs. **Never store a
+summary** (counts, readiness, "best speed") in any table or file — the moment a
+count lives in two places they can disagree and nothing says which is right.
+The local app's `practice/reps.jsonl` stays as the frozen archive of the
+pre-hosted ledger and is what `migrate-local` reads.
 
-**The repo is the database.** Every screen is derived from disk per request. The
-server writes exactly four things: deliberate `song.yaml` / `setlist.yaml`
-edits, one appended ledger line per rep, files under `cache/` that are always
-safe to delete, and — Phase 1.5, Group U — a raw capture recording under
-`capture/`, which is **not** cache: it is real, unrepeatable audio (you played
-it once, live) kept until every segment split from it has been bound to a song
-or explicitly discarded, at which point it is deleted to free the disk. If the
-UI and the files disagree, the files are right and the UI has a bug.
+**The database is the database.** Every screen is derived per request from
+SQLite plus the content-addressed blob store. The server writes six things:
+deliberate declaration edits, one appended `reps` row per rep, one appended
+`setlist_changes` row per setlist edit, uploaded audio blobs (immutable, named by
+their sha256), auth and session rows, and `cache/` files, which are always safe to
+delete. Nothing derived is stored. If the UI and the database disagree, the
+database is right and the UI has a bug. The YAML/JSONL repo format survives as the
+**export format** (`GET /api/v1/export`): a backup you can read, not the live
+store. (A raw capture recording is real, unrepeatable audio; capture now belongs
+to the local device agent and is not a server feature in v1.)
+
+**Access is derived per request and every denial is a 404.** One module,
+`hosted/access.py`, answers "may this user read/write this?". A user reads a song
+they own or that is live in a setlist they belong to; sections, reps and
+per-user overrides are private to each user, always. A shared setlist is **live**:
+the owner's add, remove and reorder reach every member with no re-sharing, and
+every destructive edit must carry `confirm_affected` equal to the number of
+people it affects or the server answers 409 `confirm` — never silently remove a
+song from someone else's setlist.
 
 **Never resample to change speed or pitch.** That is `rambass-live`'s
 `warp_samples` bug, and here the ratios are large enough that it drops the whole
 record an octave. And **do not copy that repo's WSOLA conclusion into this one**:
 its ratios are 0.81–1.21 on transient-led material, ours are 1.4–2.5 on a dense
 mix, and WSOLA flutters there. Rubber Band, `--fine`, `--formant`. The reasoning
-is in `docs/03-audio-engine.md` and it is measured, not preferred.
+is in `docs/03-audio-engine.md` and it is measured, not preferred. Converting
+the sample rate to 48 kHz for the Opus encoder keeps the duration and is **not** a
+speed change; the trap is still `source[i * rate]`.
 
 **Practice speeds are discrete, so the renders are.** A loop plays from a
 pre-rendered, decoded `AudioBuffer` with a native sample-exact loop — never from
 a real-time stretcher, which cannot put the seam in the same place twice. The
-real-time engine is for dragging the slider; the cache is for practising.
+real-time engine is for dragging the slider; the cache is for practising. The
+hosted server renders **only grid speeds** (multiples of 2.5 % in [25, 150]); any
+other speed is a 422 and the browser stays on the real-time engine. Hosted renders
+are Opus where the browser proves the seam sample-exact (`tools/opus-probe/`),
+FLAC otherwise, and the cache is global per audio hash and safe to delete.
 
 **Loudness matching is a playback-time gain, never a rendered one.** Sources
 vary — a commercial rip, a Spotify download, a live loopback capture off a
@@ -96,7 +127,9 @@ dependency), stored as a *declaration* (`song.yaml`'s `loudness`, same tier
 as `tempo`). The gain that corrects it is *derived* (`server.py`'s
 `loudness_gain_db`, same "computed at serve time, never stored" shape as
 `shift`) and applied only in `web/player.js`'s two engines, at their
-existing gain nodes. **Never bake it into `audio/*.flac` or `cache/`** —
+existing gain nodes. Hosted: `gain = loudness_gain_db(song) + (user gain_db ??
+entry.default_gain_db ?? 0)`, clamped to ±24 dB. **Never bake it into
+`audio/*.flac`, a blob or `cache/`** —
 the same "recorded audio is bit-exact" instinct `capture_runner.py`'s own
 monitor-vs-normalization note already states, extended from "never" to
 "never, and not the render cache either."
@@ -124,7 +157,8 @@ spends a page on and it applies here unchanged.
 ## Layering
 
 `library` / `manifest` / `sections` / `ladder` / `ledger` / `practice` / `server`
-need **pyyaml, numpy and pydantic and nothing else** — three core dependencies, and
+(the local app's server) need **pyyaml, numpy and pydantic and nothing else** —
+three core dependencies, and
 the word doing the work is *heavy*: no librosa, no audio device, no external binary
 above the line below. **Pydantic is scoped to the parsing boundary.** `manifest.py`
 and `setlist.py` import it, because schemas are Pydantic models in the module that
@@ -132,7 +166,13 @@ owns them (see Conventions) and the validators that matter — a bare-string or 
 setlist entry, the shift range, `end_s > start_s` — are exactly what it does well.
 `sections`, `ladder`, `ledger`, `clock` and `tuning` import stdlib and numpy and
 nothing else, so the hard maths stays provably pure whatever happens to the
-dependency. `analyze.py` (librosa), `render.py` (the rubberband binary),
+dependency (`tests/test_layering.py` imports them with fastapi and sqlmodel
+blocked). A **hosted layer** (`src/woodshed/hosted/`, which becomes
+`practice/server/` in Phase 7) may import fastapi, sqlmodel, alembic, httpx and
+pyjwt; it reaches the heavy modules only through **job subprocesses**, never in
+the request path. **The server runs exactly one uvicorn worker, and that is
+load-bearing**: the live hub, the job queue and the rate limiters live in
+process. `analyze.py` (librosa), `render.py` (the rubberband binary),
 `separate.py` (Demucs, guitar-only isolation — plan Phase 1.5, Group S), and
 `gx100_sync.py` (mido/python-rtmidi, `woodshed gx100 sync` — reading real
 patch names off the pedal, #3 N2 follow-up) are the only modules allowed a
@@ -143,8 +183,7 @@ an install hint naming the installer that actually exists, not an
 
 **Installed is a different question from imported, and `demucs`,
 `pyaudiowpatch` and `librosa` are the three cases where they part company.**
-All three are *core* dependencies in `pyproject.toml` even though they are
-heavy or platform-specific, for the same mechanical reason: `uv run --extra
+They were all made *core* dependencies for the same mechanical reason: `uv run --extra
 dev pytest` re-syncs the environment to exactly the extras on that line, so a
 package installed by `uv sync --extra <name>` was uninstalled again by the
 next test run and the relevant screen kept asking for it. `demucs` moved
@@ -161,6 +200,15 @@ instead of the audio path. The layering rule above is unchanged:
 still the only one that may import `librosa`, none of them ever at module
 top level, and the pure modules still run on pyyaml, numpy and pydantic
 alone. Everything else heavy stays an extra.
+
+**Hosted amendment (2026-12-21):** `demucs` and `pyaudiowpatch` are no longer in
+`dependencies`; they live in the PEP 735 group `local`, which `[tool.uv]
+default-groups` (with `dev`) keeps installed on this machine across every
+`uv run` — so the re-sync problem above stays fixed — while the Docker image
+uses `uv sync --frozen --no-default-groups` and installs neither torch nor a
+Windows-only wheel. `librosa` stays core. The server also depends on the
+`agent/` workspace member (`practice-agent`) **only for `practice_agent.protocol`**
+so the agent and the server share one set of message models.
 
 `src/woodshed/` is **generic**: no song names, no artist names, no personal file
 paths in code. Those live in `songs/`, `setlists/` and `config.yaml`.
@@ -179,7 +227,9 @@ paths in code. Those live in `songs/`, `setlists/` and `config.yaml`.
 * CLI errors raise a `WoodshedError` with a message that says what to do next;
   `main()` turns those into one line and exit code 2. Anything else is a
   traceback, which is a bug.
-* One action table shared by mouse, keyboard and MIDI. Never two.
+* One action table shared by mouse, keyboard, MIDI and the device agent. Never
+  two. The agent only ever reports **raw** footswitch messages; the browser maps
+  them to actions, so the agent never learns what a footswitch means.
 
 ## Git workflow
 
@@ -207,6 +257,13 @@ action nobody asked for out loud, and it costs nothing to keep.
 snapping) run with no audio, no librosa, no ffmpeg, no browser — keep them that
 way, and that is what makes test-first cheap.
 
+Hosted tests live in `tests/hosted/` and use a **file-backed** SQLite engine
+(separate connections, like production): the old shared in-memory connection
+raced the worker threads intermittently. The agent's tests are in `agent/tests/`
+and are collected by the same `pytest` run. Browser code is covered by the node
+tests in `web/tests/` (run by `tests/test_web_lint.py`); nothing there drives a
+real browser, so say what a change leaves unverified.
+
 **Build new features test-first**, including when the change looks too small to
 need one. A number that came from a measurement gets a test naming the
 measurement. Verification done by hand belongs in `tests/`, not in a transcript.
@@ -214,13 +271,26 @@ measurement. Verification done by hand belongs in `tests/`, not in a transcript.
 ## Don't
 
 * Don't commit audio. `.gitignore` covers it; check before `git add -A`. These
-  are commercial recordings I have a licence to listen to, not to publish.
+  are commercial recordings I have a licence to listen to, not to publish. The
+  hosted app extends this: **never serve audio to a user who cannot read the
+  song** — every audio, render and peaks route goes through `hosted/access.py`.
+  Audio is private per user and shared only by reference through a setlist
+  (bound to a band beta, not a public service).
 * Don't put a secret in `config.yaml` — it is tracked. Tokens go in
-  `~/.woodshed/credentials.json`.
+  `~/.woodshed/credentials.json`; the local device agent keeps its own in
+  `%APPDATA%\practice-agent\credentials.json` with a user-only ACL. Server
+  secrets (Google client secret, session secret) live only in the VPS `.env`,
+  never in the repo or in `docker-compose.deploy.yml`.
 * Don't build a Spotify audio path, a DRM-decrypting path, or a bundled
   downloader for a service whose terms forbid it. `capture.py` records an **audio
   device** and knows nothing about any service — that is the general answer, and
   what it is pointed at is a human's call. `docs/04-sources.md` has the reasoning.
 * Don't send Program Changes to the GX-100 without an explicit toggle. Same
   instinct as that repo's edit-buffer-only rule: a practice tool should not
-  silently change the pedal I am about to play a gig on.
+  silently change the pedal I am about to play a gig on. Hosted, that is **two
+  keys**: the server-side per-device toggle (`agent_devices.send_program_changes`)
+  **and** the agent's own local toggle (`practice-agent allow-pc`), set only on
+  the machine the pedal is plugged into. A compromised or buggy server can never
+  change a gig pedal on its own.
+* Don't let the web app's capabilities lie: with no agent and no Web MIDI,
+  device features are **hidden**, not shown disabled.

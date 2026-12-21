@@ -51,6 +51,7 @@ import subprocess
 import tempfile
 import wave as wave_module
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -67,6 +68,10 @@ from woodshed.tools import locate_tool
 
 __all__ = [
     "RENDERER_VERSION",
+    "HOSTED_RENDERER_VERSION",
+    "RenderSpec",
+    "render_key",
+    "render_clip",
     "span_fingerprint",
     "cache_key",
     "cache_path",
@@ -301,32 +306,122 @@ def render_section(
     ffmpeg = locate_tool("ffmpeg").path
     rubberband = locate_tool("rubberband").path
 
-    clip_start_s = max(0.0, section.start_s - pre_roll_s)
-    clip_duration_s = section.end_s - clip_start_s
-    speed = speed_pct / 100.0
+    spec = RenderSpec(
+        blob_sha256=song.recording.sha256,
+        start_s=section.start_s, end_s=section.end_s,
+        pre_roll_s=pre_roll_s, crossfade_ms=crossfade_ms,
+        pre_roll_every_pass=song.practice.pre_roll_every_pass,
+        speed_pct=speed_pct, shift=semitones, codec="flac",
+        rubberband_version="",
+    )
+    if source == "guitar":
+        from woodshed.separate import isolate_guitar  # see the docstring above
+
+        clip_path = isolate_guitar(repo, song, section, pre_roll_s=pre_roll_s, force=force)
+        return render_clip(
+            spec, clip_path, dest, ffmpeg=ffmpeg, rubberband=rubberband,
+            already_cut=True, label=f"section {section.id!r}",
+        )
+    recording_path = repo.song_dir(song.slug) / song.recording.file
+    if not recording_path.is_file():
+        raise WoodshedError(f"no such audio file: {recording_path}")
+    return render_clip(
+        spec, recording_path, dest, ffmpeg=ffmpeg, rubberband=rubberband,
+        label=f"section {section.id!r}",
+    )
+
+
+#: The hosted cache key's own version (docs/09-web-multiuser.md §5.2, "goes
+#: to 3"). Deliberately NOT `RENDERER_VERSION`: that one is baked into the
+#: local `span_fingerprint`, so raising it would orphan every render on the
+#: owner's disk for a codec change the local path does not have.
+HOSTED_RENDERER_VERSION = 3
+
+_CODECS = ("opus", "flac")
+
+
+@dataclass(frozen=True)
+class RenderSpec:
+    """Everything a rendered clip's bytes depend on -- and nothing else.
+
+    Content-addressed (docs/09 §5.2): no user, song or section id, so two
+    spans that happen to match share one file. The span fields are in
+    because pre-roll and crossfade are baked into the audio; leaving them
+    out would bring back the silent stale loop `span_fingerprint` exists to
+    prevent. All times are SOURCE seconds (the recording's clock).
+    """
+
+    blob_sha256: str
+    start_s: float
+    end_s: float
+    pre_roll_s: float
+    crossfade_ms: float
+    pre_roll_every_pass: bool
+    speed_pct: float
+    shift: int
+    codec: str
+    rubberband_version: str
+    renderer_version: int = HOSTED_RENDERER_VERSION
+
+
+def render_key(spec: RenderSpec) -> str:
+    """32 hex of sha256 over every `RenderSpec` field, each at fixed
+    precision -- docs/09 §5.2 verbatim."""
+    raw = (
+        f"{spec.blob_sha256}|{spec.start_s:.6f}|{spec.end_s:.6f}|{spec.pre_roll_s:.6f}|"
+        f"{spec.crossfade_ms:.3f}|{int(spec.pre_roll_every_pass)}|{spec.speed_pct:g}|"
+        f"{spec.shift:+d}|{spec.codec}|{spec.renderer_version}|{spec.rubberband_version}"
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def render_clip(
+    spec: RenderSpec,
+    source_path: Path,
+    dest: Path,
+    *,
+    ffmpeg: str | None = None,
+    rubberband: str | None = None,
+    already_cut: bool = False,
+    label: str = "clip",
+) -> Path:
+    """The repo-free core of `render_section`: cut -> Rubber Band (`--time`
+    `--pitch` `--formant` `--fine`, never a resample) -> baked crossfade ->
+    encode, written atomically onto *dest*.
+
+    *source_path* is the full recording, cut here as `[start - pre_roll,
+    end]`, unless *already_cut* (a guitar stem is isolated per span
+    already). *ffmpeg*/*rubberband* are resolved lazily when not given. The
+    caller owns caching: this always renders. `spec.codec` is `"flac"` (the
+    local cache's format) or `"opus"` (160 kbps VBR stereo 48 kHz Ogg, the
+    hosted cache's).
+    """
+    if spec.codec not in _CODECS:
+        raise WoodshedError(f"unknown render codec {spec.codec!r} (expected one of {_CODECS})")
+    ffmpeg = ffmpeg or locate_tool("ffmpeg").path
+    rubberband = rubberband or locate_tool("rubberband").path
+
+    clip_start_s = max(0.0, spec.start_s - spec.pre_roll_s)
+    clip_duration_s = spec.end_s - clip_start_s
+    speed = spec.speed_pct / 100.0
     ratio = 1.0 / speed
 
     with tempfile.TemporaryDirectory(prefix="woodshed-render-") as scratch:
         scratch_path = Path(scratch)
 
-        if source == "guitar":
-            from woodshed.separate import isolate_guitar  # see the docstring above
-
-            clip_path = isolate_guitar(repo, song, section, pre_roll_s=pre_roll_s, force=force)
+        if already_cut:
+            clip_path = source_path
         else:
-            recording_path = repo.song_dir(song.slug) / song.recording.file
-            if not recording_path.is_file():
-                raise WoodshedError(f"no such audio file: {recording_path}")
             clip_path = scratch_path / "clip.wav"
             _run(
                 [
                     ffmpeg, "-v", "error", "-nostdin", "-y",
                     "-ss", f"{clip_start_s:.6f}",
-                    "-i", str(recording_path),
+                    "-i", str(source_path),
                     "-t", f"{clip_duration_s:.6f}",
                     str(clip_path),
                 ],
-                action=f"cut section {section.id!r} from {recording_path}",
+                action=f"cut {label} from {source_path}",
             )
 
         stretched_path = scratch_path / "stretched.wav"
@@ -334,27 +429,35 @@ def render_section(
             [
                 rubberband,
                 "--time", f"{ratio:.6f}",
-                "--pitch", str(semitones),
+                "--pitch", str(spec.shift),
                 "--formant", "--fine",
                 str(clip_path), str(stretched_path),
             ],
-            action=f"stretch section {section.id!r}",
+            action=f"stretch {label}",
         )
 
         samples, sample_rate = _read_wav(stretched_path)
         render = Render(
-            start_s=section.start_s, end_s=section.end_s, pre_roll_s=pre_roll_s,
-            speed=speed, crossfade_ms=crossfade_ms,
+            start_s=spec.start_s, end_s=spec.end_s, pre_roll_s=spec.pre_roll_s,
+            speed=speed, crossfade_ms=spec.crossfade_ms,
             # Where the loop wraps back to decides where the crossfade is
             # baked (_bake_crossfade), so the flag has to reach the clock:
             # an every-pass render folds its tail over sample 0, a
             # once-only render over the post-lead-in head.
-            pre_roll_every_pass=song.practice.pre_roll_every_pass,
+            pre_roll_every_pass=spec.pre_roll_every_pass,
         )
         baked = _bake_crossfade(samples, sample_rate, render)
 
         baked_path = scratch_path / "baked.wav"
         _write_wav(baked_path, baked, sample_rate)
+
+        if spec.codec == "opus":
+            codec_args = [
+                "-c:a", "libopus", "-b:a", "160k", "-vbr", "on",
+                "-ar", "48000", "-ac", "2", "-f", "ogg",
+            ]
+        else:
+            codec_args = []
 
         # Encoded BESIDE the destination and renamed onto it, never
         # straight onto it: `server._render` reports a render ready when
@@ -363,8 +466,9 @@ def render_section(
         # room, and for why a crash here must leave nothing behind.
         with published_atomically(dest) as scratch:
             _run(
-                [ffmpeg, "-v", "error", "-nostdin", "-y", "-i", str(baked_path), str(scratch)],
-                action=f"encode the render of section {section.id!r} to FLAC",
+                [ffmpeg, "-v", "error", "-nostdin", "-y", "-i", str(baked_path),
+                 *codec_args, str(scratch)],
+                action=f"encode the render of {label} to {spec.codec.upper()}",
             )
 
     return dest

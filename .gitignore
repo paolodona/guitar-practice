@@ -27,3 +27,9 @@ tools/rb-probe/.fetch/
 
 # Claude Code: the shared project config is tracked, per-machine overrides are not.
 .claude/settings.local.json
+
+# deploy secrets (practice hosted app)
+.env
+.env.*
+!.env.deploy.example
+scripts/deploy.local

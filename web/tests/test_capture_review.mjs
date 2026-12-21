@@ -96,7 +96,7 @@ test("U3's own test contract, enforced as a lint-style check (same pattern R1's 
      + 'preview), never a looped, counted one', () => {
   const captureJsPath = fileURLToPath(new URL('../screens/capture.js', import.meta.url));
   const src = readFileSync(captureJsPath, 'utf8');
-  assert.ok(!src.includes('/api/rep'), 'capture.js must never POST /api/rep -- practice.js owns every rep');
+  assert.ok(!src.includes("'/reps'"), 'capture.js must never POST /reps -- practice.js owns every rep');
   assert.ok(
     !/addEventListener\(\s*['"]pass['"]/.test(src),
     "capture.js must never addEventListener('pass', ...) -- it only ever loads loop:false sections"

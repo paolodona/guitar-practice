@@ -108,7 +108,10 @@
  * had survived alongside it, creating a competing, never-resumed
  * AudioContext on every mount. Removed; see the comment where it was.
  */
-import { currentSetlist, get, post } from '../app.js';
+import { get, post, put } from '../app.js';
+import { newRepId } from '../ids.js';
+import { onSetlistChanged } from '../live.js';
+import { practiceBanner } from '../changed-notice.js';
 import { drawWave, PRACTICE_WAVE_OPTS } from '../wave.js';
 import { computeGrid, drawGrid, sizeCanvas, computeSeekPosition, slicePeaksToWindow, viewX } from '../timeline.js';
 import { createEngine, renderClock, renderUrl } from '../player.js';
@@ -118,6 +121,7 @@ import { ACTIONS, on, dispatch } from '../actions.js';
 import { KEY_MAP } from '../keys.js';
 import { onConnectionChange } from '../midi.js';
 import { resolvePatchAt, sendProgramChange } from '../gx100.js';
+import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 
 // Human-readable form of the KeyboardEvent.key values KEY_MAP uses — for
 // the help overlay only; keys.js itself never needs a display label.
@@ -437,7 +441,7 @@ export function describeEngineError(error) {
 export function statusBarState({
   renderStage, detail, guitarBusy, demucsAvailable, engineKind, metronome, engineError, swapWaiting,
 }) {
-  const rendering = renderStage === 'separating' ? `Isolating the guitar…${detail} (first time only)`
+  const rendering = renderStage === 'separating' ? `Isolating the instrument…${detail} (first time only)`
     : renderStage === 'rendering' ? `Rendering${detail}…`
     : '';
   // The metronome's own three sayable states, ranked directly under an
@@ -454,7 +458,6 @@ export function statusBarState({
     || (swapWaiting ? `Rendered${detail} — swaps at the next lap, or press Restart now` : '')
     || engineError
     || metronomeText
-    || (!demucsAvailable ? 'guitar isolation unavailable — run uv sync' : '')
     || (guitarBusy ? 'separating…' : '')
     || (engineKind === 'realtime' ? 'live stretch — no render cache' : '');
   return { text, showProgress: !!rendering || metronome === 'fitting' };
@@ -556,6 +559,37 @@ export function mount(el, payload) {
       No section ${escapeHtml(payload.params.sectionId ?? '')} on ${escapeHtml(payload.slug)}.</div>`;
     return function unmount() { window.removeEventListener('resize', applyScale); };
   }
+
+  // Task 3.5: while I practise, another member's change to this setlist (the owner removed
+  // this song, changed its defaults, changed the tuning, deleted the setlist) is a banner and
+  // nothing else. It never reloads the screen, never touches the engine, and the loop keeps
+  // playing; what changed is picked up the next time the song is opened. It sits on the stage,
+  // not in `root`, because root's markup is rewritten below and the banner must outlive that.
+  const liveBanner = document.createElement('div');
+  liveBanner.setAttribute('role', 'status');
+  liveBanner.hidden = true;
+  liveBanner.style.cssText = 'position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:30;'
+    + 'max-width:70vw;display:flex;gap:14px;align-items:center;padding:10px 16px;border-radius:5px;'
+    + 'background:var(--surface,#131B19);border:1px solid var(--accent-dim,#8A5C29);'
+    + "color:var(--ink,#E8EEEB);font:15px Archivo,'Helvetica Neue',Arial,sans-serif";
+  const liveBannerText = document.createElement('span');
+  const liveBannerClose = document.createElement('button');
+  liveBannerClose.type = 'button';
+  liveBannerClose.textContent = 'Dismiss';
+  liveBannerClose.style.cssText = 'background:none;border:1px solid var(--line,#26302E);border-radius:4px;'
+    + 'color:var(--ink-2,#9CAAA4);font:inherit;font-size:13px;padding:3px 10px;cursor:pointer';
+  liveBannerClose.addEventListener('click', () => { liveBanner.hidden = true; });
+  liveBanner.append(liveBannerText, liveBannerClose);
+  stage.appendChild(liveBanner);
+  const offLiveBanner = onSetlistChanged((event) => {
+    const banner = practiceBanner(event, {
+      setlistId: payload.setlist ? payload.setlist.id : null,
+      title: payload.title,
+    });
+    if (!banner) return;
+    liveBannerText.textContent = banner.text;
+    liveBanner.hidden = false;
+  });
 
   const cfg = {
     // Mirrors server.py's own `_section_starting_speed`/LadderConfig
@@ -745,14 +779,15 @@ export function mount(el, payload) {
     }, SPEED_COMMIT_MS);
   }
 
-  // Debounced POST /api/shift -- see module doc, decision 2. No-op with no
-  // setlist context: there is nothing to write the override onto.
+  // Debounced PUT /setlists/{id}/my-overrides/{song_id} -- see module doc, decision 2.
+  // No-op with no setlist context (`payload.setlist` is null unless this song has a live
+  // entry in the setlist the page asked about): there is nothing to hold the override.
   function persistShift() {
-    const setlist = currentSetlist();
+    const setlist = payload.setlist ? payload.setlist.id : null;
     if (!setlist) return;
     clearTimeout(shiftPersistTimer);
     shiftPersistTimer = setTimeout(() => {
-      post('/api/shift', { setlist, song: payload.slug, shift }).catch(() => {
+      put(`/setlists/${encodeURIComponent(setlist)}/my-overrides/${encodeURIComponent(payload.slug)}`, { shift }).catch(() => {
         // best-effort; the local display and the engine are already right
       });
     }, 400);
@@ -823,9 +858,10 @@ export function mount(el, payload) {
   function sectionLoadParams() {
     return {
       sectionId: section.id,
-      audioUrl: guitarOnly
-        ? `/api/stem/${encodeURIComponent(payload.slug)}/${encodeURIComponent(section.id)}`
-        : `/api/audio/${encodeURIComponent(payload.slug)}`,
+      // The whole-recording Opus the real-time engine slices (hosted `proxy_url`). There
+      // is no isolated-instrument clip hosted (`demucs_available` is false), so the
+      // guitarOnly branch below is unreachable there and the stem URL is gone.
+      audioUrl: payload.proxy_url ?? payload.audio_url,
       startS: section.start_s,
       endS: section.end_s,
       preRollS: preRollSourceSeconds(),
@@ -836,8 +872,7 @@ export function mount(el, payload) {
       // it is cut from, and the crossfade already baked into it. Harmless
       // extras for RealtimeEngine, which never reads them -- one object
       // for both engines beats two that can drift apart.
-      slug: payload.slug,
-      source: guitarOnly ? 'guitar' : 'mix',
+      slug: payload.slug, // the song ID; renderUrl names /songs/{id}/sections/{key}/render
       crossfadeMs: payload.practice.loop_crossfade_ms,
       // Derived server-side, never stored (server.py's `_song` handler,
       // woodshed.loudness.gain_db) -- see the SectionLoad typedef in
@@ -1081,7 +1116,7 @@ export function mount(el, payload) {
       renderMetronomeToggle();
       try {
         const data = await get(
-          `/api/beats/${encodeURIComponent(payload.slug)}/${encodeURIComponent(section.id)}`,
+          `/songs/${encodeURIComponent(payload.slug)}/sections/${encodeURIComponent(section.id)}/beats`,
         );
         metronomeBeats = Array.isArray(data.beats) ? data.beats : [];
       } catch (err) {
@@ -1232,9 +1267,9 @@ export function mount(el, payload) {
                         >${METRONOME_ICON}<span data-metronome-label class="mono" style="font-size:11px"></span></button>
               </div>
             </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+            <div style="display:${demucsAvailable ? 'flex' : 'none'};flex-direction:column;align-items:flex-end;gap:4px">
               <div style="display:flex;gap:12px;align-items:center">
-                <div class="lbl" style="font-size:12px">Guitar only</div>
+                <div class="lbl" style="font-size:12px">Instrument only</div>
                 <div style="display:flex;align-items:center;border:1px solid var(--good,#5FA88F);border-radius:5px;padding:5px">
                   <button class="stepper-btn" data-guitar-toggle aria-pressed="false" style="min-width:44px"></button>
                 </div>
@@ -1297,6 +1332,7 @@ export function mount(el, payload) {
 
       <div data-foot style="display:flex;gap:12px;padding-top:30px"></div>
       <div class="mono" data-midi-status style="font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.03em;padding-top:8px;text-align:right"></div>
+      <div data-device-notice role="status" style="font-size:13px;color:var(--warn,#C9805E);padding-top:6px;text-align:right;display:none"></div>
     </div>
 
     <div class="status-bar" data-status-bar>
@@ -1385,15 +1421,20 @@ export function mount(el, payload) {
   // CC/key top-right (chip__head), icon large (88px, 4x FOOT_ICONS' own
   // 22px viewBox) and centred in the remaining chip body below the header. ----
   const footActions = Object.entries(ACTIONS).filter(([, spec]) => spec.chip);
+  // The pedal's CC number is the foot LEGEND: it is drawn only when a device (an agent, or Web
+  // MIDI) is present (docs/09 6.6) -- otherwise the corner shows the keyboard key instead, and
+  // never a CC for hardware nobody has. Re-evaluated when the device picture changes.
+  function cornerLabel(name, spec) {
+    const keys = (keysForAction[name] ?? []).map(keyLabel).join(' / ');
+    return spec.cc != null && deviceGates().footLegend ? `CC ${spec.cc}` : keys;
+  }
   footEl.innerHTML = footActions.map(([name, spec]) => {
-    const corner = spec.cc != null
-      ? `CC ${spec.cc}`
-      : (keysForAction[name] ?? []).map(keyLabel).join(' / ');
+    const corner = cornerLabel(name, spec);
     return `
     <button class="chip" data-chip="${name}">
       <div class="chip__head">
         <div style="font-size:17px;font-weight:500">${escapeHtml(spec.label)}</div>
-        <div class="mono" style="font-size:12px;color:var(--accent-dim,#8A5C29);letter-spacing:.14em">${escapeHtml(corner)}</div>
+        <div class="mono" data-chip-corner="${name}" style="font-size:12px;color:var(--accent-dim,#8A5C29);letter-spacing:.14em">${escapeHtml(corner)}</div>
       </div>
       <div class="chip__icon" data-chip-icon="${name}">${FOOT_ICONS[name] ?? ''}</div>
     </button>`;
@@ -1418,13 +1459,40 @@ export function mount(el, payload) {
   // settings screen exists for "Chrome/Edge only" to live on (there is no
   // settings artboard), so the browser note sits here too, at the one
   // place a disconnected pedal is actually noticed. ----
+  let webMidiConnected = false;
   function renderMidiStatus(connected) {
+    if (typeof connected === 'boolean') webMidiConnected = connected;
     if (!midiStatusEl) return;
-    midiStatusEl.textContent = connected
-      ? 'Foot pedal connected'
-      : 'No foot pedal detected — Web MIDI needs Chrome or Edge';
+    // Hidden, not disabled, when there is no device at all (docs/09 6.6). Through the agent the
+    // foot controller is not a Web MIDI port, so its state comes from the agent's own report.
+    const caps = deviceCapabilities();
+    midiStatusEl.style.display = deviceGates().footLegend ? '' : 'none';
+    midiStatusEl.textContent = caps.footswitch
+      ? 'Foot pedal connected through your agent'
+      : webMidiConnected
+        ? 'Foot pedal connected'
+        : 'No foot pedal detected';
+    footEl.querySelectorAll('[data-chip-corner]').forEach((node) => {
+      node.textContent = cornerLabel(node.dataset.chipCorner, ACTIONS[node.dataset.chipCorner]);
+    });
+    if (patchLaneEl) patchLaneEl.style.display = deviceGates().patchLane ? '' : 'none';
   }
   const unsubMidi = onConnectionChange(renderMidiStatus);
+  // Program Change refusals (a key missing) in plain words, in the one place a person is looking.
+  const noticeEl = root.querySelector('[data-device-notice]');
+  const unsubDevices = onDevicesChange(() => {
+    renderMidiStatus();
+    // The device picture changed (a switch was flipped, an agent came or went): an old refusal
+    // may no longer be true. The next one is announced afresh.
+    if (noticeEl) noticeEl.style.display = 'none';
+  });
+  const unsubNotice = onDeviceNotice(({ message }) => {
+    if (!noticeEl) return;
+    noticeEl.textContent = message;
+    noticeEl.style.display = '';
+  });
+  // This screen wants the pedal: the server relays raw input to the tab that claimed it last.
+  const releaseInput = claimInput();
 
   // ---- transpose stepper ----
   root.querySelector('[data-shift-minus]').addEventListener('click', () => dispatch('transpose_down', 'ui'));
@@ -1808,9 +1876,11 @@ export function mount(el, payload) {
     // understood.
     console.debug(`[practice] onPass clean=${clean} advanced=${advanced ? `${advanced.from}%->${advanced.to}%` : 'no'}`);
 
-    post('/api/rep', {
+    post('/reps', {
+      id: newRepId(), // client-minted: a retried POST of the same id is a harmless no-op
       song: payload.slug,
       section: section.id,
+      setlist: payload.setlist ? payload.setlist.id : undefined,
       // The speed and shift the lap was actually PLAYED at, not the ones
       // last pressed. FOUND LIVE 2026-09-11: these used to be `speedPct`/
       // `shift`, which move the instant a button is pressed while the
@@ -1827,7 +1897,7 @@ export function mount(el, payload) {
     }).then((res) => {
       lastRepId = res.id;
       lastRepWasClean = clean;
-    }).catch((err) => console.error('practice.js: POST /api/rep failed', err));
+    }).catch((err) => console.error('practice.js: POST /reps failed', err));
 
     if (advanced) {
       advanceInfo = { oldSpeed: advanced.from, newSpeed: advanced.to, earnedAt: new Date() };
@@ -1947,11 +2017,12 @@ export function mount(el, payload) {
         renderDiscrete();
         return;
       }
-      post('/api/rep', {
-        song: payload.slug, section: section.id, speed: speedPct, semitones: shift,
+      post('/reps', {
+        id: newRepId(), song: payload.slug, section: section.id, speed: speedPct, semitones: shift,
+        setlist: payload.setlist ? payload.setlist.id : undefined,
         pass: false, clean: false, loop_s: 0, source: 'ui',
         retracted: true, retracts: lastRepId,
-      }).catch((err) => console.error('practice.js: POST /api/rep (retract) failed', err));
+      }).catch((err) => console.error('practice.js: POST /reps (retract) failed', err));
       repCount = Math.max(0, repCount - 1);
       if (lastRepWasClean) ladder.retract();
       lastRepId = null;
@@ -2045,7 +2116,8 @@ export function mount(el, payload) {
     }
   });
 
-  get(payload.peaks_url).then((data) => { peaks = data; renderWave(); }).catch(() => { peaks = null; renderWave(); });
+  (payload.peaks_url ? get(payload.peaks_url) : Promise.reject(new Error('no audio yet')))
+    .then((data) => { peaks = data; renderWave(); }).catch(() => { peaks = null; renderWave(); });
 
   const resizeObserver = new ResizeObserver(() => renderWave());
   resizeObserver.observe(waveHost);
@@ -2058,6 +2130,10 @@ export function mount(el, payload) {
     resizeObserver.disconnect();
     window.removeEventListener('resize', applyScale);
     unsubMidi();
+    unsubDevices();
+    unsubNotice();
+    releaseInput();
+    offLiveBanner();
     for (const unsub of unsubs) unsub();
     if (metronome) {
       // Before the engine: destroy() silences whatever is still scheduled

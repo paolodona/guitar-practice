@@ -1,0 +1,2072 @@
+/**
+ * screens/practice.js — the hero: speed, rep count, ring, section
+ * waveform, foot strip (design/Main.dc.html, plus PracticeLeadIn.dc.html /
+ * PracticeAdvance.dc.html for states B/C). D6's file.
+ *
+ * mount(el, payload) — app.js's contract 1. Route is
+ * `#/practice/<slug>/<sectionId>`, backed by the SAME endpoint as
+ * screens/song.js (GET /api/song/<slug> — there is no separate practice
+ * payload; app.js's router merges `params: {slug, sectionId}` in). Full
+ * shape, read from server.py's `_song` and manifest.py's models:
+ *
+ * {
+ *   slug, title, artist, album,
+ *   recording: { file, sha256, duration_s, tuning, spotify_id, source },
+ *   tempo: { bpm, source, grid_offset_s, time_signature, confidence },
+ *   practice: { start_speed, ladder_step, reps_to_advance, pre_roll_beats,
+ *               pre_roll_every_pass, click, loop_crossfade_ms },
+ *   shift: 0,                 // the effective shift for app.js's current
+ *                             // setlist (0 with none set) -- resolved
+ *                             // server-side from `?setlist=` (F1); see
+ *                             // decision 2 for how the stepper persists
+ *                             // a change back onto it.
+ *   peaks_url,                // GET this; a 404 means "not built yet"
+ *   sections: Array<{ id, name, start_s, end_s, snapped, target_speed,
+ *     ladder_step, reps_to_advance, notes, patch, counts_toward_readiness,
+ *     lane, ancestors }>,
+ *   params: { slug, sectionId },
+ * }
+ *
+ * Four scope decisions, made explicit rather than silently assumed:
+ *
+ * 1. Ladder state is RESUMED, not restarted. Both halves come off the
+ *    song payload, each derived from the ledger server-side: which rung
+ *    (`section.starting_speed_pct`, `ladder.starting_speed` over the
+ *    ledger's clean counts) and how far into it (`section.clean_at_speed`,
+ *    added 2026-09-06 — before it, mid-rung progress was forgotten on every
+ *    mount, so three clean reps spread over two sittings never advanced
+ *    anything). The rules themselves live in `web/ladder.js`, a mirror of
+ *    `ladder.py` checked against it by `tests/test_ladder_mirror.py`;
+ *    mirrored rather than fetched because this file cannot import a Python
+ *    module.
+ *
+ * 2b. The header names the setlist this session belongs to and links back
+ *    to it (`#/`, the dashboard — which opens on whichever setlist is
+ *    current, and this route only ever carries a setlist because that same
+ *    preference put it in the query string). Shown only when the song is
+ *    actually in that setlist: `payload.setlist` is null otherwise, so a
+ *    stale `?setlist=` names nothing rather than a set the song has been
+ *    removed from. design/Main.dc.html fixes the setlist name in this
+ *    header; it took until Phase 1's F1 for a real setlist to exist to
+ *    name, and until now for the payload to carry its name.
+ *
+ * 2. The transpose stepper is fully interactive and drives the engine live
+ *    (`engine.setSemitones`). Persistence (Phase 1, F3) is conditional on
+ *    setlist context existing at all: with no "current setlist" (see
+ *    app.js's `currentSetlist()` — a per-viewer localStorage preference,
+ *    not part of this route), there is no setlist ENTRY to hold an
+ *    override, so the stepper still works but keeps its result in memory
+ *    only, exactly as before. With a current setlist, each change debounces
+ *    a `POST /api/shift` (400ms, so holding the key doesn't fire one per
+ *    keystroke) — fire-and-forget: a failed persist doesn't interrupt
+ *    practice, since the engine and the displayed number are already
+ *    correct locally regardless of whether the write lands.
+ *
+ * 3. Playback PROGRESS -- the ring, the waveform's clip-path, the playhead,
+ *    the "Lead-in" label and the GX-100 patch timeline -- is drawn from ONE
+ *    number: `engine.sourcePosition()`, where the audible output is, in
+ *    SOURCE seconds. Every engine answers it (BufferEngine exactly, from its
+ *    native loop's arithmetic; RealtimeEngine from the worklet's audible-frame
+ *    reports) or answers null while it cannot, and then the playhead holds at
+ *    the top of what will play rather than guessing. This screen keeps no
+ *    position, lap duration or pre-roll clock of its own: every one it used
+ *    to keep drifted from the engine's at least once.
+ *    Neither path ever re-derives "was this a pass": player.js owns that
+ *    exclusively and this screen never counts a rep from its own timer.
+ *
+ * 4. Eleven of the seventeen actions are wired here (play_pause, next_section,
+ *    prev_section, speed_up, speed_down, retract_rep, confirm_clean,
+ *    restart_section, transpose_up, transpose_down, help) — the ten the
+ *    brief names as "at least", plus help (added live 2026-09-06: a
+ *    shortcut reference overlay, built from ACTIONS + keys.js's KEY_MAP
+ *    directly so it can't drift from what actually fires).
+ *    The foot strip itself grew past the artboard's fixed six live
+ *    2026-09-10: restart_section is now a seventh chip (Paolo: back to the
+ *    section's start, keeps playing if playing, stays paused if paused —
+ *    exactly what its handler below already did for the 'r' key since
+ *    Phase 1) and Previous now sits left of Next, both ACTIONS' own table
+ *    order (actions.js's `chip` field, not a hand-reordered copy here).
+ *    Neither changes docs/05-foot-control.md's six-CC pedal vocabulary —
+ *    restart_section has no CC, so "resist a seventh" still holds for the
+ *    hardware; it only ever holds for the on-screen strip too. help stays
+ *    the one exception hidden until invoked, so it doesn't compete with the
+ *    hero for attention while playing. loop_toggle/fullscreen/nudge_start/
+ *    nudge_end still have no represented control on this artboard and are
+ *    left unsubscribed rather than given invented behaviour (nudge_start/
+ *    nudge_end DO have a control now, but it lives on song.js's inspector —
+ *    this screen has no section-boundary editing at all, see the design's
+ *    own division of labour between the two screens).
+ *
+ * 5. Phase 1, G1: the wave-host's grid lines are real
+ *    (`timeline.computeGrid`), replacing the fixed-pixel CSS gradient
+ *    Phase 0 copied from the artboard's own static mockup — same as
+ *    song.js's decision 4, which has the fuller explanation.
+ *
+ * FOUND LIVE 2026-09-07, fixed in this unit: a second, orphaned copy of
+ * the eager engine-load-at-mount-time bug `ensureEngine()` was already
+ * written to fix (see that function's own "FOUND LIVE 2026-09-06" note)
+ * had survived alongside it, creating a competing, never-resumed
+ * AudioContext on every mount. Removed; see the comment where it was.
+ */
+import { currentSetlist, get, post } from '../app.js';
+import { drawWave, PRACTICE_WAVE_OPTS } from '../wave.js';
+import { computeGrid, drawGrid, sizeCanvas, computeSeekPosition, slicePeaksToWindow, viewX } from '../timeline.js';
+import { createEngine, renderClock, renderUrl } from '../player.js';
+import { Metronome } from '../metronome.js';
+import { Ladder, nextRung, rungs } from '../ladder.js';
+import { ACTIONS, on, dispatch } from '../actions.js';
+import { KEY_MAP } from '../keys.js';
+import { onConnectionChange } from '../midi.js';
+import { resolvePatchAt, sendProgramChange } from '../gx100.js';
+
+// Human-readable form of the KeyboardEvent.key values KEY_MAP uses — for
+// the help overlay only; keys.js itself never needs a display label.
+const KEY_LABELS = {
+  ' ': 'Space', ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓',
+};
+function keyLabel(k) { return KEY_LABELS[k] ?? k.toUpperCase(); }
+
+const STYLE_ID = 'practice-screen-style';
+
+function ensureStyle() {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = `
+    .ws-practice .mono { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace }
+    .ws-practice .num { font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
+      letter-spacing:-.035em;line-height:.84;font-weight:700 }
+    .ws-practice .lbl { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+      letter-spacing:.2em;text-transform:uppercase }
+    .ws-practice .stepper-btn { width:38px;height:38px;border-radius:3px;background:var(--raised,#1B2422);
+      display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--ink-2,#9CAAA4);
+      border:none;cursor:pointer }
+    .ws-practice .stepper-btn:hover { background:var(--accent-tint,#2A2118);color:var(--on-tint,#F0C48A) }
+    .ws-practice .chip { flex:1;height:186px;box-sizing:border-box;background:var(--surface,#131B19);
+      border:1px solid var(--hairline,#1C2523);border-radius:4px;padding:18px 20px 22px;
+      display:flex;flex-direction:column;gap:8px;cursor:pointer;text-align:left;font-family:inherit;color:inherit }
+    .ws-practice .chip:hover { border-color:var(--accent-dim,#8A5C29) }
+    .ws-practice .chip__head { display:flex;align-items:flex-start;justify-content:space-between;gap:10px }
+    .ws-practice .chip__icon { flex:1;min-height:0;display:flex;align-items:center;justify-content:center }
+    .ws-practice .chip__icon svg { width:88px;height:88px }
+    .ws-practice .pill { width:64px;height:6px;border-radius:3px }
+    .ws-practice .ws-song-link:hover { color:var(--ink,#E8EEEB);text-decoration:underline }
+    .ws-practice .render-track { width:260px;height:5px;border-radius:3px;overflow:hidden;
+      position:relative;background:var(--hairline,#1C2523) }
+    .ws-practice .render-bar { position:absolute;top:0;bottom:0;width:35%;border-radius:3px;
+      background:var(--accent,#E0913F);animation:ws-indeterminate 1.3s ease-in-out infinite }
+    @keyframes ws-indeterminate { 0% { left:-35% } 100% { left:100% } }
+    /* #6: a flat bar pinned to the bottom of the screen, ALWAYS in the DOM
+       (never display:none -- that cannot animate) and moved on/off screen
+       with a transform under a transition, the same convention this
+       codebase's own artifact-authoring guidance already prefers over a
+       hard display toggle for anything that needs to animate in and out. */
+    .ws-practice .status-bar { position:absolute;left:0;right:0;bottom:0;
+      display:flex;align-items:center;justify-content:center;gap:16px;
+      padding:16px 24px;background:var(--surface,#131B19);
+      border-top:1px solid var(--hairline,#1C2523);
+      transform:translateY(100%);transition:transform .28s ease;
+      pointer-events:none }
+  `;
+  document.head.appendChild(style);
+}
+
+function secPerBeat(tempo) { return 60 / tempo.bpm; }
+
+/**
+ * The lead-in the audio ACTUALLY has, in SOURCE seconds: clock.pre_roll_seconds
+ * + manifest.effective_pre_roll_beats, then clamped to what exists before
+ * start_s exactly as clock.Render.effective_pre_roll_s / renderClock do. 0 with
+ * no tempo (never a divide-by-zero).
+ *
+ * FOUND LIVE 2026-09-26, for-my-grana/46b90340 (start_s 0.0) at 65%: unclamped,
+ * the playhead held in "Lead-in" for 3.3s over a render with no lead-in, then
+ * trailed the audio by that much all lap.
+ */
+export function sectionPreRollSourceSeconds(section, payload) {
+  if (!(payload.tempo.bpm > 0)) return 0;
+  const beats = section.lead_in_beats ?? payload.practice.pre_roll_beats;
+  return Math.max(0, Math.min(beats * secPerBeat(payload.tempo), section.start_s));
+}
+
+/**
+ * The ring/playhead fraction and the lead-in flag for a SOURCE-seconds
+ * position -- the whole of what the screen draws from the engine's clock.
+ * @param {number} sourceS
+ * @param {{start_s: number, end_s: number}} section
+ * @returns {{p: number, leadIn: boolean}}
+ */
+export function progressAt(sourceS, section) {
+  const span = section.end_s - section.start_s;
+  if (sourceS < section.start_s) return { p: 0, leadIn: true };
+  if (!(span > 0)) return { p: 0, leadIn: false };
+  return { p: Math.min(1, (sourceS - section.start_s) / span), leadIn: false };
+}
+
+function beatsPerBar(tempo) {
+  const n = parseInt(String(tempo.time_signature).split('/')[0], 10);
+  return Number.isFinite(n) && n > 0 ? n : 4;
+}
+function barOf(t, tempo) {
+  const totalBeats = (t - tempo.grid_offset_s) / secPerBeat(tempo);
+  return Math.floor(totalBeats / beatsPerBar(tempo)) + 1;
+}
+function beatOf(t, tempo) {
+  const totalBeats = (t - tempo.grid_offset_s) / secPerBeat(tempo);
+  const bpb = beatsPerBar(tempo);
+  return (((Math.floor(totalBeats) % bpb) + bpb) % bpb) + 1;
+}
+function barBeatLabel(t, tempo) { return `${barOf(t, tempo)}.${beatOf(t, tempo)}`; }
+
+/** order() mirrored client-side (start_s, -duration) — display/navigation
+ *  order only, matching sections.py's rule; never used to derive
+ *  containment (that arrives pre-computed as lane/ancestors). */
+function orderSections(sections) {
+  return [...sections].sort((a, b) => a.start_s - b.start_s || (b.end_s - b.start_s) - (a.end_s - a.start_s));
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---- Group Q, Q1: self-hosted inline SVG icons for the six foot actions ----
+// No icon font, no CDN — this repo's own "no network at runtime" rule, the
+// same reason the fonts are vendored (see docs/00-spec.md). Lifted VERBATIM
+// from design/Main.dc.html's own six chip icons, not re-derived: play/skip-
+// forward/skip-back triangles for CC80-82, stacked chevron-up/down for
+// faster/slower (CC83/84), and a distinct undo-arc for retract (CC85) —
+// deliberately unlike the skip-back triangle, so the two are never confused
+// from normal sitting distance (the artboard's own reasoning, restated at
+// the manual gate in this phase's own checklist).
+const PLAY_ICON = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M7 5.2v11.6l10-5.8z" fill="#9CAAA4"/></svg>';
+// Swapped in live on the engine's actual playing state (never a static play
+// glyph) — see play_pause()'s own handler below, which is the one place
+// `playing` actually changes.
+const PAUSE_ICON = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="5" y="4.5" width="4" height="13" rx="1" fill="#9CAAA4"/><rect x="13" y="4.5" width="4" height="13" rx="1" fill="#9CAAA4"/></svg>';
+
+/**
+ * The metronome toggle's icon (2026-09-12). Self-hosted inline SVG like
+ * every other icon here — no icon font, no CDN, this repo's own "no
+ * network at runtime" rule. `currentColor` rather than the hard-coded
+ * #9CAAA4 the foot icons use, so the button's own colour drives it and
+ * the accent lights the whole glyph when it is on.
+ *
+ * A metronome, drawn as one: the tapered case, the pendulum rod leaning
+ * off-centre, and the weight on it. Deliberately not a musical note (that
+ * reads as "audio") and not a stopwatch (that reads as "timer").
+ */
+const METRONOME_ICON = '<svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true">'
+  + '<path d="M8.4 3h5.2l3.1 16H5.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
+  + '<path d="M11 4.4 8.3 15.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'
+  + '<rect x="8.4" y="8.6" width="3.6" height="1.9" rx="0.6" fill="currentColor" transform="rotate(-13 10.2 9.6)"/>'
+  + '</svg>';
+
+/**
+ * One icon per foot-strip chip (`ACTIONS` entries with `chip: true`) — a
+ * completeness test (web/tests/test_foot_icons.mjs) asserts every such
+ * entry has a matching key here, same "one action table" discipline
+ * actions.js's own module doc already applies to CCs: an icon silently
+ * missing for a real chip is the same class of bug as a missing one.
+ * `play_pause`'s own entry is `PLAY_ICON` (the paused default);
+ * `renderFootIcon` below is what actually swaps it live.
+ * @type {Record<string, string>}
+ */
+export const FOOT_ICONS = {
+  play_pause: PLAY_ICON,
+  // restart_section: Material Design's "replay" glyph (fill, not stroke,
+  // like PLAY_ICON/PAUSE_ICON above — it pairs with playback, not with
+  // navigation or undo) — deliberately not a mirror of prev_section's
+  // skip-back triangle, which reads as "a different section", not "the
+  // top of this one".
+  restart_section: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#9CAAA4" d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>',
+  next_section: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M4.5 5v12l8.5-6z" fill="#9CAAA4"/><rect x="14.5" y="5" width="2.6" height="12" rx="1" fill="#9CAAA4"/></svg>',
+  prev_section: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="4.9" y="5" width="2.6" height="12" rx="1" fill="#9CAAA4"/><path d="M17.5 5v12l-8.5-6z" fill="#9CAAA4"/></svg>',
+  speed_up: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">'
+    + '<path d="M5 10l6-5 6 5" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<path d="M5 15l6-5 6 5" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  speed_down: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">'
+    + '<path d="M5 7l6 5 6-5" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<path d="M5 12l6 5 6-5" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  // FOUND BY REVIEW 2026-09-11 (#7): the old arc (`A7 7 0 1 0` from
+  // (15.5,15.5) to (15,6)) traces a circle centred near (20.4, 10.5) --
+  // more than half of it past this viewBox's own x=22 edge, clipped
+  // silently. Recentred on (11, 11), radius 6.5, comfortably inside `0 0
+  // 22 22` with room for the 1.8px stroke's round caps on top --
+  // web/tests/test_foot_icons.mjs checks the actual geometry against the
+  // viewBox now, not just that a string is present.
+  retract_rep: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">'
+    + '<path d="M15.18 6.02A6.5 6.5 0 1 1 6.02 6.82" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round"/>'
+    + '<path d="M13.68 2.31L15.18 6.02L11.27 5.19" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
+// Phase 1.5, P2's pure half moved to timeline.js 2026-09-06 (see that
+// module's own doc on computeSeekPosition): screens/song.js needed the
+// identical scale-aware click->source-seconds math for its own waveform
+// seek, and this repo's rule is one home per shared pixel<->time
+// conversion, not a second copy per screen. Imported above (alongside
+// computeGrid/drawGrid/sizeCanvas) so `seekToClientX` below can actually
+// call it, and re-exported here so web/tests/test_practice_seek.mjs's
+// existing import path keeps working unchanged. A bare `export { x } from
+// 'mod'` re-export does NOT bind a local name — omitting the import above
+// left `seekToClientX` throwing `ReferenceError: computeSeekPosition is not
+// defined` at every click, caught live 2026-09-06.
+export { computeSeekPosition };
+
+// Phase 2, K1: the client-side ladder mirror that used to live here (a
+// local rungs()/nextRung() pair) has moved to web/ladder.js, which owns
+// the whole of it now -- the rules, the auto-confirm default, and the
+// rule that a rung only ever changes at a loop boundary. It is checked
+// against src/woodshed/ladder.py itself by tests/test_ladder_mirror.py,
+// which is what a mirror needs to stay one.
+// 110, not 100 — Paolo asked to be able to push a section faster than the
+// recording on purpose (found live 2026-09-06). Ladder auto-advance is
+// unaffected: nextRung()/rungs() below only ever return values up to
+// cfg.targetSpeed, so pressing speed_up past 100% never counts toward or
+// changes what "at target" means, and clean reps above 100% still just log
+// at whatever speedPct actually was.
+function clampSpeed(v) { return Math.min(110, Math.max(40, v)); }
+function clampShift(v) { return Math.min(6, Math.max(-6, Math.round(v))); }
+
+/**
+ * The rung the current speed should advance toward, or null when there is
+ * none to show -- either because `speedPct` has already reached
+ * `cfg.targetSpeed`, or because the section has no rung ladder at all
+ * (`cfg.startSpeed >= cfg.targetSpeed`, `rungs()` collapsing to the single
+ * element `[targetSpeed]`). That second case is deliberate and separate
+ * from ladder.js's own `nextRung`: a section configured to start AND end
+ * at the same speed (e.g. a `full_song` "whole song" entry practiced flat
+ * at 100%) was still showing "Next rung 100% after 3 more clean reps" the
+ * moment the dial was nudged below target -- technically the only rung
+ * `nextRung` could find, but a nonsensical thing to call a rung when the
+ * section was never laddered in the first place (Paolo, 2026-09-26).
+ * @param {number} speedPct
+ * @param {import('../ladder.js').LadderConfig} cfg
+ * @returns {number | null}
+ */
+export function rungHint(speedPct, cfg) {
+  if (rungs(cfg).length <= 1) return null;
+  return nextRung(speedPct, cfg);
+}
+
+/**
+ * Turn one engine 'error' event into the one line the status bar shows for
+ * it. Exported and pure for the same reason statusBarState is: player.js
+ * fires this same event for three unrelated failures (a render that will
+ * never build, a play() the browser silently blocked, RealtimeEngine's
+ * worklet crashing), told apart here only by the Error's own message --
+ * there is no `detail.kind`, so a message match is what there is -- and
+ * each deserves a different sentence: the first two leave the recording
+ * still audible at the last speed that worked, the third does not.
+ * @param {Error|undefined} error
+ * @returns {string}
+ */
+export function describeEngineError(error) {
+  const message = (error && error.message) || '';
+  if (/AudioContext stuck suspended/.test(message)) {
+    return 'playback was blocked by the browser — press play again';
+  }
+  if (/AudioWorkletProcessor crashed/.test(message)) {
+    return 'the audio engine crashed — reload to keep practising';
+  }
+  return 'that render failed — still practising the last speed that worked';
+}
+
+/**
+ * #6: the ONE status bar's text, precedence made explicit rather than left
+ * to whichever handler last wrote a shared string -- the issue's own
+ * request. Exported, pure, and free of mount()'s closures for the same
+ * reason restartTargetS/computeSeekPosition are: real branching logic
+ * worth testing directly, without a DOM.
+ *
+ * Consolidates what used to be two independent indicators (the render/
+ * separation-wait popover, commit 3cb403c, and guitarStatusEl's own corner
+ * caption next to the "Guitar only" toggle). Most urgent first:
+ *
+ *   1. An active render/separation wait -- names what is actually
+ *      building. The most specific, most actionable fact: it explains
+ *      exactly why the audio doesn't yet match the screen (the OLD render
+ *      keeps playing audibly while the new one builds). Outranks
+ *      everything below.
+ *   2. `swapWaiting` -- the render is DONE (no wait above to show) but the
+ *      ghosted number still disagrees with what's audible: a decoded
+ *      buffer is queued in `_pendingSwap`, waiting for the current loop to
+ *      finish its lap (CLAUDE.md invariant 9 -- the swap is anchored to the
+ *      loop's own seam, never mid-phrase). On a long section that wait can
+ *      be most of a minute with nothing above saying so once the fetch/
+ *      decode ends -- FOUND LIVE 2026-09-13, Paolo: "it is showing solid
+ *      orange after a reload, so the render clearly finished, but the
+ *      status bar said nothing the whole time I was staring at a ghost
+ *      number." Names the one way out that doesn't require waiting: Restart
+ *      now adopts a pending swap instead of discarding it (same fix as
+ *      pause()'s #4), so this is not just a diagnosis, it's true.
+ *   3. `engineError` -- a render that FAILED, or a play() the browser
+ *      silently blocked. Ranked directly under the two above rather than
+ *      above them: a fresh press already superseding the one that failed is
+ *      more relevant than a stale complaint about the press before it, and
+ *      the caller clears `engineError` itself the moment a new attempt
+ *      starts (see practice.js's 'rendering' listener) so the two are
+ *      never both true for the same press. Before this existed, a failed
+ *      render only ever reached `console.error` -- the screen kept
+ *      showing the old, unfulfillable target with no visible sign
+ *      anything had gone wrong once the wait above ended (by failing).
+ *   4. Demucs not installed -- a persistent capability notice. Ranked
+ *      above guitarBusy exactly as the pre-#6 corner caption always did
+ *      (the two are mutually exclusive in practice: toggleGuitarOnly()
+ *      early-returns when demucs is unavailable, so guitarBusy can never
+ *      become true then anyway).
+ *   5. guitarBusy -- a guitar/mix source swap in flight that did NOT need
+ *      a build (a warm cache), so no 'rendering' event ever fired for it.
+ *   6. The realtime-engine fallback notice -- purely informational
+ *      (docs/03-audio-engine.md: a real-time stretcher is a real
+ *      fallback, not a failure), so it ranks last.
+ *
+ * `data-midi-status` (the foot-pedal connectivity caption) stays OUT of
+ * this entirely -- Paolo's own call, resolving #6's open question: ambient
+ * connectivity state is a different kind of thing from a transient
+ * operation notice.
+ * @param {{renderStage: string|null, detail: string, guitarBusy: boolean,
+ *           demucsAvailable: boolean, engineKind: string, engineError?: string,
+ *           swapWaiting?: boolean}} state
+ * @returns {{text: string, showProgress: boolean}} showProgress is true
+ *   only for an active render/separation wait -- the indeterminate bar
+ *   never showed for the other cases, even before #6, and does not show
+ *   for `swapWaiting` either: there is nothing left building, only a seam
+ *   left to reach, and a bar that looked like a render in progress would
+ *   say the wrong thing about what's actually happening.
+ */
+export function statusBarState({
+  renderStage, detail, guitarBusy, demucsAvailable, engineKind, metronome, engineError, swapWaiting,
+}) {
+  const rendering = renderStage === 'separating' ? `Isolating the guitar…${detail} (first time only)`
+    : renderStage === 'rendering' ? `Rendering${detail}…`
+    : '';
+  // The metronome's own three sayable states, ranked directly under an
+  // active render wait: 'fitting' is a wait like the two above it (about a
+  // second, once per section, and the toggle looks stuck without it), and
+  // the other two are the toggle explaining why it just turned itself
+  // back off -- which it must, because a metronome that silently does
+  // nothing is worse than one that says it cannot.
+  const metronomeText = metronome === 'fitting' ? 'Finding this section’s beats…'
+    : metronome === 'none' ? 'no clear pulse in this section — metronome off'
+    : metronome === 'no-cache' ? 'metronome needs the render cache — not the live stretcher'
+    : '';
+  const text = rendering
+    || (swapWaiting ? `Rendered${detail} — swaps at the next lap, or press Restart now` : '')
+    || engineError
+    || metronomeText
+    || (!demucsAvailable ? 'guitar isolation unavailable — run uv sync' : '')
+    || (guitarBusy ? 'separating…' : '')
+    || (engineKind === 'realtime' ? 'live stretch — no render cache' : '');
+  return { text, showProgress: !!rendering || metronome === 'fitting' };
+}
+
+/**
+ * Whether the metronome control is shown at all, whether it can be
+ * pressed, and what it says it is. Pure and exported for the same reason
+ * `statusBarState` is: this is the branching worth testing, and there is
+ * no DOM here to press a button in.
+ *
+ * Two rules, both deliberate:
+ *
+ *  - **Not on the whole-song section.** Paolo's own call, and it follows
+ *    from what that entry is (manifest.Section.full_song: a rep counter
+ *    for the whole recording, not a practice target). The whole point of
+ *    the metronome is that a section gets its OWN tempo measured; a
+ *    five-minute span is exactly the case where one tempo is a fiction.
+ *  - **Not on the real-time engine.** That engine has no honest position
+ *    (see decision 3 above) -- only the worklet's read pointer, which
+ *    leads the audible output by however much the stretcher is holding.
+ *    Clicking against it would be confidently wrong by a variable margin,
+ *    which is worse than saying so.
+ *
+ * `multiplier` (1, 2 or 4) only matters while `state === 'on'`: the press
+ * cycles off -> 1x -> 2x -> 4x -> off, all riding the ONE beat fit
+ * (`subdivideBeats` in metronome.js subdivides it; nothing is re-fetched or
+ * re-fit going from one rung of the cycle to the next), so a slow section
+ * that made the plain click too far apart to lock onto has somewhere to go
+ * without leaving the measured pulse.
+ *
+ * @param {{section: {full_song?: boolean}, engineKind: string|null, state: string,
+ *           multiplier?: number}} args
+ */
+export function metronomeControl({
+  section, engineKind, state, multiplier = 1,
+}) {
+  const shown = !section.full_song;
+  const enabled = shown && engineKind !== 'realtime' && state !== 'fitting';
+  const pressed = state === 'on';
+  // '' at 1x, same as the toggle read before the multiplier existed: the
+  // plain click doesn't need a badge, only a faster one does.
+  const label = pressed && multiplier > 1 ? `${multiplier}×` : '';
+  return {
+    shown,
+    enabled,
+    pressed,
+    label,
+    title: !shown ? 'The whole-song entry has no single tempo to click'
+      : engineKind === 'realtime' ? 'Metronome needs the render cache (m)'
+      : state === 'fitting' ? 'Finding this section’s beats…'
+      : pressed ? `Metronome on${multiplier > 1 ? ` — ${multiplier}× this section’s beats` : ` — this section’s own beats`} (m)`
+      : 'Metronome (m)',
+  };
+}
+
+const RING_R = 136;
+const RING_CIRC = 854; // 2*pi*136 rounded, per the design system's own arithmetic
+
+/**
+ * @param {HTMLElement} el
+ * @param {any} payload - GET /api/song/<slug> body + {params:{slug,sectionId}}
+ * @returns {() => void} unmount
+ */
+export function mount(el, payload) {
+  ensureStyle();
+
+  const section = payload.sections.find((s) => s.id === payload.params.sectionId);
+
+  // Desktop-only (CLAUDE.md: "no mobile layout") but the artboard is a
+  // fixed 1920x1080 design and the real viewport rarely matches that
+  // exactly once browser chrome/taskbar are subtracted, so a naive
+  // min-height:1080px overflowed and scrolled on any shorter window --
+  // found live 2026-09-06. `stage` fills the actual viewport and clips;
+  // `root` stays a fixed 1920x1080 box, scaled and centered inside it, so
+  // every pixel value elsewhere in this file (the 236px hero numbers, the
+  // ring, the gaps) stays exactly proportional to the artboard rather than
+  // needing a rewrite into viewport units.
+  const stage = document.createElement('div');
+  stage.className = 'ws-practice-stage';
+  stage.style.cssText = 'position:relative;width:100vw;height:100vh;overflow:hidden;background:var(--ground,#0C1211)';
+  el.appendChild(stage);
+
+  const root = document.createElement('div');
+  root.className = 'ws-practice';
+  root.style.cssText = 'width:1920px;height:1080px;background:var(--ground,#0C1211);position:absolute;top:50%;left:50%;' +
+    "overflow:hidden;color:var(--ink,#E8EEEB);font-family:Archivo,'Helvetica Neue',Arial,sans-serif;box-sizing:border-box";
+  stage.appendChild(root);
+
+  function applyScale() {
+    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    root.style.transform = `translate(-50%,-50%) scale(${s})`;
+  }
+  applyScale();
+  window.addEventListener('resize', applyScale);
+
+  if (!section) {
+    root.innerHTML = `<div style="padding:80px;font-size:24px;color:var(--warn,#C9805E)">
+      No section ${escapeHtml(payload.params.sectionId ?? '')} on ${escapeHtml(payload.slug)}.</div>`;
+    return function unmount() { window.removeEventListener('resize', applyScale); };
+  }
+
+  const cfg = {
+    // Mirrors server.py's own `_section_starting_speed`/LadderConfig
+    // construction exactly -- a per-section override, falling back to the
+    // song's flat default. Used to stay `payload.practice.start_speed`
+    // unconditionally, which disagreed with the server the moment a
+    // section set its own `start_speed` (found live 2026-09-26 alongside
+    // the "whole song" full_song fix: same override, same miss, just the
+    // ladder-config copy of it rather than the full_song fallback).
+    startSpeed: section.start_speed ?? payload.practice.start_speed,
+    ladderStep: section.ladder_step ?? payload.practice.ladder_step,
+    repsToAdvance: section.reps_to_advance ?? payload.practice.reps_to_advance,
+    targetSpeed: section.target_speed,
+  };
+
+  // ---- mutable session state (see module doc, decisions 1 and 2) ----
+  // Found live 2026-09-06, Paolo: "not all songs or sections will be
+  // practiced from 50%" -- the mount speed comes from the server's
+  // per-section `starting_speed_pct` (server.py's `_section_starting_speed`:
+  // the earned ladder rung for an ordinary section, the last speed
+  // actually practiced for a `full_song` one), NOT `cfg.startSpeed`, which
+  // stays the fixed rung-sequence floor (song.practice.start_speed) that
+  // `rungs()`/`nextRung()` still build from below. Falls back to
+  // `cfg.startSpeed` only if an older cached payload has no such field.
+  let speedPct = clampSpeed(Math.min(section.starting_speed_pct ?? cfg.startSpeed, cfg.targetSpeed));
+  // K1: the ladder itself lives in web/ladder.js. `speedPct` above stays the
+  // single value every render path reads (it is also allowed above
+  // targetSpeed, which the ladder is not -- see clampSpeed's note), and is
+  // re-synced from `ladder.speed` wherever the ladder is what moved it.
+  // Auto-confirm on by default: see ladder.js's module doc for why the
+  // default falls towards counting, and why that is still a human's
+  // judgement rather than the tool's.
+  // `clean_at_speed` comes from the server too (derived from the ledger,
+  // beside `starting_speed_pct`) -- without it, mid-rung progress was
+  // forgotten on every mount, so three clean reps across two sittings never
+  // advanced anything. Falls back to 0 for an older cached payload.
+  const ladder = new Ladder({
+    cfg,
+    speed: speedPct,
+    cleanAtSpeed: section.clean_at_speed ?? 0,
+    autoConfirm: true,
+  });
+  let shift = clampShift(payload.shift ?? 0);
+  let repCount = 0;
+  let lastRepId = null;
+  let lastRepWasClean = false;
+  let advancing = false; // true only during the brief "ladder advanced" flourish window
+  let advanceInfo = null; // {oldSpeed, earnedAt}
+  let advanceTimer = null;
+  let playing = false;
+  let peaks = null;
+  let shiftPersistTimer = null;
+
+  // ---- "Guitar only" toggle (Phase 1.5, S3) ----
+  // Points the SAME RealtimeEngine at the isolated-guitar clip
+  // (GET /api/stem/<slug>/<section>) instead of the mix (GET
+  // /api/audio/<slug>) -- see player.js's computeSliceFrames doc for the
+  // clip-offset coordinate conversion this implies. Not the offline
+  // render cache (Phase 2, Group I / S2): that bakes in a FIXED
+  // speed/semitones for looped, discrete-speed practice, which is Group
+  // J's engine, not this one -- here the stretch still happens live, only
+  // the SOURCE audio changes.
+  // 'buffer' once the render cache is playing, 'realtime' when this
+  // session fell back to the live stretcher -- shown, because a silent
+  // fallback would look exactly like the render cache working and sound
+  // like it isn't (a tick at the seam), which is the one thing Phase 2's
+  // manual gate is listening for.
+  let engineKind = null;
+  // What the engine is waiting for, if anything: 'separating' while Demucs
+  // isolates a guitar stem, 'rendering' while rubberband stretches, null
+  // otherwise. Until this existed, pressing play before a section's render
+  // was built was silence with no explanation -- and a first guitar-only
+  // render is minutes of it.
+  let renderStage = null;
+  // A render that failed, or a play() the browser silently blocked --
+  // statusBarState's own doc has the precedence. Null once whatever caused
+  // it is superseded: a fresh render attempt for the SAME or a different
+  // press ('rendering' firing with a stage again), or a play_pause() press
+  // trying again. Never left standing after the thing it described is no
+  // longer true, the same discipline renderStage/renderSpeedPct already
+  // follow below.
+  let engineError = null;
+  // Which (speed, shift) renderStage is actually waiting on -- carried on
+  // the SAME 'rendering' event (BufferEngine's own detail: {stage,
+  // speedPct, semitones, polls}), not re-read from `speedPct`/`shift`
+  // above: those may have moved again by the time the wait ends (a second
+  // speed press queues a second render), and the message must name what is
+  // actually building, not whatever the screen currently shows. FOUND LIVE
+  // 2026-09-10, Paolo: without a number attached, "rendering…" didn't say
+  // AT WHAT -- easy to assume a press had already landed when it hadn't.
+  let renderSpeedPct = null;
+  let renderSemitones = null;
+  let guitarOnly = false;
+  let guitarBusy = false; // true only while a loadSection() swap is in flight
+  const demucsAvailable = payload.demucs_available !== false; // undefined degrades to "available"
+
+  // ---- Metronome (2026-09-12) ----
+  // A click on the beats THIS section actually has, played over the track,
+  // for practising at 40% or against the isolated guitar -- where the rest
+  // of the band is either smeared or not there at all. The beats come from
+  // GET /api/beats/<slug>/<section> in SOURCE seconds and are fitted per
+  // section, because the song-level tempo is one number for a whole take:
+  // tutti-in-fila stores 116.04 while its sections fit 116.09, 116.59 and
+  // 117.42, so a grid run out from the song's t=0 reaches the solo about
+  // 0.8s late (src/woodshed/beatfit.py carries the measurements).
+  //
+  // Not the count-in overlay #5 removed: nothing plays before the music,
+  // there is no overlay, and no click is ever written into a render.
+  /** @type {import('../metronome.js').Metronome | null} */
+  let metronome = null;
+  /** @type {number[] | null} source seconds; null until first asked for */
+  let metronomeBeats = null;
+  /** 'off' | 'fitting' | 'on' | 'none' | 'no-cache' -- 'none' and
+   *  'no-cache' are the toggle saying why it turned itself back off. */
+  let metronomeState = 'off';
+  /** 1 | 2 | 4 -- only meaningful while `metronomeState === 'on'`. The
+   *  press cycles off -> 1x -> 2x -> 4x -> off (Paolo, 2026-09-12: a slow
+   *  section's click can be too far apart to lock onto). Never triggers a
+   *  re-fetch or a re-fit -- `subdivideBeats` (metronome.js) subdivides the
+   *  SAME measured pulse, so stepping the multiplier is as free as a rung
+   *  change. Reset to 1 whenever the toggle goes back to 'off', so turning
+   *  it on again always starts at the plain click. */
+  let metronomeMultiplier = 1;
+
+  /**
+   * How long a speed or shift press waits for the next one before the
+   * engine is told about it.
+   *
+   * FOUND LIVE 2026-09-11, Paolo: "if I want to move the speed from 50% to
+   * 80%, I do not need all the intermediate versions to be created, as my
+   * target is 80% (I clicked Faster multiple times in rapid succession)".
+   * Each press used to call `engine.setSpeedPct` directly, and every one of
+   * those is a distinct cache key, so six presses commissioned six
+   * rubberband renders on the server -- five of which nobody would ever
+   * hear, all six competing for the same CPU, which is why the one that was
+   * wanted took so long. Latching the target and committing once is the
+   * whole fix; 350ms is longer than a burst of clicks and shorter than a
+   * deliberate second press.
+   *
+   * Only the BUFFER engine pays for a press. On the real-time stretcher a
+   * ratio change is a message to a worklet, so it is applied immediately
+   * and this never runs -- debouncing there would add lag for nothing.
+   *
+   * The ladder's OWN auto-advance (onPass, below) does not go through this
+   * debounce at all: it is one deliberate value decided once, at a pass,
+   * never a burst of clicks to coalesce, and 350ms of waiting on top of
+   * `_scheduleSwap`'s own seam search was the other half of FOUND LIVE
+   * 2026-09-13's bug (see `atSeam` on `_changeRender`) -- by the time a
+   * debounced commit reached the engine, the seam it could still have
+   * caught was already gone, and the only one left was a full lap later.
+   */
+  const SPEED_COMMIT_MS = 350;
+  let speedCommitTimer = null;
+  let shiftCommitTimer = null;
+
+  function commitSpeed() {
+    clearTimeout(speedCommitTimer);
+    if (!engineReady) return;
+    if (engineKind === 'realtime') { engine.setSpeedPct(speedPct); return; }
+    // TEMP diagnostic for the 2026-09-12 "sine noise" hunt -- remove once
+    // the repeat on tutti-in-fila/1431dc68@60% is understood.
+    console.debug(`[practice] commitSpeed queued speedPct=${speedPct}`);
+    speedCommitTimer = setTimeout(() => {
+      if (engineReady) {
+        console.debug(`[practice] commitSpeed firing setSpeedPct(${speedPct})`);
+        engine.setSpeedPct(speedPct);
+      }
+    }, SPEED_COMMIT_MS);
+  }
+
+  /** The ladder's own commit, called from onPass: no debounce (this doc's
+   *  own note above), and `atSeam: true` so a render that is already
+   *  cached lands at the seam that just fired instead of the next natural
+   *  one a full lap later (player.js's `_scheduleSwap` doc has the why). */
+  function commitSpeedAtSeam() {
+    clearTimeout(speedCommitTimer);
+    if (!engineReady) return;
+    engine.setSpeedPct(speedPct, { atSeam: true });
+  }
+
+  function commitShift() {
+    clearTimeout(shiftCommitTimer);
+    if (!engineReady) return;
+    if (engineKind === 'realtime') { engine.setSemitones(shift); return; }
+    shiftCommitTimer = setTimeout(() => {
+      if (engineReady) engine.setSemitones(shift);
+    }, SPEED_COMMIT_MS);
+  }
+
+  // Debounced POST /api/shift -- see module doc, decision 2. No-op with no
+  // setlist context: there is nothing to write the override onto.
+  function persistShift() {
+    const setlist = currentSetlist();
+    if (!setlist) return;
+    clearTimeout(shiftPersistTimer);
+    shiftPersistTimer = setTimeout(() => {
+      post('/api/shift', { setlist, song: payload.slug, shift }).catch(() => {
+        // best-effort; the local display and the engine are already right
+      });
+    }, 400);
+  }
+
+  // The engine's three bindings, declared HERE rather than beside
+  // ensureEngine() (further down, under "the engine") because
+  // audibleSpeedPct() reads `engineReady`/`engine` and anything mount()
+  // runs while the screen is still being built may call it. `let` is not
+  // hoisted-and-initialised the way `function` is, so declaring them lower
+  // down once put them in the temporal dead zone at mount: "Cannot access 'engineReady' before
+  // initialization", thrown inside route()'s promise -- a blank screen and
+  // one console line (FOUND LIVE 2026-09-12, Paolo). Nothing may move
+  // these further down.
+  let engine = null;
+  let engineReady = false;
+  let engineInitPromise = null;
+  // FOUND LIVE 2026-09-21, Paolo, i-poohffi: navigated from the practice
+  // screen to the song page's preview WHILE ensureEngine()'s async
+  // construction was still in flight (a section whose render was still
+  // building). unmount() ran and saw `engine` still null -- there was
+  // nothing yet to destroy -- so when startEngine('hybrid') finally
+  // resolved, its `engine = await ...` assignment and the play_pause
+  // handler's queued `.then(() => { if (engineReady && playing)
+  // engine.play(); })` both fired against a fresh AudioContext nobody had
+  // told was unwanted, and it played audibly over the song page's own
+  // engine. Set the moment unmount() runs; ensureEngine()'s IIFE checks it
+  // the instant the engine exists and destroys it immediately rather than
+  // wiring it up, so a race lands on "never played" instead of "played
+  // over whatever the next screen is doing."
+  let unmounted = false;
+
+  function preRollSourceSeconds() {
+    return sectionPreRollSourceSeconds(section, payload);
+  }
+  /**
+   * The speed the room is ACTUALLY playing, which is not `speedPct` while a
+   * render builds: `speedPct` is what was last pressed, and BufferEngine
+   * cannot honour a press until the FLAC exists, is decoded, and the next
+   * loop seam arrives. RealtimeEngine answers its own live ratio, so the
+   * two are equal there and this costs nothing.
+   *
+   * FOUND LIVE 2026-09-11, Paolo: every playback clock below used to be
+   * derived from `speedPct`, while `tick()` read the position off the
+   * engine's OWN clock -- so with the screen at 80% and the engine still on
+   * 50%, the playhead advanced 1.6x wrong and a waveform click landed
+   * somewhere unrelated. That is CLAUDE.md's two-clock invariant broken
+   * exactly the way its own note warns is silent. Every cosmetic duration
+   * here now comes from the same clock `engine.position()` is measured in.
+   */
+  function audibleSpeedPct() {
+    if (engineReady && engine && typeof engine.speedPct === 'number') return engine.speedPct;
+    return speedPct;
+  }
+
+  // isolate_guitar's own clamp (separate.py): the clip it caches covers
+  // [start_s - pre_roll_s, end_s], never reaching before the recording's
+  // own t=0 -- this is the SAME clamp, computed client-side so
+  // computeSliceFrames' clipOffsetS matches the clip the server actually
+  // served, without a round trip to ask it.
+  function guitarClipOffsetS() {
+    return Math.max(0, section.start_s - preRollSourceSeconds());
+  }
+
+  // The one place a SectionLoad object is built -- ensureEngine()'s
+  // initial load and toggleGuitarOnly()'s swap both call this, so the
+  // mix/guitar shape never drifts between the two call sites.
+  function sectionLoadParams() {
+    return {
+      sectionId: section.id,
+      audioUrl: guitarOnly
+        ? `/api/stem/${encodeURIComponent(payload.slug)}/${encodeURIComponent(section.id)}`
+        : `/api/audio/${encodeURIComponent(payload.slug)}`,
+      startS: section.start_s,
+      endS: section.end_s,
+      preRollS: preRollSourceSeconds(),
+      preRollEveryPass: payload.practice.pre_roll_every_pass,
+      clipOffsetS: guitarOnly ? guitarClipOffsetS() : 0,
+      // The three fields BufferEngine needs on top of RealtimeEngine's
+      // (Phase 2, Group J): which song's render to ask for, which source
+      // it is cut from, and the crossfade already baked into it. Harmless
+      // extras for RealtimeEngine, which never reads them -- one object
+      // for both engines beats two that can drift apart.
+      slug: payload.slug,
+      source: guitarOnly ? 'guitar' : 'mix',
+      crossfadeMs: payload.practice.loop_crossfade_ms,
+      // Derived server-side, never stored (server.py's `_song` handler,
+      // woodshed.loudness.gain_db) -- see the SectionLoad typedef in
+      // player.js. Same "harmless for the other shape" note above applies.
+      loudnessGainDb: payload.loudness_gain_db,
+    };
+  }
+
+  function renderGuitarToggle() {
+    if (!guitarToggleEl) return;
+    const pressed = guitarOnly && !guitarBusy;
+    guitarToggleEl.setAttribute('aria-pressed', String(pressed));
+    guitarToggleEl.textContent = guitarBusy ? '…' : (guitarOnly ? 'On' : 'Off');
+    guitarToggleEl.disabled = guitarBusy || !demucsAvailable;
+    guitarToggleEl.style.color = pressed ? 'var(--accent,#E0913F)' : '';
+    renderStatusBar();
+  }
+
+  function renderMetronomeToggle() {
+    if (!metronomeToggleEl) return;
+    const state = metronomeControl({
+      section, engineKind, state: metronomeState, multiplier: metronomeMultiplier,
+    });
+    const host = metronomeToggleEl.closest('[data-metronome-control]');
+    // 'flex', not '': clearing the property REMOVES the inline
+    // `display:flex` the markup set, and the control falls back to block --
+    // the label then sits above the button instead of beside it, which is
+    // exactly what it did until a real browser was measured (2026-09-12).
+    if (host) host.style.display = state.shown ? 'flex' : 'none';
+    metronomeToggleEl.setAttribute('aria-pressed', String(state.pressed));
+    metronomeToggleEl.disabled = !state.enabled;
+    metronomeToggleEl.title = state.title;
+    metronomeToggleEl.style.color = state.pressed ? 'var(--accent,#E0913F)' : '';
+    metronomeToggleEl.style.opacity = state.enabled ? '' : '0.45';
+    const labelEl = metronomeToggleEl.querySelector('[data-metronome-label]');
+    if (labelEl) labelEl.textContent = state.label;
+    renderStatusBar();
+  }
+
+  /** "at 75% speed, +2 shift" -- the (speedPct, semitones) a render/
+   *  separation wait is actually FOR. Mirrors the shift-sign formatting
+   *  already inlined at the tuning caption and the shift stepper's own
+   *  display, below. Empty string with nothing to report (renderSpeedPct/
+   *  renderSemitones start null, before any 'rendering' event has ever
+   *  fired). */
+  function renderDetailSuffix() {
+    if (renderSpeedPct == null || renderSemitones == null) return '';
+    const shiftText = `${renderSemitones > 0 ? '+' : ''}${renderSemitones}`;
+    return ` at ${renderSpeedPct}% speed, ${shiftText} shift`;
+  }
+
+  /** Same "at 75% speed, +2 shift" formatting as renderDetailSuffix, but for
+   *  the swap-waiting status (below) rather than an active render wait --
+   *  `renderSpeedPct`/`renderSemitones` are cleared back to nothing the
+   *  moment the wait ITSELF ends (BufferEngine's `_endWait` fires the null
+   *  stage with no speedPct/semitones attached), which is exactly the
+   *  instant a finished-but-not-yet-swapped render needs its own detail
+   *  text. `engine.targetSpeedPct`/`targetSemitones` stay put for as long as
+   *  the press they name is still pending, so read the still-audible target
+   *  off the engine itself rather than off a value the wait's own end just
+   *  blanked. */
+  function pendingSwapDetail() {
+    if (!engineReady || !engine) return '';
+    const spd = engine.targetSpeedPct;
+    const semi = engine.targetSemitones;
+    if (spd == null || semi == null) return '';
+    const shiftText = `${semi > 0 ? '+' : ''}${semi}`;
+    return ` at ${spd}% speed, ${shiftText} shift`;
+  }
+
+  /** What the small status line says when it has nothing more urgent: which
+   *  engine is actually making the sound. Empty for the buffer engine --
+   *  that is the expected case and does not need announcing. */
+  function engineStatusText() {
+    return engineKind === 'realtime' ? 'live stretch — no render cache' : '';
+  }
+
+  /**
+   * FOUND LIVE 2026-09-10, Paolo: the only place a render/separation wait
+   * used to say anything was a small corner caption next to the "Guitar
+   * only" toggle, easy to miss entirely. Missing it is not cosmetic: the
+   * OLD render keeps playing audibly while the new one builds
+   * (`_changeRender`'s own doc -- "keep playing what is already loaded"),
+   * and the cosmetic ring/playhead estimate (module doc, decision 3) keeps
+   * moving throughout, so a speed press that hasn't landed yet reads as
+   * "it changed speed" when it has not -- Paolo pressed Faster and kept
+   * hearing the old speed with no visible explanation.
+   *
+   * #6: that gap was first closed with a centred popover (commit 3cb403c),
+   * then reverted for THIS -- a flat bar pinned to the bottom of the
+   * screen, sliding up/down via `transform` (never `display:none`, which
+   * cannot animate) and consolidating every status source this screen has
+   * into the one place (statusBarState's own doc has the full precedence).
+   * Not a modal (`pointer-events:none`), because the old render is still
+   * audibly playing underneath it and every control still works while it
+   * shows. The progress bar is deliberately indeterminate, not a
+   * percentage -- `_render()`'s own doc is explicit that a real progress
+   * readout does not exist (Demucs has none, and `maxPolls` is a generous
+   * give-up ceiling, not an ETA); a bar computed from `polls` would be
+   * exactly the fabricated measurement that doc already refuses.
+   */
+  function renderStatusBar() {
+    if (!statusBarEl) return;
+    // Nothing is building (renderStage is null -- the wait already ended)
+    // but the ghosted number still disagrees with what's audible: a
+    // decoded buffer is sitting in the engine's own _pendingSwap, queued
+    // for the next loop seam. statusBarState's own doc (case 2) has the
+    // reasoning; this is the one place that reads `engine.pending` to find
+    // out, since nothing else here tracks it independently.
+    const swapWaiting = !renderStage && engineReady && !!engine && engine.pending;
+    const { text, showProgress } = statusBarState({
+      renderStage,
+      detail: swapWaiting ? pendingSwapDetail() : renderDetailSuffix(),
+      guitarBusy,
+      demucsAvailable,
+      engineKind,
+      metronome: metronomeState,
+      engineError,
+      swapWaiting,
+    });
+    if (statusTextEl) statusTextEl.textContent = text;
+    if (statusTrackEl) statusTrackEl.style.display = showProgress ? 'block' : 'none';
+    statusBarEl.style.transform = text ? 'translateY(0)' : 'translateY(100%)';
+  }
+
+  function renderEngineKind() {
+    renderGuitarToggle();
+    renderMetronomeToggle();
+  }
+
+  // ---- the metronome's four moving parts ----
+  // ensure (an instance, on the ENGINE's context), retime (a clock that
+  // moved), apply (start or stop it), toggle (the press). Nothing else in
+  // this file touches web/metronome.js.
+
+  /** The click has to be scheduled on the same AudioContext the music is
+   *  playing on -- two contexts have two clocks and nothing aligns them --
+   *  so this can only exist once the engine does. `position()` answers
+   *  null whenever there is no honest position to give, which is what
+   *  makes a paused engine (and the real-time engine, which never has one)
+   *  schedule nothing rather than click into the dark. */
+  function ensureMetronome() {
+    if (metronome || !engineReady || engineKind !== 'buffer') return metronome;
+    if (typeof engine.position !== 'function') return null;
+    metronome = new Metronome(engine.ctx, () => (playing ? engine.position() : null));
+    return metronome;
+  }
+
+  /** The render clock the click is currently being timed against: the
+   *  AUDIBLE rung, never the pressed one, for the same reason the rep
+   *  ledger uses the audible speed -- what is playing is what the beats
+   *  have to line up with. */
+  function metronomeClock() {
+    return renderClock(sectionLoadParams(), audibleSpeedPct());
+  }
+
+  /** Re-time against a clock that has moved (a rung landed, the source
+   *  swapped). The BEATS never change -- they are source seconds -- which
+   *  is the whole economy of scheduling the click instead of rendering it:
+   *  a speed change costs one multiplication, not a re-fit and not a
+   *  second cache entry. */
+  function retimeMetronome() {
+    if (!metronome || !metronomeBeats || metronomeState !== 'on') return;
+    metronome.setBeats(
+      metronomeBeats, { startS: section.start_s }, metronomeClock(), metronomeMultiplier,
+    );
+  }
+
+  function applyMetronome() {
+    // Phase 1.5: transparent recovery once HybridEngine hard-cuts back to
+    // the sample-exact render -- 'no-cache' only ever means "the toggle was
+    // on, but the engine that was audible when we last checked couldn't
+    // honour it"; once engineKind is 'buffer' again there is nothing left
+    // to recover FROM, so resume rather than making Paolo re-press the
+    // toggle after every uncached-rung excursion.
+    if (metronomeState === 'no-cache' && engineKind === 'buffer') {
+      metronomeState = 'on';
+    }
+    if (metronomeState !== 'on') {
+      if (metronome) metronome.stop();
+      renderMetronomeToggle();
+      return;
+    }
+    if (engineKind === 'realtime') {
+      metronomeState = 'no-cache';
+      // FOUND LIVE 2026-09-21 (Phase 1.5): this branch used to leave
+      // `metronome` still ticking -- unreachable before HybridEngine (the
+      // toggle was disabled while realtime, so 'on' + 'realtime' never
+      // occurred together), but a mid-session drop to realtime can now
+      // reach here with the metronome already running. Stop it explicitly;
+      // the toggle's own re-render already says why.
+      if (metronome) metronome.stop();
+      renderMetronomeToggle();
+      return;
+    }
+    if (!ensureMetronome()) return; // engine not up yet; ensureEngine() calls back
+    retimeMetronome();
+    metronome.start();
+  }
+
+  /** The multiplier cycle: off -> 1x -> 2x -> 4x -> off. */
+  const METRONOME_RUNGS = [1, 2, 4];
+
+  /**
+   * The press. First time on, this fetches the section's beats (about a
+   * second, cached on disk from then on); after that it is instant, and
+   * every later press in the same section just steps the multiplier --
+   * `subdivideBeats` (metronome.js) subdivides the SAME fit, so 2x and 4x
+   * never re-fetch or re-fit either.
+   *
+   * Turning itself back off is deliberate in two cases -- a section with
+   * no measurable pulse, and the real-time fallback engine -- because a
+   * toggle that reads "on" while nothing clicks is the worst of the three
+   * possible states. The status bar says which.
+   */
+  async function toggleMetronome() {
+    if (section.full_song || metronomeState === 'fitting') return;
+    if (metronomeState === 'no-cache') {
+      metronomeState = 'off';
+      metronomeMultiplier = 1;
+      renderMetronomeToggle();
+      return;
+    }
+    if (metronomeState === 'on') {
+      const next = METRONOME_RUNGS.indexOf(metronomeMultiplier) + 1;
+      if (next < METRONOME_RUNGS.length) {
+        metronomeMultiplier = METRONOME_RUNGS[next];
+        retimeMetronome();
+        renderMetronomeToggle();
+        return;
+      }
+      metronomeState = 'off';
+      metronomeMultiplier = 1;
+      if (metronome) metronome.stop();
+      renderMetronomeToggle();
+      return;
+    }
+
+    if (metronomeBeats === null) {
+      metronomeState = 'fitting';
+      renderMetronomeToggle();
+      try {
+        const data = await get(
+          `/api/beats/${encodeURIComponent(payload.slug)}/${encodeURIComponent(section.id)}`,
+        );
+        metronomeBeats = Array.isArray(data.beats) ? data.beats : [];
+      } catch (err) {
+        console.warn(`practice.js: could not fit this section's beats (${err && err.message})`, err);
+        // Left NULL, not []: a failed request (the server restarted, the
+        // fit raised) must be retryable by pressing again. Only a
+        // successful fit that found no pulse is a settled answer worth
+        // remembering, and that one comes back as an empty list.
+        metronomeState = 'none';
+        renderMetronomeToggle();
+        return;
+      }
+    }
+
+    metronomeMultiplier = 1;
+    metronomeState = metronomeBeats.length === 0 ? 'none' : 'on';
+    applyMetronome();
+    renderMetronomeToggle();
+  }
+
+  /**
+   * Swap the loaded audio source between the mix and the isolated guitar
+   * clip, on the SAME engine instance -- a hard cut (player.js's own
+   * "section change" contract, R1), same mechanism screens/song.js
+   * already uses to reload a different tile. No-op (just flips the flag)
+   * if the engine has never been created yet -- ensureEngine() reads
+   * `guitarOnly` fresh on its own first call, so there is nothing to
+   * reload.
+   */
+  async function toggleGuitarOnly() {
+    if (!demucsAvailable || guitarBusy) return;
+    if (!engineReady) {
+      guitarOnly = !guitarOnly;
+      renderGuitarToggle();
+      return;
+    }
+
+    const previous = guitarOnly;
+    const wasPlaying = playing;
+    guitarOnly = !guitarOnly;
+    guitarBusy = true;
+    // Separation (a fresh clip, first time) can take many seconds, and no
+    // audio reaches the speakers for the whole `await` below -- engine.play()
+    // below is the first sound once it resolves. Show it as paused for the
+    // duration (caught live 2026-09-06); restored to `wasPlaying` once the
+    // swap (or its revert) settles, whether or not it succeeded.
+    if (wasPlaying) {
+      playing = false;
+      renderFootIcon();
+    }
+    try {
+      await engine.loadSection(sectionLoadParams());
+      // Same lifecycle guard as ensureEngine()'s (see `unmounted`'s own
+      // declaration): the screen may have been navigated away from during
+      // this await, and unmount() already destroyed `engine` -- touching it
+      // further here would resurrect nodes on a closed AudioContext.
+      if (unmounted) return;
+      engine.setSpeedPct(speedPct);
+      engine.setSemitones(shift);
+      if (wasPlaying) engine.play();
+    } catch (err) {
+      if (unmounted) return;
+      console.warn(
+        `practice.js: could not switch to ${guitarOnly ? 'guitar-only' : 'mix'} `
+        + `source (${err && err.message}) -- reverting`, err,
+      );
+      guitarOnly = previous;
+      try {
+        await engine.loadSection(sectionLoadParams());
+        if (unmounted) return;
+        engine.setSpeedPct(speedPct);
+        engine.setSemitones(shift);
+        if (wasPlaying) engine.play();
+      } catch (revertErr) {
+        if (unmounted) return;
+        console.error('practice.js: could not revert source after a failed switch', revertErr);
+      }
+    } finally {
+      if (unmounted) return;
+      if (wasPlaying) {
+        playing = true;
+        renderFootIcon();
+      }
+      guitarBusy = false;
+      renderGuitarToggle();
+      // The source swapped under a fresh node: same beats (the isolated
+      // clip is cut from the same recording, so source seconds are source
+      // seconds), new node, so the click has to be re-anchored.
+      retimeMetronome();
+      renderDiscrete();
+    }
+  }
+
+  function loopDurationPlayback() {
+    return (section.end_s - section.start_s) / (audibleSpeedPct() / 100);
+  }
+
+  // Where the audible output is, in SOURCE seconds (module doc, decision 3).
+  // Before any engine has answered, the top of what will play.
+  function sourcePos() {
+    const s = engineReady ? engine.sourcePosition() : null;
+    return s ?? (section.start_s - preRollSourceSeconds());
+  }
+
+  // ---- #3: the GX-100 patch-change timeline, resolved against wherever
+  // the loop actually is right now ----
+  // Used to be sent ONCE, at mount, resolved at the section's own
+  // start_s -- fine for a short drilled section (one patch, start to
+  // end, by construction), wrong for `full_song` ("whole song"), which
+  // covers the entire recording and can legitimately cross several
+  // `patch_changes` entries as it loops (found live 2026-09-26,
+  // for-my-grana/whole-song: five entries across the song, and only the
+  // first one ever reached the pedal). `activePatchMemory` mirrors
+  // song.js's own applyPatchAt -- resolved every tick, sent only on an
+  // actual change, so a section that never crosses a boundary still
+  // sends exactly once, at mount, same as before.
+  let activePatchMemory = null;
+  function applyPatchAt(atS) {
+    const memory = resolvePatchAt(payload.patch_changes, atS);
+    if (memory === activePatchMemory) return;
+    activePatchMemory = memory;
+    sendProgramChange(memory);
+  }
+
+  root.innerHTML = `
+    <div data-main style="width:100%;height:100%;display:flex;flex-direction:column;padding:68px 80px 60px;box-sizing:border-box">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:48px">
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="lbl" data-eyebrow style="font-size:13px"></div>
+          <div style="display:flex;align-items:baseline;gap:10px">
+            ${payload.setlist ? `<a class="ws-song-link" href="#/"
+               title="Back to ${escapeHtml(payload.setlist.name)}"
+               style="font-size:23px;color:var(--accent,#E0913F);text-decoration:none"
+               >${escapeHtml(payload.setlist.name)}</a>
+             <span style="font-size:23px;color:var(--ink-4,#5B6A64)">&middot;</span>` : ''}
+            <a class="ws-song-link" href="#/song/${encodeURIComponent(payload.slug)}" style="font-size:23px;color:var(--ink-2,#9CAAA4);letter-spacing:.01em;text-decoration:none">${escapeHtml(payload.title)} &middot; ${escapeHtml(payload.artist)}</a>
+          </div>
+          <div style="font-size:68px;font-weight:600;letter-spacing:-.025em;line-height:1.04;margin-top:2px">${escapeHtml(section.name)}</div>
+          <div class="mono" style="font-size:17px;color:var(--ink-3,#6A7873);letter-spacing:.05em;margin-top:4px" data-breadcrumb></div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding-top:6px">
+          <div style="display:flex;gap:20px;align-items:flex-start">
+            <div data-metronome-control style="display:flex;gap:12px;align-items:center">
+              <div class="lbl" style="font-size:12px">Metronome</div>
+              <div style="display:flex;align-items:center;border:1px solid var(--line,#26302E);border-radius:5px;padding:5px">
+                <button class="stepper-btn" data-metronome-toggle aria-pressed="false"
+                        title="Metronome (m)" style="min-width:44px;display:flex;align-items:center;justify-content:center;gap:3px"
+                        >${METRONOME_ICON}<span data-metronome-label class="mono" style="font-size:11px"></span></button>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+              <div style="display:flex;gap:12px;align-items:center">
+                <div class="lbl" style="font-size:12px">Guitar only</div>
+                <div style="display:flex;align-items:center;border:1px solid var(--good,#5FA88F);border-radius:5px;padding:5px">
+                  <button class="stepper-btn" data-guitar-toggle aria-pressed="false" style="min-width:44px"></button>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:12px;align-items:center">
+              <div class="lbl" style="font-size:12px">Shift</div>
+              <div style="display:flex;align-items:center;gap:8px;border:1px solid var(--line,#26302E);border-radius:5px;padding:5px">
+                <button class="stepper-btn" data-shift-minus>&minus;</button>
+                <div class="mono num" data-shift-val style="font-size:28px;color:var(--accent,#E0913F);width:56px;text-align:center;font-weight:600"></div>
+                <button class="stepper-btn" data-shift-plus>+</button>
+              </div>
+            </div>
+          </div>
+          <div class="mono" style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.03em" data-tuning-caption></div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-end;gap:110px;flex-grow:1;padding-top:44px">
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="lbl" style="font-size:13px">Speed</div>
+          <div data-speed-cell></div>
+          <div class="mono" data-speed-sub style="font-size:19px;color:var(--ink-2,#9CAAA4);letter-spacing:.02em"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="lbl" style="font-size:13px">Reps</div>
+          <div class="num" data-reps-val style="font-size:236px;color:var(--ink,#E8EEEB);font-weight:600"></div>
+          <div class="mono" data-reps-sub style="font-size:19px;color:var(--ink-2,#9CAAA4);letter-spacing:.02em"></div>
+        </div>
+        <div style="margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:16px">
+          <svg width="300" height="300" viewBox="0 0 300 300" aria-label="Loop progress">
+            <circle cx="150" cy="150" r="${RING_R}" fill="none" stroke="var(--hairline,#1C2523)" stroke-width="9"></circle>
+            <circle data-ring-arc cx="150" cy="150" r="${RING_R}" fill="none" stroke="var(--accent,#E0913F)" stroke-width="9"
+                    stroke-linecap="round" stroke-dasharray="${RING_CIRC}" transform="rotate(-90 150 150)"></circle>
+            <text x="150" y="143" text-anchor="middle" fill="var(--ink-3,#6A7873)"
+                  font-family="'IBM Plex Mono',monospace" font-size="15" letter-spacing="3.5">PASS</text>
+            <text data-ring-pct x="150" y="186" text-anchor="middle" fill="var(--ink,#E8EEEB)"
+                  font-family="Archivo,sans-serif" font-size="46" font-weight="600"></text>
+          </svg>
+        </div>
+      </div>
+
+      <div data-next-rung style="display:flex;align-items:center;gap:16px;padding:36px 0 30px"></div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <div class="mono" data-cap-start style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
+          <div class="mono" data-cap-mid style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
+          <div class="mono" data-cap-end style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
+        </div>
+        <div data-wave-host style="position:relative;height:104px;background:var(--surface,#131B19);border-radius:3px;overflow:hidden">
+          <canvas data-grid-canvas style="position:absolute;inset:0;width:100%;height:104px"></canvas>
+          <svg data-wave-svg preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:104px"></svg>
+          <div data-playhead style="position:absolute;top:0;bottom:0;width:2px;background:var(--accent-hi,#F6C98A)"></div>
+          <div data-playhead-cap style="position:absolute;top:0;width:0;height:0;margin-left:-6px;
+                      border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid var(--accent-hi,#F6C98A)"></div>
+        </div>
+        <div data-patch-lane style="position:relative;height:14px"></div>
+      </div>
+
+      <div data-foot style="display:flex;gap:12px;padding-top:30px"></div>
+      <div class="mono" data-midi-status style="font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.03em;padding-top:8px;text-align:right"></div>
+    </div>
+
+    <div class="status-bar" data-status-bar>
+      <div class="mono" data-status-text style="font-size:15px;color:var(--ink,#E8EEEB);letter-spacing:.03em"></div>
+      <div class="render-track" data-status-track style="display:none"><div class="render-bar"></div></div>
+    </div>
+
+    <div data-help-overlay style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+                background:rgba(12,18,17,.82)">
+      <div style="background:var(--surface,#131B19);border:1px solid var(--line,#26302E);border-radius:8px;
+                  padding:32px 40px;min-width:420px;max-width:560px;max-height:80vh;overflow:auto">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px">
+          <div style="font-size:22px;font-weight:600">Shortcuts</div>
+          <div class="mono lbl" style="font-size:11px;color:var(--ink-3,#6A7873)">? to close</div>
+        </div>
+        <div data-help-body style="display:flex;flex-direction:column;gap:2px"></div>
+      </div>
+    </div>
+  `;
+
+  const eyebrowEl = root.querySelector('[data-eyebrow]');
+  const breadcrumbEl = root.querySelector('[data-breadcrumb]');
+  const shiftValEl = root.querySelector('[data-shift-val]');
+  const tuningCaptionEl = root.querySelector('[data-tuning-caption]');
+  const guitarToggleEl = root.querySelector('[data-guitar-toggle]');
+  const metronomeToggleEl = root.querySelector('[data-metronome-toggle]');
+  const speedCellEl = root.querySelector('[data-speed-cell]');
+  const speedSubEl = root.querySelector('[data-speed-sub]');
+  const repsValEl = root.querySelector('[data-reps-val]');
+  const repsSubEl = root.querySelector('[data-reps-sub]');
+  const ringArcEl = root.querySelector('[data-ring-arc]');
+  const ringPctEl = root.querySelector('[data-ring-pct]');
+  const nextRungEl = root.querySelector('[data-next-rung]');
+  const capStartEl = root.querySelector('[data-cap-start]');
+  const capMidEl = root.querySelector('[data-cap-mid]');
+  const capEndEl = root.querySelector('[data-cap-end]');
+  const waveHost = root.querySelector('[data-wave-host]');
+  const waveSvg = root.querySelector('[data-wave-svg]');
+  const gridCanvas = root.querySelector('[data-grid-canvas]');
+  const playheadEl = root.querySelector('[data-playhead]');
+  const playheadCapEl = root.querySelector('[data-playhead-cap]');
+  const patchLaneEl = root.querySelector('[data-patch-lane]');
+  const footEl = root.querySelector('[data-foot]');
+  const midiStatusEl = root.querySelector('[data-midi-status]');
+  const statusBarEl = root.querySelector('[data-status-bar]');
+  const statusTextEl = root.querySelector('[data-status-text]');
+  const statusTrackEl = root.querySelector('[data-status-track]');
+  const helpOverlay = root.querySelector('[data-help-overlay]');
+  const helpBodyEl = root.querySelector('[data-help-body]');
+
+  // Reverse KEY_MAP once: action name -> every key that reaches it (usually
+  // one, but the table doesn't promise that). Built from KEY_MAP/ACTIONS
+  // directly so this can never drift from what actually fires -- no second
+  // hand-typed shortcut list to fall out of sync with keys.js/actions.js.
+  const keysForAction = {};
+  for (const [key, name] of Object.entries(KEY_MAP)) {
+    (keysForAction[name] ??= []).push(key);
+  }
+  function renderHelp() {
+    helpBodyEl.innerHTML = Object.entries(ACTIONS).map(([name, spec]) => {
+      const keys = (keysForAction[name] ?? []).map(keyLabel).join(' / ');
+      const cc = spec.cc != null ? `CC ${spec.cc}` : '';
+      return `
+        <div style="display:flex;justify-content:space-between;gap:24px;padding:7px 0;border-bottom:1px solid var(--hairline,#1C2523)">
+          <div style="font-size:14px;color:var(--ink,#E8EEEB)">${escapeHtml(spec.label ?? name)}</div>
+          <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);white-space:nowrap">${escapeHtml([keys, cc].filter(Boolean).join('  ·  ') || '—')}</div>
+        </div>`;
+    }).join('');
+  }
+  function toggleHelp() {
+    const opening = helpOverlay.style.display !== 'flex';
+    if (opening) renderHelp();
+    helpOverlay.style.display = opening ? 'flex' : 'none';
+  }
+  helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) toggleHelp(); });
+
+  // ---- foot strip: every ACTIONS entry with `chip: true`, in ACTIONS' own
+  // table order (never hand-reordered — see CLAUDE.md's "one action table").
+  // Six of these also carry a pedal CC (design/Main.dc.html's fixed
+  // vocabulary, docs/05-foot-control.md's "resist a seventh" — that rule is
+  // about the PEDAL, not this on-screen strip); restart_section, added live
+  // 2026-09-10 at Paolo's request, is mouse/keyboard only, so its
+  // chip__head corner shows its keyboard shortcut instead of a CC number.
+  // Group Q, Q1's original layout (icon right-aligned, label+CC stacked
+  // left) was replaced 2026-09-06 at Paolo's request: label top-left,
+  // CC/key top-right (chip__head), icon large (88px, 4x FOOT_ICONS' own
+  // 22px viewBox) and centred in the remaining chip body below the header. ----
+  const footActions = Object.entries(ACTIONS).filter(([, spec]) => spec.chip);
+  footEl.innerHTML = footActions.map(([name, spec]) => {
+    const corner = spec.cc != null
+      ? `CC ${spec.cc}`
+      : (keysForAction[name] ?? []).map(keyLabel).join(' / ');
+    return `
+    <button class="chip" data-chip="${name}">
+      <div class="chip__head">
+        <div style="font-size:17px;font-weight:500">${escapeHtml(spec.label)}</div>
+        <div class="mono" style="font-size:12px;color:var(--accent-dim,#8A5C29);letter-spacing:.14em">${escapeHtml(corner)}</div>
+      </div>
+      <div class="chip__icon" data-chip-icon="${name}">${FOOT_ICONS[name] ?? ''}</div>
+    </button>`;
+  }).join('');
+  footEl.querySelectorAll('[data-chip]').forEach((btn) => {
+    btn.addEventListener('click', () => dispatch(btn.dataset.chip, 'ui'));
+  });
+  const playChipIconEl = footEl.querySelector('[data-chip-icon="play_pause"]');
+  /** Swaps the play_pause chip's icon on the engine's ACTUAL playing state
+   *  (never a static play glyph, per FOOT_ICONS' own doc) — called once at
+   *  mount to set the initial paused icon, and again every time `playing`
+   *  actually changes (play_pause's own handler, below). Cheap enough to
+   *  call from a discrete event; never called per-frame. */
+  function renderFootIcon() {
+    if (playChipIconEl) playChipIconEl.innerHTML = playing ? PAUSE_ICON : PLAY_ICON;
+  }
+  renderFootIcon();
+
+  // ---- L2: a quiet foot-pedal connection indicator, driven by midi.js's
+  // own state (this process cannot enumerate a pedal itself -- see
+  // doctor.py's identical "matched in the browser, never from here"). No
+  // settings screen exists for "Chrome/Edge only" to live on (there is no
+  // settings artboard), so the browser note sits here too, at the one
+  // place a disconnected pedal is actually noticed. ----
+  function renderMidiStatus(connected) {
+    if (!midiStatusEl) return;
+    midiStatusEl.textContent = connected
+      ? 'Foot pedal connected'
+      : 'No foot pedal detected — Web MIDI needs Chrome or Edge';
+  }
+  const unsubMidi = onConnectionChange(renderMidiStatus);
+
+  // ---- transpose stepper ----
+  root.querySelector('[data-shift-minus]').addEventListener('click', () => dispatch('transpose_down', 'ui'));
+  root.querySelector('[data-shift-plus]').addEventListener('click', () => dispatch('transpose_up', 'ui'));
+
+  // ---- "Guitar only" toggle (Phase 1.5, S3) ----
+  if (guitarToggleEl) guitarToggleEl.addEventListener('click', toggleGuitarOnly);
+  renderGuitarToggle();
+
+  // ---- metronome toggle (2026-09-12) ----
+  // The button dispatches the ACTION rather than calling the handler --
+  // CLAUDE.md's "one action table shared by mouse, keyboard and MIDI": the
+  // 'm' key and this button must reach the same code by the same route,
+  // and a screen's own button is not a private shortcut around the table.
+  if (metronomeToggleEl) {
+    metronomeToggleEl.addEventListener('click', () => dispatch('metronome_toggle', 'ui'));
+  }
+  renderMetronomeToggle();
+
+  function tuningNote() {
+    const rec = payload.recording.tuning;
+    return shift === 0
+      ? `RECORD IN ${rec.toUpperCase()} · PLAYING IN ${rec.toUpperCase()}`
+      : `RECORD IN ${rec.toUpperCase()} · SHIFTED ${shift > 0 ? '+' : ''}${shift}`;
+  }
+
+  // ---- one canonical playback-progress fraction, per the design system's
+  // "everything is driven by one 0-1 fraction" rule. See module doc,
+  // decision 3, for why this is a local wall-clock estimate rather than
+  // read from the engine. ----
+  function currentP() {
+    return progressAt(sourcePos(), section).p;
+  }
+
+  const durationS = payload.recording.duration_s;
+  // See song.js's decision 4 -- same computeGrid, same degrade to {bars:[],
+  // beats:[]} with no tempo. Positions are whole-song source seconds; the
+  // windowed `view()` below (and drawGrid's own skip-outside-view rule)
+  // clips to whatever the section's own span shows, same as song.js's
+  // whole-song view clips to the canvas width.
+  const grid = computeGrid(payload.tempo, durationS);
+  function view() {
+    return { startS: section.start_s, endS: section.end_s, widthPx: waveHost.clientWidth || 1 };
+  }
+
+  function renderWave() {
+    const v = view();
+    if (gridCanvas.clientWidth) {
+      const { ctx } = sizeCanvas(gridCanvas);
+      ctx.clearRect(0, 0, gridCanvas.clientWidth, gridCanvas.clientHeight);
+      drawGrid(ctx, v, grid);
+    }
+    const windowed = slicePeaksToWindow(peaks, section.start_s, section.end_s, durationS);
+    // Cosmetic only -- see wave.js's own `loudnessGainDb` doc. peaks.json
+    // itself stays the real, unaltered amplitude on disk.
+    drawWave(waveSvg, windowed, v, currentP(), { ...PRACTICE_WAVE_OPTS, loudnessGainDb: payload.loudness_gain_db });
+    renderPatchLane(v);
+  }
+
+  // Read-only mirror of song.js's own patch-change dots (renderPatchLane
+  // there) -- editing a patch stays a song.js job (CLAUDE.md's "one action
+  // table" is about controls, not about every screen owning every edit),
+  // this screen only needs to show which memory the section is currently
+  // scheduled to cross, and where.
+  function renderPatchLane(v) {
+    if (!patchLaneEl) return;
+    const dots = (payload.patch_changes || []).map((c) => {
+      const x = viewX(c.at_s, v);
+      if (x < -6 || x > v.widthPx + 6) return '';
+      return `<div title="${escapeHtml(c.patch)} at ${c.at_s.toFixed(2)}s" style="position:absolute;left:${x}px;top:2px;
+        width:10px;height:10px;border-radius:50%;background:var(--accent,#E0913F);transform:translateX(-50%)"></div>`;
+    }).join('');
+    patchLaneEl.innerHTML = dots;
+  }
+
+  /** Cheap, every-frame updates: ring, playhead. No DOM rebuild — direct
+   *  attribute/style writes only. */
+  function renderCheap() {
+    const p = currentP();
+    ringArcEl.setAttribute('stroke-dashoffset', String(RING_CIRC * (1 - p)));
+    ringPctEl.textContent = `${Math.round(p * 100)}%`;
+    playheadEl.style.left = `${p * 100}%`;
+    playheadCapEl.style.left = `${p * 100}%`;
+
+    // Per-frame, not in renderDiscrete: it flips the instant the lead-in
+    // ends. #5 removed the count-in overlay, not the lead-in audio itself.
+    const { leadIn } = progressAt(sourcePos(), section);
+    eyebrowEl.textContent = advancing ? 'Ladder advanced' : (leadIn ? 'Lead-in' : 'Practising');
+    eyebrowEl.style.color = advancing ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
+  }
+
+  /** Everything that changes only on a discrete event (speed/shift/rep/
+   *  phase change) — full innerHTML rebuild of the small handful of
+   *  elements that carry it, cheap because it never runs per-frame. */
+  function renderDiscrete() {
+    const ancestorNote = section.ancestors && section.ancestors.length
+      ? `INSIDE ${escapeHtml(payload.sections.find((s) => s.id === section.ancestors[section.ancestors.length - 1])?.name ?? '').toUpperCase()} · `
+      : '';
+    breadcrumbEl.textContent = `${ancestorNote}BARS ${barBeatLabel(section.start_s, payload.tempo)}–${barBeatLabel(section.end_s, payload.tempo)}`;
+
+    shiftValEl.textContent = `${shift > 0 ? '+' : ''}${shift}`;
+    shiftValEl.style.color = shift === 0 ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
+    tuningCaptionEl.textContent = tuningNote();
+
+    // The big number is the TARGET -- what was pressed -- and it is drawn
+    // hollow until the room is actually making it, with the audible rung
+    // named underneath. Paolo's own call, 2026-09-11: "it is highly
+    // irritating that I cannot trust what is displayed". Showing only the
+    // target (what it did before) lies for as long as a render takes;
+    // showing only the audible rung makes a press look ignored. Showing
+    // both, with the pending one visibly unfinished, is the only version
+    // where every pixel is true.
+    const audiblePct = audibleSpeedPct();
+    const speedPending = audiblePct !== speedPct;
+    const currentBpm = Math.round(payload.tempo.bpm * (audiblePct / 100));
+    speedSubEl.textContent = speedPending
+      ? `playing ${audiblePct}% · ${currentBpm} bpm`
+      : `${currentBpm} bpm · ${payload.tempo.bpm.toFixed(1)} at full speed`;
+    const speedNumStyle = speedPending
+      ? 'font-size:236px;color:transparent;-webkit-text-stroke:2px var(--accent-dim,#8A5C29)'
+      : 'font-size:236px;color:var(--accent,#E0913F)';
+
+    if (advancing && advanceInfo) {
+      speedCellEl.innerHTML = `
+        <div style="display:flex;align-items:baseline;gap:14px">
+          <div class="mono num" style="font-size:15px;color:var(--ink-3,#6A7873);text-decoration:line-through;font-weight:400">${advanceInfo.oldSpeed}%</div>
+          <div class="mono" style="font-size:15px;color:var(--good,#5FA88F);letter-spacing:.02em">+${(advanceInfo.newSpeed - advanceInfo.oldSpeed).toFixed(advanceInfo.newSpeed % 1 === 0 && advanceInfo.oldSpeed % 1 === 0 ? 0 : 1)}</div>
+        </div>
+        <div class="num" style="${speedPending ? speedNumStyle : 'font-size:236px;color:var(--accent,#E0913F);text-shadow:0 0 90px rgba(224,145,63,.34)'}">${speedPct}%</div>`;
+      repsValEl.textContent = '0';
+      repsValEl.style.color = 'var(--recessive,#4C635C)';
+      repsSubEl.textContent = 'counter reset at the new rung';
+    } else {
+      speedCellEl.innerHTML = `<div class="num" style="${speedNumStyle}">${speedPct}%</div>`;
+      repsValEl.textContent = String(repCount);
+      repsValEl.style.color = 'var(--ink,#E8EEEB)';
+      const remaining = ladder.remaining;
+      repsSubEl.textContent = rungHint(speedPct, cfg) == null
+        ? 'at target speed'
+        : `${ladder.cleanAtSpeed} of ${cfg.repsToAdvance} clean to advance`;
+    }
+
+    const nxt = rungHint(speedPct, cfg);
+    if (advancing && advanceInfo) {
+      const t = advanceInfo.earnedAt;
+      const hh = String(t.getHours()).padStart(2, '0');
+      const mm = String(t.getMinutes()).padStart(2, '0');
+      nextRungEl.innerHTML = `
+        <div style="width:34px;height:1px;background:var(--good,#5FA88F)"></div>
+        <div style="font-size:27px;color:var(--ink-2,#9CAAA4)">Three clean reps at
+          <span class="mono" style="color:var(--ink,#E8EEEB)">${advanceInfo.oldSpeed}%</span> &middot; earned at ${hh}:${mm}
+          ${nxt != null ? `&middot; <span>next rung</span> <span style="color:var(--accent,#E0913F);font-weight:600">${nxt}%</span>` : ''}
+        </div>`;
+    } else {
+      const remaining = ladder.remaining;
+      const text = nxt != null
+        ? `Next rung <span style="color:var(--accent,#E0913F);font-weight:600">${nxt}%</span> after ${remaining} more clean rep${remaining === 1 ? '' : 's'}`
+        : 'Already at target speed';
+      nextRungEl.innerHTML = `<div style="width:34px;height:1px;background:var(--accent-dim,#8A5C29)"></div>
+        <div style="font-size:27px;color:var(--ink-2,#9CAAA4)">${text}</div>`;
+    }
+
+    const loopS = loopDurationPlayback();
+    const barsInSection = Math.max(1, Math.round((section.end_s - section.start_s) / (secPerBeat(payload.tempo) * beatsPerBar(payload.tempo))));
+    const preRollBeats = Math.round(payload.practice.pre_roll_beats);
+    capStartEl.textContent = `BAR ${barBeatLabel(section.start_s, payload.tempo)}`;
+    // `loopS` is the AUDIBLE lap length, so the percent beside it has to be
+    // the audible rung too -- naming the pressed one there would put two
+    // numbers that disagree in the same sentence.
+    capMidEl.textContent = `${preRollBeats} BEAT${preRollBeats === 1 ? '' : 'S'} LEAD-IN · ${barsInSection} BARS · ${loopS.toFixed(1)} s AT ${audiblePct}%`;
+    capEndEl.textContent = `BAR ${barBeatLabel(section.end_s, payload.tempo)}`;
+  }
+
+  function renderAll() {
+    renderDiscrete();
+    renderCheap();
+    renderWave();
+  }
+
+  // ---- Phase 1.5, P2: waveform click-to-seek ----
+  // Click position -> fraction of the visible window (view(), the SAME
+  // view math the ring/playhead already use) -> source seconds ->
+  // engine.seek() (P1), redrawn at once rather than on the next frame. Never itself
+  // counts a rep -- seekToClientX below touches neither `repCount` nor
+  // `/api/rep` (asserted directly, as a lint-style check against its own
+  // source -- see web/tests/test_practice_seek.mjs), and engine.seek()
+  // (P1's own contract) disqualifies whatever lap is in flight rather
+  // than producing one.
+  waveHost.addEventListener('pointerdown', (e) => seekToClientX(e.clientX));
+  function seekToClientX(clientX) {
+    if (progressAt(sourcePos(), section).leadIn) return; // not during the lead-in
+    const rect = waveHost.getBoundingClientRect();
+    const { sourceS } = computeSeekPosition(clientX, rect, view());
+    if (engineReady) {
+      try { engine.seek(sourceS); } catch { /* no node yet -- nothing to seek */ }
+    }
+    if (metronome) metronome.resync();
+    renderCheap();
+  }
+
+  // ---- the engine (this unit's half of D7) ----
+  // The three bindings themselves live near the top of mount() -- see the
+  // note there; only the functions that use them belong here.
+  /**
+   * Create the RealtimeEngine and load this section -- but only once, and
+   * only ever called from inside a user-gesture handler (play_pause,
+   * below), never from mount() itself.
+   *
+   * FOUND LIVE 2026-09-06: this used to run in a floating async IIFE at
+   * mount time. Browsers suspend a freshly-created AudioContext until it
+   * is resumed from within a user gesture's call stack; loadSection()
+   * awaits ctx.resume(), so calling it eagerly on mount left the context
+   * permanently suspended -- no audio ever played and the worklet's
+   * process() callback never ran, so 'pass' never fired. Meanwhile
+   * tick()'s local wall-clock estimate (module doc, decision 3) kept
+   * advancing regardless of any of that and made the ring/waveform/
+   * playhead visually complete a lap with nothing behind it -- "it did
+   * one rep but the counter still shows 0", because repCount only moves
+   * on a genuine 'pass' from the engine, never from the local estimate.
+   * @returns {Promise<void>}
+   */
+  async function startEngine(kind) {
+    const e = createEngine(undefined, { kind });
+    e.addEventListener('pass', onPass);
+    // Only BufferEngine fires this; RealtimeEngine has nothing to wait for.
+    e.addEventListener('rendering', (event) => {
+      renderStage = event.detail.stage;
+      renderSpeedPct = event.detail.speedPct;
+      renderSemitones = event.detail.semitones;
+      // A new attempt starting supersedes whatever the last one's failure
+      // said -- the same "say so once" spirit as the render/error split
+      // below: a stale complaint about the press before this one is never
+      // more relevant than the press actually in flight now.
+      if (event.detail.stage) engineError = null;
+      renderGuitarToggle();
+      renderStatusBar();
+    });
+    e.addEventListener('rung', (event) => onRung(event.detail));
+    // Phase 1.5: HybridEngine's own signal for "which engine is audible
+    // right now" -- fired at first load (cache hit/miss decided) and again
+    // at every hard-cut swap in either direction (a mid-session press
+    // landing on an uncached combo, or the render finally landing). Kept
+    // as its OWN event rather than folded into 'rung', which only fires
+    // when the TARGET speed/semitones actually change -- the engine kind
+    // can flip with no such change (dropping to realtime to cover an
+    // uncached GUITAR-ONLY toggle at the same speed, say).
+    e.addEventListener('kind', (event) => {
+      engineKind = event.detail.kind;
+      renderEngineKind();
+      applyMetronome();
+      renderStatusBar();
+    });
+    e.addEventListener('error', (err) => {
+      // #6: surfaced in the one status bar rather than only console-logged
+      // -- a render that will never build (player.js's own _changeRender
+      // doc: "keep playing what is already loaded") or a play() the
+      // browser silently blocked used to leave the screen showing
+      // "playing" or an unfulfillable target with nothing visible to say
+      // why. See statusBarState's own doc for where this ranks.
+      console.error('practice.js: engine error', err.detail?.error);
+      engineError = describeEngineError(err.detail?.error);
+      renderStatusBar();
+      // A blocked play() rolls the ENGINE's own `playing` back to false
+      // (player.js's `_verifyResumed`) — this screen's `playing` is a
+      // separate, optimistically-set local flag (module doc, decision 3)
+      // and has no other way to learn the engine gave up. Left unsynced,
+      // the screen would keep showing "playing" -- ring animating, foot
+      // icon lit -- over audio that will never start.
+      if (typeof engine.playing === 'boolean' && !engine.playing && playing) {
+        playing = false;
+        renderCheap();
+        renderFootIcon();
+      }
+    });
+    // Speed and shift BEFORE loadSection: for the buffer engine they
+    // decide WHICH file is fetched, so setting them afterwards would
+    // fetch the wrong render and then immediately replace it.
+    e.setSpeedPct(speedPct);
+    e.setSemitones(shift);
+    try {
+      // sectionLoadParams() reads `guitarOnly` fresh -- toggling the
+      // "Guitar only" control before the very first play() lands here
+      // already pointed at the isolated clip, not the mix.
+      await e.loadSection(sectionLoadParams());
+    } catch (err) {
+      try { e.destroy(); } catch { /* never got far enough to have a graph */ }
+      throw err;
+    }
+    return e;
+  }
+
+  function ensureEngine() {
+    if (!engineInitPromise) {
+      engineInitPromise = (async () => {
+        // Phase 2, Group J: PRACTISING plays the pre-rendered cache with a
+        // native, sample-exact loop (CLAUDE.md invariant 9). Phase 1.5:
+        // HybridEngine (player.js) is what actually holds that discipline
+        // now -- it plays instantly on the real-time stretcher whenever the
+        // cache is cold (the first load, or ANY later press landing on an
+        // uncached rung/shift/source), and hard-cuts to the sample-exact
+        // loop at the next loop boundary once the render lands. This one
+        // call replaces what used to be a try-buffer-catch-realtime
+        // fallback here: HybridEngine's own loadSection() never throws for
+        // "no render cache yet" (a real fallback, not a failure); the
+        // catch below still guards the genuinely rare case where NEITHER
+        // engine can load at all (the browser refuses AudioWorklet
+        // outright, or the audio isn't bound).
+        const e = await startEngine('hybrid');
+        if (unmounted) {
+          // The screen is already gone -- destroy immediately and never
+          // wire it up (no `engine` assignment, no engineReady, no
+          // renderEngineKind/applyMetronome/sendProgramChange below). See
+          // the `unmounted` declaration above for the bug this closes.
+          try { e.destroy(); } catch { /* already on its way out */ }
+          return;
+        }
+        engine = e;
+        engineKind = engine.kind;
+        engineReady = true;
+        renderEngineKind();
+        // A metronome switched on before the first play() has been waiting
+        // for exactly this: an engine, and therefore an AudioContext to
+        // schedule against. No-op when it was never switched on.
+        applyMetronome();
+        // #3: auto-apply the patch that applies at THIS section's own
+        // start. tick() below takes over from here for anything crossed
+        // while playing -- this call is what covers the section before
+        // the first play() (there is no 'playing' tick yet to do it).
+        // sendProgramChange's own doc covers the toggle/degrade --
+        // fire-and-forget, never blocks audio on a MIDI round trip.
+        applyPatchAt(section.start_s);
+      })().catch((err) => {
+        // Neither engine could load -- the browser may refuse AudioWorklet
+        // outright, or the audio may not be bound. Degrade to local-only
+        // state rather than fail the whole screen. See module doc.
+        console.warn(`practice.js: no audio engine available (${err && err.message}) — controls update local state only, no audio.`);
+      });
+    }
+    return engineInitPromise;
+  }
+
+  /**
+   * The engine's rung moved, or it started heading for a new one (player.js
+   * fires 'rung' for both). This is the ONE place the screen learns that a
+   * pressed speed has actually become audible -- everything that is a
+   * property of the sound rather than of the press hangs off it:
+   *
+   *  - the ladder's own speed, so a clean rep is credited to the rung the
+   *    recording was really playing at;
+   *  - the metronome's timing, re-read through the new clock.
+   */
+  function onRung(detail) {
+    // Only once the press has LANDED. While `pending` is true the engine is
+    // still on the old rung and the ladder must not be dragged back to it --
+    // `onPass`'s auto-advance moves the ladder itself at a seam, and that
+    // advance is already correct for the lap that just finished.
+    if (!detail.pending && detail.speedPct !== ladder.speed) ladder.setSpeed(detail.speedPct);
+    // The rung that just became audible stretched every beat with it. The
+    // beats themselves are source seconds and did not move -- only the
+    // clock they are read through -- so this is a re-time, never a re-fit.
+    retimeMetronome();
+    renderDiscrete();
+    // Every event that can flip `engine.pending` fires 'rung' (a press
+    // latching a new target, a swap adopted at its seam, an error rolling
+    // the target back, restartSection adopting a queued swap) -- so this is
+    // the one place that needs to re-check the swap-waiting status text,
+    // rather than each caller remembering to.
+    renderStatusBar();
+  }
+
+  function onPass() {
+    // The ladder decides whether this lap counted and whether it moved the
+    // rung -- and it can only ever be asked here, at a seam the ENGINE
+    // reported (player.js owns what a pass is; this screen never counts one
+    // from its own timer). That is what makes "speed changes at the
+    // boundary, never mid-loop" structural rather than remembered.
+    const { clean, advanced } = ladder.pass_();
+    repCount += 1;
+    // TEMP diagnostic for the 2026-09-12 "sine noise after the first loop"
+    // hunt -- remove once the repeat on tutti-in-fila/1431dc68@60% is
+    // understood.
+    console.debug(`[practice] onPass clean=${clean} advanced=${advanced ? `${advanced.from}%->${advanced.to}%` : 'no'}`);
+
+    post('/api/rep', {
+      song: payload.slug,
+      section: section.id,
+      // The speed and shift the lap was actually PLAYED at, not the ones
+      // last pressed. FOUND LIVE 2026-09-11: these used to be `speedPct`/
+      // `shift`, which move the instant a button is pressed while the
+      // engine keeps playing the old render until its replacement is built
+      // -- so reps were filed against a rung the room never made. The
+      // ledger is append-only and is the only irreplaceable file here
+      // (CLAUDE.md), which is what makes getting this right non-optional.
+      speed: audibleSpeedPct(),
+      semitones: engineReady && typeof engine.semitones === 'number' ? engine.semitones : shift,
+      pass: true,
+      clean,
+      loop_s: loopDurationPlayback(),
+      source: 'ui',
+    }).then((res) => {
+      lastRepId = res.id;
+      lastRepWasClean = clean;
+    }).catch((err) => console.error('practice.js: POST /api/rep failed', err));
+
+    if (advanced) {
+      advanceInfo = { oldSpeed: advanced.from, newSpeed: advanced.to, earnedAt: new Date() };
+      speedPct = advanced.to;
+      commitSpeedAtSeam();
+      advancing = true;
+      clearTimeout(advanceTimer);
+      advanceTimer = setTimeout(() => {
+        advancing = false;
+        renderDiscrete();
+      }, 4000);
+    }
+    renderDiscrete();
+  }
+
+  // FOUND LIVE 2026-09-07 (Phase 1, G2): a second, orphaned copy of the
+  // exact eager-IIFE-at-mount-time engine load that ensureEngine() (above)
+  // was already written to replace -- it ran unconditionally, outside any
+  // user gesture, creating a SECOND AudioContext that never gets resumed
+  // (browsers suspend a context created outside a gesture callback) and
+  // assigning the same `engine`/`engineReady` variables ensureEngine()
+  // uses, racing with it. Removed rather than left duplicated further:
+  // ensureEngine() is the one real load path (called lazily from
+  // play_pause below), and was already doing everything this dead copy
+  // attempted, correctly.
+
+  // ---- per-frame redraw; the engine owns the position (module doc, decision 3) ----
+  let rafId = null;
+  let lastWaveDrawTs = 0;
+  function tick(ts) {
+    if (playing) {
+      // `patch_changes` are source seconds, and so is the position. The
+      // lead-in resolves to the section's own start, not whatever precedes it.
+      const s = engineReady ? engine.sourcePosition() : null;
+      if (s != null) applyPatchAt(Math.max(section.start_s, s));
+    }
+    renderCheap();
+    if (ts - lastWaveDrawTs > 66) {
+      lastWaveDrawTs = ts;
+      renderWave();
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+  rafId = requestAnimationFrame(tick);
+
+  // Start building the starting rung now, not on the first play press, so
+  // play usually lands on the sample-exact cache instead of the live
+  // stretcher. `warm=1` never sends the audio (server.py's `_render`).
+  fetch(`${renderUrl(sectionLoadParams(), speedPct, shift)}&warm=1`).catch(() => {
+    // best-effort: play() asks again and handles a cold cache itself
+  });
+
+  // ---- action wiring (module doc, decision 4) ----
+  // Every trigger — the foot chips and transpose buttons above (source
+  // 'ui'), and keyboard/MIDI once keys.js/midi.js are wired — calls
+  // actions.dispatch(), which fans out to whatever this screen subscribed
+  // via on() below. There is exactly one implementation per action name
+  // (CLAUDE.md's "one action table shared by mouse, keyboard and MIDI,
+  // never two") — this screen's own buttons are not a private shortcut
+  // around that table.
+  const unsubs = [];
+  function bind(name, handler) { unsubs.push(on(name, handler)); }
+
+  const handlers = {
+    play_pause() {
+      playing = !playing;
+      renderCheap();
+      renderFootIcon(); // Q1: the chip's icon swaps live on the ACTUAL playing state
+      if (playing) {
+        // A fresh attempt supersedes whatever the last one's engine error
+        // said -- same reasoning as the 'rendering' listener above.
+        if (engineError) { engineError = null; renderStatusBar(); }
+        // Called synchronously, same call stack as the click/keydown that
+        // reached here -- ensureEngine()'s AudioContext gets created and
+        // resumed as a direct consequence of this user gesture. Do not
+        // await this before returning; play() fires once loadSection
+        // resolves, whether that is on this press (first time) or already
+        // settled (every press after).
+        ensureEngine().then(() => {
+          if (engineReady && playing) engine.play();
+          applyMetronome();
+        });
+      } else if (engineReady) {
+        engine.pause();
+        // Clicks are scheduled up to 400ms ahead on the audio thread, so
+        // pausing has to withdraw them: otherwise the room keeps ticking
+        // after the music stops.
+        if (metronome) metronome.stop();
+      }
+    },
+    next_section() { gotoSibling(1); },
+    prev_section() { gotoSibling(-1); },
+    // `speedPct` is the TARGET from here on -- what was asked for. The
+    // ladder is NOT moved here: a rep played while the 80% render is still
+    // building was played at 50%, and crediting it to 80% would put a
+    // number in the ledger that the recording never made. `ladder.setSpeed`
+    // moves on the engine's own 'rung' event instead, when the new speed is
+    // actually audible. See onRung() below.
+    speed_up() {
+      speedPct = clampSpeed(speedPct + cfg.ladderStep);
+      commitSpeed();
+      renderDiscrete();
+    },
+    speed_down() {
+      speedPct = clampSpeed(speedPct - cfg.ladderStep);
+      commitSpeed();
+      renderDiscrete();
+    },
+    retract_rep() {
+      // Nothing logged yet means the lap in flight is the one being
+      // disowned -- with auto-confirm on, that is the human's "not this
+      // one", and it stops the pass about to fire from counting. Once a
+      // rep IS logged, the same key retracts THAT, which is the ledger's
+      // own append-only retraction (never a deletion).
+      if (!lastRepId) {
+        ladder.dirty();
+        renderDiscrete();
+        return;
+      }
+      post('/api/rep', {
+        song: payload.slug, section: section.id, speed: speedPct, semitones: shift,
+        pass: false, clean: false, loop_s: 0, source: 'ui',
+        retracted: true, retracts: lastRepId,
+      }).catch((err) => console.error('practice.js: POST /api/rep (retract) failed', err));
+      repCount = Math.max(0, repCount - 1);
+      if (lastRepWasClean) ladder.retract();
+      lastRepId = null;
+      lastRepWasClean = false;
+      renderDiscrete();
+    },
+    confirm_clean() {
+      // Armed for whichever lap is in flight. With auto-confirm on (the
+      // default) this is a no-op that also un-does a `retract_rep` pressed
+      // a moment too early; with it off, it is the only thing that makes a
+      // lap count.
+      ladder.confirm();
+      renderDiscrete();
+    },
+    // Back to the section's beginning (lead-in included); keeps playing if
+    // `playing` is true, stays paused if it is false -- a foot-strip chip
+    // now (module doc, decision 4), not just the 'r' key, so this is hit
+    // far more often than before. `playing` is passed to engine.
+    // restartSection() explicitly because RealtimeEngine has no playing
+    // state of its own to read it back from (see that method's own doc,
+    // FOUND LIVE 2026-09-10).
+    restart_section() {
+      if (engineReady) engine.restartSection(playing);
+      // Playback jumped; anything already scheduled belongs to the lap
+      // that no longer exists. The next tick re-reads the position.
+      if (metronome) metronome.resync();
+      advancing = false;
+      clearTimeout(advanceTimer);
+      renderDiscrete();
+    },
+    metronome_toggle() { toggleMetronome(); },
+    transpose_up() {
+      shift = clampShift(shift + 1);
+      commitShift();
+      persistShift();
+      renderDiscrete();
+    },
+    transpose_down() {
+      shift = clampShift(shift - 1);
+      commitShift();
+      persistShift();
+      renderDiscrete();
+    },
+    help() { toggleHelp(); },
+  };
+  for (const name of Object.keys(handlers)) bind(name, handlers[name]);
+
+  // full_song is excluded from next/prev cycling (manifest.Section.
+  // full_song's docstring): it's a rep counter for the whole recording,
+  // not a practice target to step through alongside the real sections. If
+  // the CURRENTLY practised section is itself full_song (reached directly,
+  // not via cycling), it has no place in this list either -- idx stays -1
+  // and next/prev is a no-op, which is the honest answer for "what's next
+  // after the entry that isn't part of the rotation at all".
+  function gotoSibling(dir) {
+    const ordered = orderSections(payload.sections.filter((s) => !s.full_song));
+    const idx = ordered.findIndex((s) => s.id === section.id);
+    if (idx === -1) return;
+    const next = ordered[(idx + dir + ordered.length) % ordered.length];
+    location.hash = `#/practice/${encodeURIComponent(payload.slug)}/${encodeURIComponent(next.id)}`;
+  }
+
+  renderAll();
+
+  // #8: start playing automatically on entering the practice screen.
+  // Reuses the exact play_pause() path a real press takes (module doc's
+  // "one action table" rule) rather than a parallel autoplay-only code
+  // path -- behaviourally identical to "the first press happened for you".
+  //
+  // A freshly-created AudioContext refuses to resume outside a real user
+  // gesture -- ensureEngine()'s own "FOUND LIVE 2026-09-06" doc above names
+  // this exact hazard -- and navigating here is NOT a gesture by the time
+  // this line runs: app.js's route() is async, reached via a `hashchange`
+  // event, and both end any pending user activation well before mount()
+  // is ever called. Whether the resume lands anyway depends entirely on
+  // the browser's own autoplay heuristics for THIS origin (Chrome allows
+  // it once a site has enough Media Engagement history -- exactly what a
+  // personal, daily-used tool accumulates), so this is tried, not
+  // guaranteed, and VERIFIED rather than assumed: once ensureEngine()
+  // settles, an AudioContext still stuck 'suspended' rolls `playing` back
+  // to false rather than leaving the screen showing "playing" with no
+  // sound behind it -- precisely the failure mode ensureEngine()'s own doc
+  // already names once, for the eager-load case this guards a new one of.
+  handlers.play_pause();
+  ensureEngine().then(() => {
+    if (playing && (!engine || !engine.ctx || engine.ctx.state !== 'running')) {
+      playing = false;
+      if (engineReady) { try { engine.pause(); } catch { /* never got a node */ } }
+      renderCheap();
+      renderFootIcon();
+    }
+  });
+
+  get(payload.peaks_url).then((data) => { peaks = data; renderWave(); }).catch(() => { peaks = null; renderWave(); });
+
+  const resizeObserver = new ResizeObserver(() => renderWave());
+  resizeObserver.observe(waveHost);
+
+  return function unmount() {
+    unmounted = true;
+    cancelAnimationFrame(rafId);
+    clearTimeout(advanceTimer);
+    clearTimeout(shiftPersistTimer);
+    resizeObserver.disconnect();
+    window.removeEventListener('resize', applyScale);
+    unsubMidi();
+    for (const unsub of unsubs) unsub();
+    if (metronome) {
+      // Before the engine: destroy() silences whatever is still scheduled
+      // and drops the gain node, and both live on the engine's context.
+      try { metronome.destroy(); } catch { /* never fully built */ }
+      metronome = null;
+    }
+    if (engine) {
+      try { engine.destroy(); } catch (err) { /* already torn down or never finished loading */ }
+    }
+  };
+}

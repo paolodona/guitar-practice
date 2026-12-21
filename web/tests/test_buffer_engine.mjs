@@ -22,6 +22,7 @@ import {
   renderUrl,
   seamTimeAt,
 } from '../player.js';
+import { twoStepRender, RENDER_FILE_PREFIX } from './render_stub.mjs';
 
 let failures = 0;
 function test(name, fn) {
@@ -127,7 +128,7 @@ async function mounted(opts = {}) {
   const ctx = new FakeContext();
   const engine = new BufferEngine(ctx);
   engine.pollMs = 1;
-  globalThis.fetch = opts.fetch ?? fetchStub([{ status: 200 }]);
+  globalThis.fetch = twoStepRender(opts.fetch ?? fetchStub([{ status: 200 }]));
   if (opts.speedPct !== undefined) engine.setSpeedPct(opts.speedPct);
   await engine.loadSection(makeSection(opts.section));
   return { ctx, engine };
@@ -155,12 +156,14 @@ await test('renderClock puts loopStart at 0 but keeps loopEnd at the section end
   assert.ok(Math.abs(c.lap - (once.lap + 4)) < 1e-9);
 });
 
-await test('renderUrl names the render endpoint with speed, semitones and source', () => {
+await test('renderUrl names the hosted render endpoint: song id, section key, speed, shift, codec', () => {
+  // docs/09 section 4.3: /songs/{id}/sections/{key}/render?speed=&shift=&codec=. The
+  // slug field now carries the song id; there is no `source` (no guitar-only render).
   const url = renderUrl(makeSection(), 55, -1);
-  assert.equal(url, '/api/render/cant-stop/solo?speed=55&semitones=-1&source=mix');
+  assert.equal(url, '/api/v1/songs/cant-stop/sections/solo/render?speed=55&shift=-1&codec=flac');
   assert.equal(
     renderUrl(makeSection({ source: 'guitar' }), 100, 0),
-    '/api/render/cant-stop/solo?speed=100&semitones=0&source=guitar',
+    '/api/v1/songs/cant-stop/sections/solo/render?speed=100&shift=0&codec=flac',
   );
 });
 
@@ -169,8 +172,82 @@ await test('renderUrl names the render endpoint with speed, semitones and source
 await test('loadSection fetches the render for the current speed and decodes it', async () => {
   const fetch = fetchStub([{ status: 200 }]);
   const { engine } = await mounted({ fetch, speedPct: 55 });
-  assert.deepEqual(fetch.seen, ['/api/render/cant-stop/solo?speed=55&semitones=0&source=mix']);
+  assert.deepEqual(fetch.seen, ['/api/v1/songs/cant-stop/sections/solo/render?speed=55&shift=0&codec=flac']);
   assert.equal(engine._buffer.tag, fetch.seen[0]);
+});
+
+await test('a hit is two steps: the endpoint names an immutable file, and the FILE is what gets decoded', async () => {
+  // docs/09 section 5.4. The render endpoint answers 200 {key, url}; the bytes are at url.
+  const calls = [];
+  globalThis.fetch = async (u) => {
+    calls.push(u);
+    if (u.startsWith(RENDER_FILE_PREFIX)) {
+      return { ok: true, status: 200, statusText: 'OK', async arrayBuffer() { return { tag: u }; } };
+    }
+    return {
+      ok: true, status: 200, statusText: 'OK',
+      async json() { return { key: 'abc123', url: `${RENDER_FILE_PREFIX}abc123.flac` }; },
+      async arrayBuffer() { throw new Error('the endpoint itself must not be decoded as audio'); },
+    };
+  };
+  const ctx = new FakeContext();
+  const engine = new BufferEngine(ctx);
+  await engine.loadSection(makeSection());
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].includes('/sections/solo/render?'));
+  assert.equal(calls[1], `${RENDER_FILE_PREFIX}abc123.flac`);
+  assert.equal(engine._buffer.tag, calls[1], 'the decoded bytes are the file\'s');
+});
+
+await test('a 202 then a 200 polls the ENDPOINT, and fetches the file only once, after the 200', async () => {
+  const fetch = twoStepRender(fetchStub([{ status: 202 }, { status: 202 }, { status: 200 }]));
+  const ctx = new FakeContext();
+  globalThis.fetch = fetch;
+  const engine = new BufferEngine(ctx);
+  engine.pollMs = 1;
+  await engine.loadSection(makeSection());
+  assert.equal(fetch.seen.length, 3, 'three asks of the endpoint');
+  assert.equal(fetch.files.length, 1, 'one fetch of the immutable file');
+});
+
+await test('a 422 (off-grid speed or shift) rejects at once with status 422 and is never polled', async () => {
+  // The server only renders the discrete grid. 422 is final for that rung: polling it
+  // would never succeed, and the screen stays on the live stretcher instead.
+  const fetch = twoStepRender(fetchStub([{ status: 422, body: { error: 'invalid' } }]));
+  globalThis.fetch = fetch;
+  const engine = new BufferEngine(new FakeContext());
+  engine.pollMs = 1;
+  const seen = [];
+  engine.addEventListener('rendering', (e) => seen.push(e.detail.stage));
+  await assert.rejects(() => engine.loadSection(makeSection()), (err) => err.status === 422);
+  assert.equal(fetch.seen.length, 1, 'asked exactly once');
+  assert.deepEqual(seen, [], 'no "rendering" status for a render that will never exist');
+  assert.equal(fetch.files.length, 0);
+});
+
+await test('a 422 on a mid-session press keeps playing what is loaded and reports an off-grid target, not a crash', async () => {
+  const fetch = twoStepRender(fetchStub([{ status: 200 }, { status: 422, body: { error: 'invalid' } }]));
+  const { engine } = await mounted({ fetch, speedPct: 50 });
+  engine.fallbackOnOffGrid = true;
+  const errors = [];
+  const offGrid = [];
+  engine.addEventListener('error', (e) => errors.push(e));
+  engine.addEventListener('offgrid', (e) => offGrid.push(e.detail));
+  await engine.setSpeedPct(53);
+  assert.equal(errors.length, 0, 'not an engine error');
+  assert.deepEqual(offGrid, [{ speedPct: 53, semitones: 0 }]);
+  assert.equal(engine.targetOffGrid, true);
+  assert.equal(engine.speedPct, 50, 'the audible rung is untouched');
+});
+
+await test('without a fallback listener a 422 press is an ordinary failed render: error event, target rolled back', async () => {
+  const fetch = twoStepRender(fetchStub([{ status: 200 }, { status: 422, body: { error: 'invalid' } }]));
+  const { engine } = await mounted({ fetch, speedPct: 50 });
+  const errors = [];
+  engine.addEventListener('error', (e) => errors.push(e.detail.error));
+  await engine.setSpeedPct(53);
+  assert.equal(errors.length, 1);
+  assert.equal(engine.targetSpeedPct, 50);
 });
 
 await test('a 202 means the render is still being built, so keep asking', async () => {
@@ -358,7 +435,7 @@ await test('a speed change while playing starts the new buffer at the exact seam
 
   const newSource = ctx.sources[ctx.sources.length - 1];
   assert.notEqual(newSource, oldSource);
-  assert.equal(fetch.seen[1], '/api/render/cant-stop/solo?speed=55&semitones=0&source=mix');
+  assert.equal(fetch.seen[1], '/api/v1/songs/cant-stop/sections/solo/render?speed=55&shift=0&codec=flac');
   const seam = clock.loopEnd; // the first seam, startTime 0 + loopEnd
   assert.ok(Math.abs(newSource.started.when - seam) < 1e-9);
   // The new buffer joins at ITS loop start -- the lead-in is not replayed
@@ -430,7 +507,7 @@ await test('a semitone change swaps at the boundary too, not instantly', async (
   const { ctx, engine } = await mounted({ fetch, speedPct: 50 });
   engine.play();
   await engine.setSemitones(-1);
-  assert.equal(fetch.seen[1], '/api/render/cant-stop/solo?speed=50&semitones=-1&source=mix');
+  assert.equal(fetch.seen[1], '/api/v1/songs/cant-stop/sections/solo/render?speed=50&shift=-1&codec=flac');
   const seam = renderClock(makeSection(), 50).loopEnd;
   assert.ok(Math.abs(ctx.sources[ctx.sources.length - 1].started.when - seam) < 1e-9);
 });
@@ -555,11 +632,11 @@ await test('a wait says which stage it is waiting on, and says when it ends', as
   engine.pollMs = 1;
   const seen = [];
   engine.addEventListener('rendering', (e) => seen.push(e.detail.stage));
-  globalThis.fetch = fetchStub([
+  globalThis.fetch = twoStepRender(fetchStub([
     { status: 202, body: { rendering: true, stage: 'separating' } },
     { status: 202, body: { rendering: true, stage: 'rendering' } },
     { status: 200 },
-  ]);
+  ]));
   await engine.loadSection(makeSection({ source: 'guitar' }));
   assert.deepEqual(seen, ['separating', 'rendering', null]);
 });
@@ -569,7 +646,7 @@ await test('a cache hit says nothing at all', async () => {
   const engine = new BufferEngine(ctx);
   const seen = [];
   engine.addEventListener('rendering', (e) => seen.push(e.detail.stage));
-  globalThis.fetch = fetchStub([{ status: 200 }]);
+  globalThis.fetch = twoStepRender(fetchStub([{ status: 200 }]));
   await engine.loadSection(makeSection());
   assert.deepEqual(seen, []);
 });
@@ -582,7 +659,7 @@ await test('a wait that ends in a failure still says it ended', async () => {
   engine.pollMs = 1;
   const seen = [];
   engine.addEventListener('rendering', (e) => seen.push(e.detail.stage));
-  globalThis.fetch = fetchStub([{ status: 202 }, { status: 500 }]);
+  globalThis.fetch = twoStepRender(fetchStub([{ status: 202 }, { status: 500 }]));
   await assert.rejects(() => engine.loadSection(makeSection()));
   assert.deepEqual(seen, ['rendering', null]);
 });

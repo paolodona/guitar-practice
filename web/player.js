@@ -63,6 +63,8 @@
  * loop-boundary reports into (or withholds) the 'pass' event.
  */
 
+import { rawFetch } from './api.js';
+
 /**
  * @typedef {Object} SectionLoad
  * @property {string} sectionId
@@ -333,7 +335,7 @@ export class RealtimeEngine extends EventTarget {
     // this one's job.
     this._teardownNode();
 
-    const res = await fetch(section.audioUrl);
+    const res = await rawFetch(section.audioUrl);
     if (!res.ok) {
       throw new Error(`RealtimeEngine.loadSection: fetch ${section.audioUrl}: ${res.status} ${res.statusText}`);
     }
@@ -691,21 +693,32 @@ export function effectivePreRollS(startS, preRollS) {
 }
 
 /**
- * `GET /api/render/<slug>/<section>?speed=&semitones=&source=` — server.py's
- * `_render`, which either serves the cache file (range-served FLAC) or
- * answers 202 `{"rendering": true}` while it is still being built.
- * @param {SectionLoad & {slug: string, source?: string}} section
+ * `GET /api/v1/songs/<id>/sections/<key>/render?speed=&shift=&codec=flac`
+ * (docs/09 section 4.3). It is a JSON endpoint, not the audio:
+ *
+ *   * `200 {key, url}` — built; `url` is the immutable file (`private,
+ *     max-age=31536000, immutable`), fetched as a SECOND step.
+ *   * `202 {rendering: true, key}` — being built; poll this same URL.
+ *   * `422` — the speed or shift is off the server's grid (multiples of 2.5%,
+ *     shifts within ±6). Final for this rung: the screen stays on the real-time
+ *     engine for it (BufferEngine._fetchRender throws an error with
+ *     `status === 422`; HybridEngine handles it).
+ *
+ * `section.slug` carries the SONG ID (the hosted payload keeps the old field name)
+ * and `section.sectionId` the section's key. There is no `source`: hosted has no
+ * guitar-only render.
+ * @param {SectionLoad & {slug: string}} section
  * @param {number} speedPct
  * @param {number} semitones
  */
 export function renderUrl(section, speedPct, semitones) {
   const q = new URLSearchParams({
     speed: String(speedPct),
-    semitones: String(semitones),
-    source: section.source ?? 'mix',
+    shift: String(semitones),
+    codec: 'flac',
   });
-  return `/api/render/${encodeURIComponent(section.slug)}`
-    + `/${encodeURIComponent(section.sectionId)}?${q}`;
+  return `/api/v1/songs/${encodeURIComponent(section.slug)}`
+    + `/sections/${encodeURIComponent(section.sectionId)}/render?${q}`;
 }
 
 /**
@@ -899,6 +912,18 @@ export class BufferEngine extends EventTarget {
      *  (minutes) rather than only a render (seconds), since `source:
      *  "guitar"` renders behind one. */
     this.maxPolls = 900;
+    /** Set by HybridEngine. A 422 (an off-grid rung the server will never
+     *  render) is then not a failed render: the target stays latched, an
+     *  'offgrid' event says so, and the live stretcher covers it. Standalone, a
+     *  422 is an ordinary failed render (error event, target rolled back). */
+    this.fallbackOnOffGrid = false;
+    /** `speed|semitones` of the last render the server refused with 422. */
+    this._offGridKey = null;
+  }
+
+  /** Is the CURRENT target a rung the server refused (422)? */
+  get targetOffGrid() {
+    return this._offGridKey === `${this._targetSpeedPct}|${this._targetSemitones}`;
   }
 
   /** The rung currently AUDIBLE, as a percent — what the room is playing,
@@ -1248,8 +1273,18 @@ export class BufferEngine extends EventTarget {
   }
 
   async _fetchRender(url, speedPct, semitones) {
+    // A fetch of the immutable file is bypassed from the HTTP cache only after a
+    // truncated one, so a retry cannot be handed the same fragment back.
+    let bypassCache = false;
     for (let poll = 0; poll < this.maxPolls; poll++) {
-      const res = await fetch(url);
+      const res = await rawFetch(url);
+      if (res.status === 422) {
+        // Off the grid: final, never polled, no 'rendering' status.
+        this._offGridKey = `${speedPct}|${semitones}`;
+        const err = new Error(`BufferEngine: ${url}: ${speedPct}% / shift ${semitones} is not on the render grid (422)`);
+        err.status = 422;
+        throw err;
+      }
       if (res.status === 202) {
         // Say so. A render is seconds and a Demucs separation ahead of one
         // is minutes, and until this event existed, pressing play during
@@ -1271,9 +1306,16 @@ export class BufferEngine extends EventTarget {
       if (!res.ok) {
         throw new Error(`BufferEngine: fetch ${url}: ${res.status} ${res.statusText}`);
       }
-      const bytes = await res.arrayBuffer();
+      // Step two: the endpoint named the file ({key, url}); the bytes are there.
+      const named = await res.json();
+      const fileRes = await rawFetch(named.url, bypassCache ? { cache: 'reload' } : undefined);
+      if (!fileRes.ok) {
+        throw new Error(`BufferEngine: fetch ${named.url}: ${fileRes.status} ${fileRes.statusText}`);
+      }
+      const bytes = await fileRes.arrayBuffer();
       const buffer = await this.ctx.decodeAudioData(bytes);
       if (this._isTruncated(buffer, speedPct)) {
+        bypassCache = true;
         // Served, but not finished: treat it exactly as a 202 and poll
         // again. Deliberately NOT remembered — `_buffers` is keyed by URL,
         // so caching this would keep the fragment for the session.
@@ -1425,6 +1467,14 @@ export class BufferEngine extends EventTarget {
     try {
       buffer = await this._render(speedPct, semitones);
     } catch (error) {
+      if (error && error.status === 422 && this.fallbackOnOffGrid) {
+        // Not a failure: this rung is simply not on the cache grid. Keep the
+        // target latched (the screen asked for it; the live stretcher will
+        // play it) and let the owner cover it. Nothing is audible-changed here.
+        this._announceRung();
+        this.dispatchEvent(new CustomEvent('offgrid', { detail: { speedPct, semitones } }));
+        return;
+      }
       // A rung whose render will not build must not take practice down
       // with it: keep playing what is already loaded and say so once.
       //
@@ -1815,6 +1865,14 @@ export class HybridEngine extends EventTarget {
       if (this._active === 'buffer') this._announceRung();
     });
     this._buffer.addEventListener('rendering', (e) => this._onBufferRendering(e));
+    // A 422 is "this rung is off the render grid", not a failed render: the buffer
+    // engine keeps the target latched and says so instead of raising 'error', and a
+    // press that was audible on the buffer drops to the live stretcher at once. There
+    // is nothing to swap back to, so no background watch is armed.
+    this._buffer.fallbackOnOffGrid = true;
+    this._buffer.addEventListener('offgrid', () => {
+      if (this._active === 'buffer') this._dropToRealtime({ arm: false });
+    });
     this._buffer.addEventListener('error', (e) => {
       if (this._active === 'buffer') {
         this.dispatchEvent(new CustomEvent('error', { detail: e.detail }));
@@ -1879,6 +1937,13 @@ export class HybridEngine extends EventTarget {
       bufferPromise.then(
         () => settle(() => { this._setActive('buffer'); resolve(); }),
         (err) => settle(() => resolve(this._startRealtimeForLoad().then(() => {
+          if (err && err.status === 422) {
+            // Off-grid target (docs/09 5.2: multiples of 2.5%, shift within +-6).
+            // Realtime covers THIS rung; the cache is still good for the on-grid ones,
+            // so _bufferUsable stays true and no swap-back is armed for it.
+            console.info(`HybridEngine: ${err.message} — on the live stretcher for this rung.`);
+            return;
+          }
           // Total, immediate failure -- no 'rendering' ever fired, so this
           // is the "no rubberband binary at all" degrade path, not a
           // mid-build failure. The section stays playable, just only on
@@ -1894,7 +1959,7 @@ export class HybridEngine extends EventTarget {
     // total-failure branch above, which already marked _bufferUsable
     // false) -- the background render is still building; arm the swap-back
     // watch on the SAME promise this loadSection() call kicked off.
-    if (this._active === 'realtime' && this._bufferUsable) {
+    if (this._active === 'realtime' && this._bufferUsable && !this._buffer.targetOffGrid) {
       this._armBackgroundBuffer(bufferPromise, this._buffer.targetSpeedPct, this._buffer.targetSemitones);
     }
   }
@@ -1967,7 +2032,7 @@ export class HybridEngine extends EventTarget {
    * deferred to the old rung's own loop end -- carrying position across
    * through SOURCE seconds (the one clock both engines agree on).
    */
-  async _dropToRealtime() {
+  async _dropToRealtime({ arm = true } = {}) {
     const sourceSeconds = this._buffer.sourcePosition();
     const wasPlaying = this._playing;
     this._buffer.pause();
@@ -1992,7 +2057,9 @@ export class HybridEngine extends EventTarget {
     // reacted to came from -- BufferEngine._render already dedupes two
     // callers wanting the same (speed, semitones) into one shared
     // promise/poll loop (its own doc), so this costs no extra fetch.
-    this._armBackgroundBuffer(this._buffer._render(targetSpeed, targetSemi), targetSpeed, targetSemi);
+    if (arm) {
+      this._armBackgroundBuffer(this._buffer._render(targetSpeed, targetSemi), targetSpeed, targetSemi);
+    }
   }
 
   /** Watch *promise* (a render build) and arm `_pendingBufferReady` once it
@@ -2002,11 +2069,13 @@ export class HybridEngine extends EventTarget {
   _armBackgroundBuffer(promise, speedPct, semitones) {
     promise.then(
       () => {
-        if (this._buffer.targetSpeedPct === speedPct && this._buffer.targetSemitones === semitones) {
+        if (this._buffer.targetSpeedPct === speedPct && this._buffer.targetSemitones === semitones
+          && !this._buffer.targetOffGrid) {
           this._pendingBufferReady = true;
         }
       },
       (err) => {
+        if (err && err.status === 422) return; // off-grid: nothing will ever build, and that is fine
         this._bufferUsable = false;
         console.warn(`HybridEngine: background render failed (${err && err.message}) — staying on the live stretcher.`);
       },

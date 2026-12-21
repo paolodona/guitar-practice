@@ -23,7 +23,7 @@
 //      were derived from `speedPct`, the speed last PRESSED, while `tick()`
 //      read `engine.position()`, measured in the speed actually PLAYING.
 //      Two clocks, mixed, exactly as CLAUDE.md warns -- and silently.
-//   3. `POST /api/rep` filed each rep against `speedPct` too, so a lap
+//   3. `POST /reps` (was /api/rep) filed each rep against `speedPct` too, so a lap
 //      played at 50% while the 80% render built was recorded as an 80%
 //      rep. The ledger is append-only and is the only irreplaceable file
 //      in the repo, which is what makes that one more than cosmetic.
@@ -145,7 +145,7 @@ test('all three engines expose speedPct, so the screen never branches on which i
 // ---- 3. the ledger records what was played ----------------------------
 
 test('a rep is filed against the speed actually played', () => {
-  const start = src.indexOf("post('/api/rep'");
+  const start = src.indexOf("post('/reps'");
   assert.ok(start !== -1, 'no rep POST');
   const body = src.slice(start, src.indexOf('})', start));
   assert.ok(

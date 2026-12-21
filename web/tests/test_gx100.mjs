@@ -227,8 +227,15 @@ test('practice.js\'s tick() re-resolves the patch every frame while playing, fro
   assert.ok(!match[0].includes('audibleSpeedPct'), 'no playback-time arithmetic belongs in tick() any more');
 });
 
-test('the patch-change lane commits through POST /api/patch-change, not a second write path', () => {
-  assert.ok(songSrc.includes("post('/api/patch-change'"), 'song.js should commit lane edits through the one server endpoint for it');
+// Hosted (docs/09 task 5.5): `POST /api/patch-change` is gone; the lane's cues are the user's own
+// `PUT /songs/{id}/cues`, and savePatchChanges is the ONE function that writes them.
+test('the patch-change lane commits through one hosted write path (PUT /songs/{id}/cues)', () => {
+  assert.ok(!songSrc.includes("'/api/patch-change'"), 'the local-only endpoint must not come back');
+  const writes = songSrc.match(/put\(base, \{ cues:/g) || [];
+  assert.equal(writes.length, 1, 'exactly one place writes the cue list');
+  assert.ok(/async function savePatchChanges\(next\)/.test(songSrc));
+  const callers = songSrc.match(/patchChanges = await savePatchChanges\(/g) || [];
+  assert.equal(callers.length, 2, 'upsert and delete both go through savePatchChanges');
 });
 
 test('the document-level "click elsewhere closes the popup" listener is removed on unmount', () => {

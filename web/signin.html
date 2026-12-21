@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in</title>
+<link rel="stylesheet" href="/web/tokens.css">
+<style>
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center;
+         background: var(--ground); color: var(--ink);
+         font: 16px/1.5 'Archivo', system-ui, sans-serif; }
+  main { width: min(26rem, 92vw); padding: 2rem; background: var(--surface);
+         border: 1px solid var(--line); border-radius: 8px; }
+  h1 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 600; }
+  p { margin: 0 0 1.5rem; color: var(--ink-2); }
+  a.go { display: inline-block; min-height: 44px; box-sizing: border-box; padding: .65rem 1.25rem;
+         background: var(--accent); color: var(--ground); font-weight: 600;
+         text-decoration: none; border-radius: 6px; }
+  a.go:hover { background: var(--accent-hover); }
+</style>
+</head>
+<body>
+<main>
+  <h1>practice</h1>
+  <p>Slow a song down, loop the hard bar, count the reps. Sign in with your Google account to continue.</p>
+  <a class="go" id="go" href="/api/v1/auth/google/start">Sign in with Google</a>
+</main>
+<script>
+  // return_to is only passed on when it is a local path; the server checks it again.
+  const want = new URLSearchParams(location.search).get('return_to');
+  if (want && /^\/(?!\/)[\w\-/]*$/.test(want)) {
+    document.getElementById('go').href =
+      '/api/v1/auth/google/start?return_to=' + encodeURIComponent(want);
+  }
+</script>
+</body>
+</html>

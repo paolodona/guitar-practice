@@ -127,6 +127,6 @@ test("P2's own test contract, enforced as a lint-style check against seekToClien
   assert.ok(match, 'seekToClientX not found in practice.js -- has it been renamed?');
   const body = match[0];
   assert.ok(!body.includes('repCount'), 'seekToClientX must never touch repCount');
-  assert.ok(!body.includes('/api/rep'), 'seekToClientX must never POST /api/rep -- onPass owns every rep');
+  assert.ok(!body.includes("'/reps'"), 'seekToClientX must never POST /reps -- onPass owns every rep');
   assert.ok(!body.includes('onPass'), 'seekToClientX must never call onPass directly');
 });

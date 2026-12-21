@@ -1,0 +1,31 @@
+# Production stack on the shared Hetzner VPS (docs/deploy-practice.md). Nginx Proxy Manager reaches
+# the container over the external `proxy` network as <COMPOSE_PROJECT_NAME>-practice-1:8000; no
+# ports are published. Settings and secrets come from .env next to this file (see
+# .env.deploy.example). NOT RUN YET: written unattended.
+services:
+  practice:  # unique on the shared proxy network: never "web" or "api"
+    build:
+      context: .
+      args:
+        GIT_REF: ${GIT_REF:-unknown}
+    restart: unless-stopped
+    mem_limit: 1536m                     # docs/09 task 1.8: the shared 4 GB VPS
+    env_file: .env
+    volumes:
+      - practice_data:/data              # SQLite db + audio + cache: survives rebuilds
+      - /opt/practice-backups:/backups   # nightly SQLite snapshots (scripts/backup-db.sh)
+    networks:
+      - default
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  practice_data:
+
+networks:
+  proxy:
+    external: true

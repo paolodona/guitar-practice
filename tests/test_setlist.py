@@ -232,3 +232,21 @@ def test_reorder_refuses_an_order_that_is_not_a_permutation() -> None:
     for bad in (["a"], ["a", "b", "c"], ["a", "a"], []):
         with pytest.raises(WoodshedError, match="running order"):
             reorder(setlist, bad)
+
+
+# --- resolve: user override > setlist entry > derived (docs/09 2.2) ----------
+
+
+def test_resolve_precedence() -> None:
+    from woodshed.setlist import resolve
+
+    assert resolve(3, 2, 1) == (3, "override")
+    assert resolve(None, 2, 1) == (2, "entry")
+    assert resolve(None, None, 1) == (1, "derived")
+    # An explicit 0 is a value, not "unset" -- the bare-None rule from
+    # SetlistEntry's docstring, at every layer.
+    assert resolve(0, 2, 1) == (0, "override")
+    assert resolve(None, 0, 1) == (0, "entry")
+    assert resolve(None, None, 0) == (0, "derived")
+    # Floats (tempo_pct, gain_db) resolve the same way.
+    assert resolve(0.0, 90.0, 100.0) == (0.0, "override")

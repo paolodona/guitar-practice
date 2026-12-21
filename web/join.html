@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a setlist</title>
+<link rel="stylesheet" href="/web/tokens.css">
+<style>
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center;
+         background: var(--ground); color: var(--ink);
+         font: 16px/1.5 'Archivo', system-ui, sans-serif; }
+  main { width: min(26rem, 92vw); padding: 2rem; background: var(--surface);
+         border: 1px solid var(--line); border-radius: 8px; }
+  h1 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 600; }
+  p { margin: 0 0 1.5rem; color: var(--ink-2); }
+  button, a.go { display: inline-block; min-height: 44px; box-sizing: border-box;
+         padding: .65rem 1.25rem; background: var(--accent); color: var(--ground);
+         font: inherit; font-weight: 600; text-decoration: none; border: 0;
+         border-radius: 6px; cursor: pointer; }
+  button:hover, a.go:hover { background: var(--accent-hover); }
+  button[disabled] { opacity: .6; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Invitation</h1>
+  <p id="msg">Checking the link…</p>
+  <button id="join" hidden>Join this setlist</button>
+  <a class="go" id="open" href="/" hidden>Open practice</a>
+</main>
+<script>
+  // /join/<token>: the page itself never joins anyone. It previews (GET), and joining
+  // is an explicit POST from the button. A dead link is one plain message.
+  const token = location.pathname.split('/').filter(Boolean).pop() || '';
+  const base = '/api/v1/invites/' + encodeURIComponent(token);
+  const $ = (id) => document.getElementById(id);
+
+  function dead(text) {
+    $('title').textContent = 'Link not valid';
+    $('msg').textContent = text || 'This invitation link is no longer valid. Ask for a new one.';
+  }
+
+  async function init() {
+    let r;
+    try { r = await fetch(base, { credentials: 'same-origin' }); }
+    catch { return dead('Could not reach the server. Try again.'); }
+    if (r.status === 401) {
+      location.href = '/signin.html?return_to=' + encodeURIComponent(location.pathname);
+      return;
+    }
+    if (r.status === 429) return dead('Too many tries. Wait a few minutes.');
+    if (!r.ok) return dead();
+    const p = await r.json();
+    const songs = p.songs === 1 ? '1 song' : p.songs + ' songs';
+    const people = p.members === 1 ? '1 person' : p.members + ' people';
+    $('title').textContent = p.setlist_name;
+    $('msg').textContent = (p.already_member ? 'You are already in this setlist. ' : '')
+      + (p.owner_name || 'Someone') + ' · ' + songs + ' · ' + people;
+    if (p.already_member) $('open').hidden = false; else $('join').hidden = false;
+  }
+
+  $('join').addEventListener('click', async () => {
+    $('join').disabled = true;
+    let r;
+    try {
+      r = await fetch(base + '/accept', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+    } catch { $('join').disabled = false; return dead('Could not reach the server. Try again.'); }
+    if (!r.ok) return dead();
+    location.href = '/';
+  });
+
+  init();
+</script>
+</body>
+</html>

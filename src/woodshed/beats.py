@@ -58,6 +58,7 @@ __all__ = [
     "beats_fingerprint",
     "beats_cache_path",
     "section_beats",
+    "fit_span",
 ]
 
 #: Bumped by hand whenever the fit below would answer differently for the
@@ -154,21 +155,43 @@ def section_beats(
     samples, sample_rate = load_mono_audio(
         source_path, SAMPLE_RATE, start_s=start_s, duration_s=duration_s
     )
-    env, times = onset_envelope(samples, sample_rate)
-    # Straight onto the recording's own clock, once, here: everything
-    # downstream (the cache file, the endpoint, the click scheduler) is in
-    # source seconds and nothing re-bases it. CLAUDE.md's two-clock rule.
-    fit = fit_beats(env, times + start_s, bpm_prior=max(0.0, song.tempo.bpm))
-
-    payload = _payload(section, start_s, duration_s, fit)
+    payload = fit_span(
+        samples, sample_rate, start_s=start_s, bpm_prior=song.tempo.bpm,
+        section_id=section.id, duration_s=duration_s,
+    )
     _write_cache(cache, payload)
     return payload
 
 
-def _payload(section: Section, start_s: float, duration_s: float, fit) -> dict:
+def fit_span(
+    samples,
+    sample_rate: int,
+    *,
+    start_s: float,
+    bpm_prior: float,
+    section_id: str | None = None,
+    duration_s: float | None = None,
+) -> dict:
+    """The repo-free core of `section_beats`: fit decoded mono *samples*.
+
+    *samples* were decoded starting at *start_s* SOURCE seconds; the beats
+    come back on that same clock (nothing re-bases them -- CLAUDE.md's
+    two-clock rule). No files, no ffmpeg, no cache: a caller with its own
+    store decodes the span and persists the dict. `duration_s` defaults to
+    the decoded length. Same payload `section_beats` caches and serves.
+    """
+    env, times = onset_envelope(samples, sample_rate)
+    # Straight onto the recording's own clock, once, here.
+    fit = fit_beats(env, times + start_s, bpm_prior=max(0.0, bpm_prior))
+    if duration_s is None:
+        duration_s = len(samples) / float(sample_rate)
+    return _payload(section_id, start_s, duration_s, fit)
+
+
+def _payload(section_id: str | None, start_s: float, duration_s: float, fit) -> dict:
     return {
         "version": DETECTOR_VERSION,
-        "section_id": section.id,
+        "section_id": section_id,
         # The span ANALYSED, not the section: the beats run past both ends
         # of the section by the margin, and a caller that wants to know why
         # should be able to see it rather than infer it.

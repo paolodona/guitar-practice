@@ -114,7 +114,9 @@
  * deselected the tile mid-edit while the inspector carried on showing it.
  * One piece of state, one owner.
  */
-import { currentSetlist, get, post } from '../app.js';
+import { capabilities, del, get, post, put } from '../app.js';
+import { withConfirm } from '../confirm.js';
+import { overrideBody, sourceLabel } from '../overrides.js';
 import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { renderSections, attachCreateHandler, attachDragHandlers } from '../sections.js';
 import {
@@ -128,7 +130,9 @@ import { createEngine } from '../player.js';
 // ("back to the top of THIS section, without touching play/pause").
 import { FOOT_ICONS } from './practice.js';
 import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange } from '../gx100.js';
+import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, listPatches, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 import { playsInLabel } from '../tuning.js';
+import { newSectionKey } from '../ids.js';
 
 /**
  * #2's target: the currently selected section's own start, or 0 when
@@ -206,6 +210,9 @@ function clampShift(v) { return Math.min(6, Math.max(-6, Math.round(v))); }
 /** "A millisecond nudge" (docs/00-spec.md) — 10ms per '['/']' press. */
 const NUDGE_S = 0.01;
 
+const OV_INPUT_STYLE = 'width:56px;text-align:right;background:var(--sunken,#0F1614);border:1px solid var(--line,#26302E);'
+  + 'border-radius:4px;padding:4px 7px;font:inherit;font-size:13px;color:var(--ink,#E8EEEB)';
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -251,6 +258,11 @@ export function mount(el, payload) {
   // guarantees -- kept that way here too so resolvePatchAt (which does
   // NOT assume a sorted list, but every other reader in this file may as
   // well see one) and the lane's own dot order agree.
+  // Hosted (docs/09 6.6): the patch lane is a device feature. It is drawn only while some
+  // device reports `patches` (web/devices.js `gates().patchLane`), and a Program Change is sent
+  // only while a device (an agent, or Web MIDI) is present at all. Both are read live, because
+  // the agent can come and go while this screen is open.
+  const devicesEnabled = () => deviceCapabilities().devices === true;
   let patchChanges = [...(payload.patch_changes || [])].sort((a, b) => a.at_s - b.at_s);
   // The memory last actually sent, so playheadTick (which re-resolves every
   // frame while playing) only calls sendProgramChange again when the
@@ -262,6 +274,7 @@ export function mount(el, payload) {
   // the same memory that was already showing.
   let activePatchMemory = null;
   function applyPatchAt(atS) {
+    if (!devicesEnabled()) return;
     const memory = resolvePatchAt(patchChanges, atS);
     if (memory === activePatchMemory) return;
     activePatchMemory = memory;
@@ -363,7 +376,9 @@ export function mount(el, payload) {
       ? playheadSourceS : startS;
     await engine.loadSection({
       sectionId: sec ? sec.id : 'full-song',
-      audioUrl: `/api/audio/${encodeURIComponent(slug)}`,
+      // The whole-recording Opus the real-time engine slices (hosted `proxy_url`; the
+      // original, `audio_url`, only when no proxy is offered).
+      audioUrl: payload.proxy_url ?? payload.audio_url,
       startS, endS,
       preRollS: 0,
       loop: !!sec,
@@ -417,11 +432,14 @@ export function mount(el, payload) {
   const unsubs = [];
 
   function persistShift() {
-    const setlist = currentSetlist();
+    // `payload.setlist` is set only when this song has a live entry in the setlist the
+    // page asked about (`?setlist=`): that entry is what holds the override.
+    const setlist = payload.setlist ? payload.setlist.id : null;
     if (!setlist) return; // no setlist entry to hold an override -- session-only
     clearTimeout(shiftPersistTimer);
     shiftPersistTimer = setTimeout(() => {
-      post('/api/shift', { setlist, song: slug, shift }).catch(() => {
+      // PUT /setlists/{id}/my-overrides/{song_id}: my private override; any member may.
+      put(`/setlists/${encodeURIComponent(setlist)}/my-overrides/${encodeURIComponent(slug)}`, { shift }).catch(() => {
         // best-effort; the displayed number is already right locally
       });
     }, 400);
@@ -447,11 +465,20 @@ export function mount(el, payload) {
           <button data-shift-plus style="width:28px;height:28px;border-radius:3px;border:none;background:var(--raised,#1B2422);display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--ink-2,#9CAAA4);cursor:pointer">+</button>
         </div>
         <div data-tuning-caption style="font-size:14px;color:var(--ink-2,#9CAAA4)"></div>
-        <div data-delete-song title="Delete this song" style="cursor:pointer;color:var(--ink-3,#6A7873);
+        <div data-delete-song title="Delete this song" style="${payload.owned === false ? 'display:none;' : ''}cursor:pointer;color:var(--ink-3,#6A7873);
                     font-size:13px;letter-spacing:.03em;margin-left:8px;padding-left:12px;border-left:1px solid var(--line,#26302E)">Delete</div>
       </div>
     </div>
 
+    ${payload.setlist ? `
+    <div data-overrides style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--hairline,#1C2523);font-size:13px;color:var(--ink-3,#6A7873)">
+      <div class="lbl" style="font-size:11px">Mine in ${escapeHtml(payload.setlist.name)}</div>
+      <div>Shift: <span data-shift-source></span></div>
+      <label>Tempo <input data-ov-field="tempo_pct" inputmode="decimal" aria-label="My tempo for this song, percent" style="${OV_INPUT_STYLE}"> %</label>
+      <label>Volume <input data-ov-field="gain_db" inputmode="decimal" aria-label="My volume for this song, decibels" style="${OV_INPUT_STYLE}"> dB</label>
+      <button data-ov-reset style="background:none;border:none;color:var(--ink-3,#6A7873);font:inherit;cursor:pointer;padding:0;text-decoration:underline">Back to the setlist's</button>
+      <div data-ov-note role="status" style="min-width:12em"></div>
+    </div>` : ''}
     <div style="display:flex;gap:22px;flex-grow:1;padding-top:22px;min-height:0">
       <div style="flex-grow:1;display:flex;flex-direction:column;gap:10px;min-width:0">
         <div data-bar-ruler style="position:relative;height:16px"></div>
@@ -466,6 +493,8 @@ export function mount(el, payload) {
 
         <div data-patch-lane title="Click to add a GX-100 patch change; click a dot to edit or delete it"
              style="position:relative;height:18px;cursor:pointer;background:var(--surface,#131B19);border-radius:3px"></div>
+
+        <div data-device-notice role="status" style="display:none;font-size:13px;color:var(--warn,#C9805E)"></div>
 
         <div data-lane-root style="position:relative;height:88px;overflow:hidden"></div>
 
@@ -514,16 +543,28 @@ export function mount(el, payload) {
   // only guard against a misclick; there is no undo past this point.
   root.querySelector('[data-delete-song]').addEventListener('click', async () => {
     const ok = window.confirm(
-      `Delete "${payload.title}" for good?\n\nThis removes its audio file and cache from disk `
-      + 'and takes it out of every setlist. Its past practice history stays in the ledger, '
-      + 'but nothing can undo this.'
+      `Delete "${payload.title}"?\n\nIt leaves your song list and every setlist you own. `
+      + 'Your practice history for it is kept.'
     );
     if (!ok) return;
     try {
-      await post('/api/song/delete', { song: slug });
+      // Task 3.3: a song other people's setlists hold answers 409 {error:"confirm"}; the
+      // dialog says how many people lose it and resends with `confirm_affected`.
+      const out = await withConfirm(
+        (n) => (n === undefined
+          ? del(`/songs/${encodeURIComponent(slug)}`)
+          : del(`/songs/${encodeURIComponent(slug)}`, { confirm_affected: n })),
+        { lead: `deleting "${payload.title}"`, confirmLabel: 'Yes, delete it' },
+      );
+      if (out.cancelled) return;
       location.hash = '#/';
     } catch (err) {
-      window.alert(`Could not delete "${payload.title}": ${err && err.message}`);
+      // 409 in_shared_setlist: the older answer for the same situation, from a server that
+      // predates the confirm protocol for song deletion; kept so that case still reads well.
+      const shared = err && err.status === 409 && err.body && err.body.error === 'in_shared_setlist';
+      window.alert(shared
+        ? `"${payload.title}" is in a setlist other people belong to. Take it out of that setlist first.`
+        : `Could not delete "${payload.title}": ${err && err.message}`);
     }
   });
 
@@ -539,7 +580,37 @@ export function mount(el, payload) {
   // click, `-`/`=` key and MIDI alike (bumpShift is the single entry point).
   // textContent, not innerHTML: playsInLabel returns a tuning name that came
   // off disk.
+  // My own settings for this song in this setlist (task 3.4 / 3.6): the shift stepper above
+  // already writes my override; tempo and volume are two small boxes beside it. Private to me.
+  // The shift is live; tempo and volume are read when the song opens, so they say so.
+  let shiftSource = payload.shift_source;
+  const overridesEl = root.querySelector('[data-overrides]');
+  const shiftSourceEl = root.querySelector('[data-shift-source]');
+  function renderShiftSource() {
+    if (shiftSourceEl) shiftSourceEl.textContent = sourceLabel(shiftSource);
+  }
+  function fillOverrideInputs(values) {
+    if (!overridesEl) return;
+    for (const input of overridesEl.querySelectorAll('[data-ov-field]')) {
+      const v = values[input.dataset.ovField];
+      input.value = v === undefined || v === null ? '' : String(v);
+    }
+  }
+  function applyResolved(res) {
+    if (res.shift) {
+      shift = clampShift(res.shift.value);
+      shiftSource = res.shift.source;
+      renderShift();
+      if (engineReady) engine.setSemitones(shift);
+    }
+    fillOverrideInputs(res);
+  }
+  function overrideNote(text) {
+    const note = overridesEl && overridesEl.querySelector('[data-ov-note]');
+    if (note) note.textContent = text;
+  }
   function renderShift() {
+    renderShiftSource();
     shiftValEl.textContent = `${shift > 0 ? '+' : ''}${shift}`;
     shiftValEl.style.color = shift === 0 ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
     tuningCaptionEl.textContent = playsInLabel(payload.recording.tuning, shift);
@@ -547,6 +618,7 @@ export function mount(el, payload) {
   renderShift();
   function bumpShift(delta) {
     shift = clampShift(shift + delta);
+    shiftSource = 'override'; // a press is my own choice, whatever the owner set
     renderShift();
     persistShift();
     // Found live 2026-09-06, same class of bug as the rung/speed fix
@@ -556,6 +628,31 @@ export function mount(el, payload) {
     // call engine.setSemitones(shift) live on every press; this screen
     // just never did.
     if (engineReady) engine.setSemitones(shift);
+  }
+  if (overridesEl) {
+    const overridesPath = `/setlists/${encodeURIComponent(payload.setlist.id)}/my-overrides/${encodeURIComponent(slug)}`;
+    fillOverrideInputs({ tempo_pct: payload.tempo_pct, gain_db: payload.gain_db });
+    for (const input of overridesEl.querySelectorAll('[data-ov-field]')) {
+      input.addEventListener('change', async () => {
+        const parsed = overrideBody(input.dataset.ovField, input.value);
+        if (parsed.error) { overrideNote(parsed.error); return; }
+        try {
+          applyResolved(await put(overridesPath, parsed.body));
+          overrideNote('Saved for you. Applies when you reopen the song.');
+        } catch (err) {
+          overrideNote(`Could not save: ${(err && err.message) || 'unknown error'}`);
+        }
+      });
+    }
+    overridesEl.querySelector('[data-ov-reset]').addEventListener('click', async () => {
+      clearTimeout(shiftPersistTimer); // a stepper press still waiting would put its value straight back
+      try {
+        applyResolved(await put(overridesPath, { shift: null, tempo_pct: null, gain_db: null }));
+        overrideNote('Back to the setlist\'s settings.');
+      } catch (err) {
+        overrideNote(`Could not reset: ${(err && err.message) || 'unknown error'}`);
+      }
+    });
   }
   root.querySelector('[data-shift-minus]').addEventListener('click', () => bumpShift(-1));
   root.querySelector('[data-shift-plus]').addEventListener('click', () => bumpShift(1));
@@ -961,9 +1058,9 @@ export function mount(el, payload) {
     detachCreateHandler?.();
     detachCreateHandler = attachCreateHandler(laneRoot, view(), {
       onCreateCommit: (body) => {
-        post('/api/section', {
-          song: slug, action: 'upsert', target_speed: 100,
-          counts_toward_readiness: true, ...body,
+        // A new section needs a key: the client makes one (8 hex, what the old server did).
+        put(`/songs/${encodeURIComponent(slug)}/sections/${newSectionKey()}`, {
+          target_speed: 100, counts_toward_readiness: true, ...body,
         }).then((res) => {
           sections = orderSections(res.sections);
           const created = res.sections.find((s) => s.start_s === body.start_s && s.end_s === body.end_s);
@@ -978,7 +1075,7 @@ export function mount(el, payload) {
     const current = sections.find((s) => s.id === id);
     if (!current) return;
     const body = {
-      song: slug, id: current.id, name: current.name, start_s: current.start_s,
+      name: current.name, start_s: current.start_s,
       end_s: current.end_s, snapped: current.snapped, target_speed: current.target_speed,
       start_speed: current.start_speed, ladder_step: current.ladder_step, reps_to_advance: current.reps_to_advance,
       notes: current.notes,
@@ -993,7 +1090,8 @@ export function mount(el, payload) {
       lead_in_beats: current.lead_in_beats, full_song: current.full_song,
       ...partial,
     };
-    const res = await post('/api/section', body);
+    // PUT /songs/{id}/sections/{key}: a full replace of MY section, validated over my spans.
+    const res = await put(`/songs/${encodeURIComponent(slug)}/sections/${encodeURIComponent(current.id)}`, body);
     sections = orderSections(res.sections);
     redrawAll();
     // Found live 2026-09-06, Paolo: dragging a boundary (or typing into the
@@ -1106,7 +1204,7 @@ export function mount(el, payload) {
   // blocks the tab, same trade renderSections' own rename prompt makes.
   async function deleteSection(id) {
     if (!window.confirm('Delete this section? This cannot be undone.')) return;
-    const res = await post('/api/section', { song: slug, action: 'delete', id });
+    const res = await del(`/songs/${encodeURIComponent(slug)}/sections/${encodeURIComponent(id)}`);
     sections = orderSections(res.sections);
     if (selectedId === id) selectedId = null;
     redrawAll();
@@ -1121,6 +1219,20 @@ export function mount(el, payload) {
   // (#1) with no separate coordinate system.
   const patchLaneEl = root.querySelector('[data-patch-lane]');
   patchLaneEl.style.position = 'relative';
+  // Hidden, not disabled, unless a device that reports `patches` is present.
+  function applyDeviceGates() {
+    patchLaneEl.style.display = deviceGates().patchLane ? '' : 'none';
+    if (!deviceGates().patchLane) closePatchPopup();
+  }
+  applyDeviceGates();
+  const unsubDevices = onDevicesChange(() => { applyDeviceGates(); renderPatchLane(); });
+  const releaseInput = claimInput(); // this screen wants the pedal (relayed input goes to the last claimant)
+  const unsubNotice = onDeviceNotice(({ message }) => {
+    const note = root.querySelector('[data-device-notice]');
+    if (!note) return;
+    note.textContent = message;
+    note.style.display = '';
+  });
   // Found live 2026-09-11, Paolo: nothing about the lane read as clickable
   // beyond its title tooltip (invisible until hovered long enough to show)
   // -- same hover-tint convention sections.js's own attachCreateHandler
@@ -1131,18 +1243,31 @@ export function mount(el, payload) {
   patchLaneEl.addEventListener('pointerenter', () => { patchLaneEl.style.background = 'rgba(224,145,63,.10)'; });
   patchLaneEl.addEventListener('pointerleave', () => { patchLaneEl.style.background = 'var(--surface,#131B19)'; });
 
-  /** The local patch-name list (config/gx100.yaml), fetched once and
-   *  cached -- "refresh" (below) re-fetches it explicitly rather than a
-   *  network round trip happening on every popup open. */
+  /** The device's patch-name list, asked of the agent (`list_patches`) once and cached --
+   *  "refresh" (below) asks again explicitly rather than a round trip happening on every popup
+   *  open. Shaped {patches: [{memory, name}]} for patchOptionsHtml. */
   let patchNames = null;
   async function ensurePatchNames(forceRefresh = false) {
     if (patchNames && !forceRefresh) return patchNames;
-    try {
-      patchNames = await get('/api/gx100/patches');
-    } catch {
-      patchNames = { channel: 1, patches: [] };
-    }
+    const out = await listPatches();
+    patchNames = {
+      channel: 1,
+      patches: out.ok ? out.patches.map((p) => ({ memory: p.id, name: p.name })) : [],
+    };
     return patchNames;
+  }
+
+  /** Replace this song's patch cues (`PUT /songs/{id}/cues` replaces the user's whole list, so
+   *  cues of any other driver are read back and kept). Returns the patch_changes shape. */
+  async function savePatchChanges(next) {
+    const base = `/songs/${encodeURIComponent(slug)}/cues`;
+    const others = ((await get(base)).cues || []).filter((c) => c.driver !== 'gx100');
+    const mine = next.map((c) => ({ at_s: c.at_s, driver: 'gx100', payload: { patch: c.patch } }));
+    const out = await put(base, { cues: [...others, ...mine] });
+    return (out.cues || [])
+      .filter((c) => c.driver === 'gx100')
+      .map((c) => ({ at_s: c.at_s, patch: c.payload.patch }))
+      .sort((a, b) => a.at_s - b.at_s);
   }
 
   function patchOptionsHtml(names, selected) {
@@ -1170,12 +1295,12 @@ export function mount(el, payload) {
   function patchPopupBodyHtml(existing, state) {
     const controls = state.loading
       ? `<span class="mono" data-patch-loading style="font-size:12px;color:var(--ink-3,#6A7873);min-width:140px">Loading patches…</span>
-         <button data-patch-refresh title="Re-read config/gx100.yaml" class="stepper-btn" disabled
+         <button data-patch-refresh title="Ask the device for its patch names again" class="stepper-btn" disabled
                  style="width:28px;height:28px;font-size:14px;opacity:.45">&#8635;</button>`
       : `<select class="fld mono" data-patch-select style="font-size:13px;min-width:140px">
            ${patchOptionsHtml(state.names, existing?.patch ?? DEFAULT_MEMORY)}
          </select>
-         <button data-patch-refresh title="Re-read config/gx100.yaml" class="stepper-btn" style="width:28px;height:28px;font-size:14px">&#8635;</button>`;
+         <button data-patch-refresh title="Ask the device for its patch names again" class="stepper-btn" style="width:28px;height:28px;font-size:14px">&#8635;</button>`;
     const deleteBtn = existing
       ? '<button data-patch-delete title="Delete this program change" class="stepper-btn" style="width:28px;height:28px;font-size:14px;color:var(--warn,#C9805E)">&times;</button>'
       : '';
@@ -1190,8 +1315,8 @@ export function mount(el, payload) {
     // deliberate terminal command (docs/05-foot-control.md).
     const hint = (!state.loading && (state.names.patches ?? []).length === 0)
       ? `<div class="mono" style="font-size:10px;color:var(--ink-3,#6A7873);margin-top:6px;max-width:230px;line-height:1.4">
-           No patches configured yet &mdash; run <code>woodshed gx100 sync</code> to read
-           them off the pedal, or add them by hand to <code>config/gx100.yaml</code>.
+           No patch names yet &mdash; use &ldquo;Read names from the device&rdquo; in
+           <a href="#/devices" style="color:var(--accent,#E0913F)">Settings &rarr; Devices</a>.
          </div>`
       : '';
     return `<div style="display:flex;gap:6px;align-items:center">${controls}${deleteBtn}</div>${hint}`;
@@ -1202,10 +1327,10 @@ export function mount(el, payload) {
    *  refresh (delete, say) still works. */
   function attachPatchPopupHandlers(popup, atS, existing) {
     popup.querySelector('[data-patch-select]')?.addEventListener('change', async (e) => {
-      const { patch_changes: updated } = await post('/api/patch-change', {
-        song: slug, action: 'upsert', at_s: atS, patch: e.target.value,
-      });
-      patchChanges = updated;
+      patchChanges = await savePatchChanges([
+        ...patchChanges.filter((c) => c.at_s !== atS),
+        { at_s: atS, patch: e.target.value },
+      ]);
       closePatchPopup();
       renderPatchLane();
     });
@@ -1223,10 +1348,7 @@ export function mount(el, payload) {
       });
     }
     popup.querySelector('[data-patch-delete]')?.addEventListener('click', async () => {
-      const { patch_changes: updated } = await post('/api/patch-change', {
-        song: slug, action: 'delete', at_s: atS,
-      });
-      patchChanges = updated;
+      patchChanges = await savePatchChanges(patchChanges.filter((c) => c.at_s !== atS));
       closePatchPopup();
       renderPatchLane();
     });
@@ -1355,7 +1477,7 @@ export function mount(el, payload) {
 
   redrawAll();
 
-  get(payload.peaks_url)
+  (payload.peaks_url ? get(payload.peaks_url) : Promise.reject(new Error('no audio yet')))
     .then((data) => { peaks = data; renderWave(); })
     .catch(() => { peaks = null; renderWave(); }); // 404 == not built yet, per wave.js's contract.
 
@@ -1374,6 +1496,9 @@ export function mount(el, payload) {
     clearTimeout(nudgeTimer);
     if (playheadRafId !== null) cancelAnimationFrame(playheadRafId);
     for (const unsub of unsubs) unsub();
+    unsubDevices();
+    unsubNotice();
+    releaseInput();
     detachCreateHandler?.();
     document.removeEventListener('pointerdown', closePatchPopup);
     if (engine) {
