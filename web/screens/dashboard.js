@@ -695,7 +695,8 @@ function render(el, payload) {
     <div class="ws-dash" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
                 display:flex;flex-direction:column;padding:34px 48px 30px">
       <div class="d-top" style="display:flex;align-items:center;gap:36px;padding-bottom:22px;border-bottom:1px solid var(--line,#26302E)">
-        <div class="mono" style="font-size:14px;letter-spacing:.32em;font-weight:600">WOODSHED</div>
+        <div class="mono d-logo" style="font-size:14px;letter-spacing:.32em;font-weight:600">WOODSHED</div>
+        <button type="button" class="d-menu-btn" data-menu aria-label="Menu" aria-expanded="false">&#8943;</button>
         <div class="d-pills" style="display:flex;gap:6px;align-items:center" data-pills>${pills}</div>
         <button class="pill" data-new-setlist-toggle style="border:1px dashed var(--line,#26302E)">+ New setlist</button>
         <div class="d-top-right" style="margin-left:auto;display:flex;align-items:center;gap:14px">
@@ -748,6 +749,7 @@ function render(el, payload) {
       <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit)).join('')}</div>
 
       <div class="d-add" style="display:${canEdit ? 'flex' : 'none'};gap:8px;align-items:center;padding:14px 12px 0">
+        <button type="button" class="d-add-btn" data-add-toggle>+ Add song</button>
         <form data-add-song style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <label class="pill" style="border:1px dashed var(--line,#26302E);cursor:pointer;max-width:220px;overflow:hidden">
             <span data-file-label style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Choose audio file&hellip;</span>
@@ -786,6 +788,20 @@ function render(el, payload) {
   wireNotice(el, payload);
 
   el.querySelector('[data-sign-out]').addEventListener('click', () => { signOut(); });
+  // Phone only (mobile.css hides these controls on a desktop window): the header menu, and the
+  // add-song form that stays folded away until asked for.
+  const menuBtn = el.querySelector('[data-menu]');
+  menuBtn.addEventListener('click', () => {
+    const open = el.querySelector('.d-top').classList.toggle('menu-open');
+    menuBtn.setAttribute('aria-expanded', String(open));
+  });
+  const addToggle = el.querySelector('[data-add-toggle]');
+  addToggle.addEventListener('click', () => {
+    const box = el.querySelector('.d-add');
+    const open = box.classList.toggle('open');
+    addToggle.textContent = open ? 'Close' : '+ Add song';
+    if (open) el.querySelector('[data-file]').closest('label').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
 
   const newSetlistForm = el.querySelector('[data-new-setlist-form]');
   el.querySelector('[data-new-setlist-toggle]').addEventListener('click', () => {
