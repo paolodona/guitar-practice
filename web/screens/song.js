@@ -133,6 +133,7 @@ import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange } from '../gx100.js';
 import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, listPatches, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 import { playsInLabel } from '../tuning.js';
 import { newSectionKey } from '../ids.js';
+import { isPhone, mount as mountPhone } from './song-mobile.js';
 
 /**
  * #2's target: the currently selected section's own start, or 0 when
@@ -248,6 +249,8 @@ function selectOptions(presets, current, fmt = (v) => String(v)) {
  * @returns {() => void} unmount
  */
 export function mount(el, payload) {
+  // A phone gets its own screen (a section list + an add-section wizard), not this editor.
+  if (isPhone()) return mountPhone(el, payload);
   ensureStyle();
   const slug = payload.params.slug;
   let sections = orderSections(payload.sections);
