@@ -890,6 +890,7 @@ export class BufferEngine extends EventTarget {
     this._active = null;
     /** @type {any} */
     this._pendingSwap = null;
+    this._readySwap = null;
     this._speedPct = 100;
     this._semitones = 0;
     // What was last ASKED for, latched synchronously by `_changeRender`
@@ -1075,7 +1076,7 @@ export class BufferEngine extends EventTarget {
     if (!this._playing || !this._active) return;
     const activeClock = this._active.anchor.clock;
     const playbackPos = playbackPositionAt(this._active.anchor, this.ctx.currentTime);
-    const swap = this._pendingSwap;
+    const swap = this._takeSwap();
     if (swap) {
       // `playbackPos` is PLAYBACK seconds under the OLD clock, and playback
       // seconds are not comparable across a speed change — two clocks,
@@ -1117,7 +1118,7 @@ export class BufferEngine extends EventTarget {
   restartSection() {
     this._require('restartSection');
     const wasPlaying = this._playing;
-    const swap = this._pendingSwap;
+    const swap = this._takeSwap();
     if (swap) {
       this._speedPct = swap.speedPct;
       this._semitones = swap.semitones;
@@ -1150,10 +1151,12 @@ export class BufferEngine extends EventTarget {
    * `_position` already was) -- this is its own third starting position,
    * used only for this one handoff.
    */
-  playFromLoopStart() {
-    this._position = this._clock().loopStart;
+  playFromLoopStart({ fromStart = false, play = true } = {}) {
+    // `fromStart` is the Restart button's own position (sample 0, the
+    // lead-in included); `play: false` adopts the render while paused.
+    this._position = fromStart ? 0 : this._clock().loopStart;
     this._qualified = true;
-    this.play();
+    if (play) this.play();
   }
 
   /**
@@ -1520,7 +1523,28 @@ export class BufferEngine extends EventTarget {
       this._announceRung();
       return;
     }
-    this._scheduleSwap(buffer, speedPct, semitones, atSeam);
+    try {
+      this._scheduleSwap(buffer, speedPct, semitones, atSeam);
+    } catch (err) {
+      // Scheduling the crossfade threw (Web Audio refuses overlapping value
+      // curves, a stale node...). Left unhandled, the render sat decoded
+      // but unreachable: no swap queued, the screen showing "swaps at the
+      // next lap" forever and Restart having nothing to adopt. FOUND LIVE
+      // 2026-12-21, Paolo, john-holmes 90% -> 60%, both renders cached.
+      // Keep it for the next seam-free moment: restart/pause adopt it.
+      console.error('[player] scheduling the swap failed; will adopt on restart', err);
+      this._cancelPendingSwap();
+      this._readySwap = { buffer, speedPct, semitones };
+    }
+  }
+
+  /** The swap to adopt at a restart/pause: the queued one, else a decoded
+   *  render whose crossfade could not be scheduled (see `_changeRender`). */
+  _takeSwap() {
+    const swap = this._pendingSwap || this._readySwap;
+    this._readySwap = null;
+    if (swap && swap.speedPct === this._targetSpeedPct && swap.semitones === this._targetSemitones) return swap;
+    return this._pendingSwap || null;
   }
 
   /**
@@ -2196,6 +2220,18 @@ export class HybridEngine extends EventTarget {
    */
   restartSection(playing) {
     if (playing !== undefined) this._playing = playing !== false;
+    // The status bar offers "swaps at the next lap, or press Restart now"
+    // while a finished render waits for the live stretcher's next wrap.
+    // Restart IS that "now": restarting only the realtime engine left the
+    // render queued (and the bar up) for another full lap. FOUND LIVE
+    // 2026-12-21, Paolo, john-holmes@60%.
+    if (this._active === 'realtime' && this._pendingBufferReady && this._bufferUsable) {
+      this._pendingBufferReady = false;
+      this._realtime.pause();
+      this._setActive('buffer');
+      this._buffer.playFromLoopStart({ fromStart: true, play: this._playing });
+      return;
+    }
     this._activeEngine().restartSection(playing);
   }
 
