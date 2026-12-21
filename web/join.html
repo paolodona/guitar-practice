@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0C1211">
 <title>Join a setlist</title>
 <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
 <link rel="stylesheet" href="/web/tokens.css">
@@ -10,16 +11,17 @@
   body { margin: 0; min-height: 100dvh; display: grid; place-items: center;
          background: var(--ground); color: var(--ink);
          font: 16px/1.5 'Archivo', system-ui, sans-serif; }
-  main { width: min(26rem, 92vw); padding: 2rem; background: var(--surface);
+  main { box-sizing: border-box; width: min(26rem, calc(100vw - 2rem)); padding: 1.75rem 1.5rem; background: var(--surface);
          border: 1px solid var(--line); border-radius: 8px; }
   h1 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 600; }
   p { margin: 0 0 1.5rem; color: var(--ink-2); }
-  button, a.go { display: inline-block; min-height: 44px; box-sizing: border-box;
+  button, a.go { display: block; width: 100%; text-align: center; min-height: 48px; min-height: 44px; box-sizing: border-box;
          padding: .65rem 1.25rem; background: var(--accent); color: var(--ground);
          font: inherit; font-weight: 600; text-decoration: none; border: 0;
          border-radius: 6px; cursor: pointer; }
   button:hover, a.go:hover { background: var(--accent-hover); }
   button[disabled] { opacity: .6; cursor: default; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
