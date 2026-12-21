@@ -19,3 +19,11 @@ assert.match(html, /viewport-fit=cover/);
 assert.match(css, /\.compact \.stepper-btn \{ width: 46px/);
 assert.match(css, /\.p-navbtn \{ min-height: 44px/);
 console.log('ok');
+
+// the practice screen is one non-scrolling page: a bar, the numbers, and controls pinned below
+assert.match(css, /\.compact \.p-head \{ display: none !important; \}/, 'the desktop header is replaced by .p-bar on a phone');
+assert.match(css, /\.p-bar-back, \.p-bar-more \{ flex: none; width: 44px; height: 44px;/);
+assert.match(css, /\[data-speed-cell\] \.p-big \{ font-size: min\(21vw/, 'speed is sized in vw so it cannot meet the reps');
+const practice = fs.readFileSync(new URL('../screens/practice.js', import.meta.url), 'utf8');
+assert.match(practice, /data-pick/);
+assert.ok(!/data-prev-song|data-next-song/.test(practice), 'the old four-button nav row is gone');

@@ -1016,6 +1016,7 @@ export function mount(el, payload) {
     if (statusTextEl) statusTextEl.textContent = text;
     if (statusTrackEl) statusTrackEl.style.display = showProgress ? 'block' : 'none';
     statusBarEl.style.transform = text ? 'translateY(0)' : 'translateY(100%)';
+    statusBarEl.classList.toggle('shown', !!text); // the phone layout fades it instead (mobile.css)
   }
 
   function renderEngineKind() {
@@ -1263,6 +1264,14 @@ export function mount(el, payload) {
 
   root.innerHTML = `
     <div data-main class="p-main" style="width:100%;height:100%;display:flex;flex-direction:column;padding:68px 80px 60px;box-sizing:border-box">
+      <div class="p-bar">
+        <a class="p-bar-back" href="#/song/${encodeURIComponent(payload.slug)}" aria-label="Back to the song">&#8249;</a>
+        <button type="button" class="p-bar-title" data-pick aria-label="Choose a section or song">
+          <span class="p-bar-name">${escapeHtml(section.name)} <i>&#9662;</i></span>
+          <span class="p-bar-sub">${escapeHtml(payload.title)} &middot; <b data-bar-state></b></span>
+        </button>
+        <button type="button" class="p-bar-more" data-settings aria-label="Settings">&#8943;</button>
+      </div>
       <div class="p-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:48px">
         <div style="display:flex;flex-direction:column;gap:8px">
           <div class="lbl" data-eyebrow style="font-size:13px"></div>
@@ -1276,12 +1285,6 @@ export function mount(el, payload) {
           </div>
           <div class="p-title" style="font-size:68px;font-weight:600;letter-spacing:-.025em;line-height:1.04;margin-top:2px">${escapeHtml(section.name)}</div>
           <div class="mono p-crumb" style="font-size:17px;color:var(--ink-3,#6A7873);letter-spacing:.05em;margin-top:4px" data-breadcrumb></div>
-          <div class="p-nav">
-            <button type="button" class="p-navbtn" data-prev-song aria-label="Previous song">&#8249; Song</button>
-            <button type="button" class="p-navbtn p-navbtn--wide" data-pick-section>Sections &#9662;</button>
-            <button type="button" class="p-navbtn p-navbtn--wide" data-pick-song>Songs &#9662;</button>
-            <button type="button" class="p-navbtn" data-next-song aria-label="Next song">Song &#8250;</button>
-          </div>
         </div>
         <div class="p-ctl-col" style="display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding-top:6px">
           <div class="p-ctl-row" style="display:flex;gap:20px;align-items:flex-start">
@@ -1380,6 +1383,7 @@ export function mount(el, payload) {
   `;
 
   const eyebrowEl = root.querySelector('[data-eyebrow]');
+  const barStateEl = root.querySelector('[data-bar-state]');
   const breadcrumbEl = root.querySelector('[data-breadcrumb]');
   const shiftValEl = root.querySelector('[data-shift-val]');
   const tuningCaptionEl = root.querySelector('[data-tuning-caption]');
@@ -1435,28 +1439,34 @@ export function mount(el, payload) {
   }
   helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) toggleHelp(); });
 
-  // ---- phone navigation: pick a section of this song, or another song of the setlist ----
-  // Only shown by mobile.css (.p-nav is display:none on the artboard). Sections are the ones
-  // already in the payload; songs come from the current setlist's dashboard, fetched on first
-  // use. Both just change the hash, exactly like prev/next_section does.
+  // ---- phone chrome: the title opens a Sections / Songs picker, the ⋯ opens the settings ----
+  // Both only exist in mobile.css's layout (.p-bar is display:none on the artboard). Sections are
+  // the ones already in the payload; the setlist's songs are fetched on first use. Choosing one
+  // just changes the hash, exactly like prev/next_section does. The settings sheet MOVES the
+  // header's own control cluster (metronome, instrument-only, transpose) into itself and back on
+  // close, so there is one set of buttons with one set of listeners, never a duplicate.
   const sheetHost = document.createElement('div');
   stage.appendChild(sheetHost);
-  function closeSheet() { sheetHost.innerHTML = ''; }
-  function openSheet(title, rowsHtml) {
+  let sheetOnClose = null;
+  function closeSheet() {
+    sheetHost.innerHTML = '';
+    if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
+  }
+  function openSheet(headHtml, bodyHtml, { onClose, adopt } = {}) {
+    closeSheet();
     sheetHost.innerHTML = `
       <div class="p-sheet-back" data-sheet-back>
-        <div class="p-sheet" role="dialog" aria-label="${escapeHtml(title)}">
-          <div class="p-sheet-head"><div class="lbl" style="font-size:12px">${escapeHtml(title)}</div>
-            <button type="button" class="p-navbtn" data-sheet-close>Close</button></div>
-          <div class="p-sheet-body">${rowsHtml}</div>
+        <div class="p-sheet" role="dialog">
+          <div class="p-sheet-head">${headHtml}<button type="button" class="p-navbtn" data-sheet-close>Done</button></div>
+          <div class="p-sheet-body" data-sheet-body>${bodyHtml}</div>
         </div>
       </div>`;
+    sheetOnClose = onClose ?? null;
+    const body = sheetHost.querySelector('[data-sheet-body]');
+    if (adopt) body.appendChild(adopt);
     sheetHost.querySelector('[data-sheet-back]').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(); });
     sheetHost.querySelector('[data-sheet-close]').addEventListener('click', closeSheet);
-    sheetHost.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
-      closeSheet();
-      location.hash = b.dataset.go;
-    }));
+    return body;
   }
   let setlistSongs = null;
   async function loadSetlistSongs() {
@@ -1469,32 +1479,35 @@ export function mount(el, payload) {
     } catch { setlistSongs = []; }
     return setlistSongs;
   }
-  root.querySelector('[data-pick-section]').addEventListener('click', () => {
-    const rows = orderSections(payload.sections).map((s) => `
+  const sectionRowsHtml = () => orderSections(payload.sections).map((s) => `
       <button type="button" class="p-row${s.id === section.id ? ' p-row--on' : ''}"
               data-go="#/practice/${encodeURIComponent(payload.slug)}/${encodeURIComponent(s.id)}" style="padding-left:${14 + 14 * (s.ancestors ? s.ancestors.length : 0)}px">
         <span>${escapeHtml(s.name)}</span>
         <span class="mono">${escapeHtml(barBeatLabel(s.start_s, payload.tempo))}&ndash;${escapeHtml(barBeatLabel(s.end_s, payload.tempo))}</span>
       </button>`).join('');
-    openSheet('Sections', rows);
-  });
-  root.querySelector('[data-pick-song]').addEventListener('click', async () => {
-    const songs = await loadSetlistSongs();
-    const rows = songs.length ? songs.map((r) => `
+  const songRowsHtml = (songs) => songs.length ? songs.map((r) => `
       <button type="button" class="p-row${r.slug === payload.slug ? ' p-row--on' : ''}" data-go="#/song/${encodeURIComponent(r.slug)}">
         <span>${escapeHtml(r.title)}<br><small>${escapeHtml(r.artist ?? '')}</small></span>
         <span class="mono">${r.readiness == null ? '' : Math.round(r.readiness * 100) + '%'}</span>
       </button>`).join('') : '<div style="padding:18px;color:var(--ink-3,#6A7873)">No setlist open.</div>';
-    openSheet('Songs', rows);
-  });
-  async function gotoSong(dir) {
-    const songs = await loadSetlistSongs();
-    const i = songs.findIndex((r) => r.slug === payload.slug);
-    if (i === -1 || songs.length < 2) return;
-    location.hash = `#/song/${encodeURIComponent(songs[(i + dir + songs.length) % songs.length].slug)}`;
+  async function openPicker(tab = 'sections') {
+    const songs = tab === 'songs' ? await loadSetlistSongs() : [];
+    const tabs = `<div class="p-tabs">
+      <button type="button" class="p-tab${tab === 'sections' ? ' on' : ''}" data-tab="sections">Sections</button>
+      <button type="button" class="p-tab${tab === 'songs' ? ' on' : ''}" data-tab="songs">Songs</button></div>`;
+    const body = openSheet(tabs, tab === 'sections' ? sectionRowsHtml() : songRowsHtml(songs));
+    sheetHost.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', () => openPicker(t.dataset.tab)));
+    body.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { closeSheet(); location.hash = b.dataset.go; }));
   }
-  root.querySelector('[data-prev-song]').addEventListener('click', () => gotoSong(-1));
-  root.querySelector('[data-next-song]').addEventListener('click', () => gotoSong(1));
+  root.querySelector('[data-pick]').addEventListener('click', () => openPicker('sections'));
+  const ctlCol = root.querySelector('.p-ctl-col');
+  const ctlHome = ctlCol.parentNode;
+  root.querySelector('[data-settings]').addEventListener('click', () => {
+    openSheet('<div class="lbl" style="font-size:12px">Settings</div>', '', {
+      adopt: ctlCol,
+      onClose: () => ctlHome.appendChild(ctlCol),
+    });
+  });
 
   // A phone in a kitchen: keep the screen on while the loop runs (Wake Lock, where it exists).
   let wakeLock = null;
@@ -1677,6 +1690,7 @@ export function mount(el, payload) {
     // ends. #5 removed the count-in overlay, not the lead-in audio itself.
     const { leadIn } = progressAt(sourcePos(), section);
     eyebrowEl.textContent = advancing ? 'Ladder advanced' : (leadIn ? 'Lead-in' : 'Practising');
+    barStateEl.textContent = eyebrowEl.textContent;
     eyebrowEl.style.color = advancing ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
   }
 
@@ -1706,7 +1720,7 @@ export function mount(el, payload) {
     const currentBpm = Math.round(payload.tempo.bpm * (audiblePct / 100));
     speedSubEl.textContent = speedPending
       ? `playing ${audiblePct}% · ${currentBpm} bpm`
-      : `${currentBpm} bpm · ${payload.tempo.bpm.toFixed(1)} at full speed`;
+      : (isCompact() ? `${currentBpm} bpm` : `${currentBpm} bpm · ${payload.tempo.bpm.toFixed(1)} at full speed`);
     const speedNumStyle = speedPending
       ? 'font-size:236px;color:transparent;-webkit-text-stroke:2px var(--accent-dim,#8A5C29)'
       : 'font-size:236px;color:var(--accent,#E0913F)';
@@ -1727,8 +1741,8 @@ export function mount(el, payload) {
       repsValEl.style.color = 'var(--ink,#E8EEEB)';
       const remaining = ladder.remaining;
       repsSubEl.textContent = rungHint(speedPct, cfg) == null
-        ? 'at target speed'
-        : `${ladder.cleanAtSpeed} of ${cfg.repsToAdvance} clean to advance`;
+        ? (isCompact() ? 'at target' : 'at target speed')
+        : (isCompact() ? `${ladder.cleanAtSpeed} / ${cfg.repsToAdvance} clean` : `${ladder.cleanAtSpeed} of ${cfg.repsToAdvance} clean to advance`);
     }
 
     const nxt = rungHint(speedPct, cfg);
@@ -1746,7 +1760,7 @@ export function mount(el, payload) {
       const remaining = ladder.remaining;
       const text = nxt != null
         ? `Next rung <span style="color:var(--accent,#E0913F);font-weight:600">${nxt}%</span> after ${remaining} more clean rep${remaining === 1 ? '' : 's'}`
-        : 'Already at target speed';
+        : (isCompact() ? '' : 'Already at target speed');
       nextRungEl.innerHTML = `<div style="width:34px;height:1px;background:var(--accent-dim,#8A5C29)"></div>
         <div style="font-size:27px;color:var(--ink-2,#9CAAA4)">${text}</div>`;
     }
@@ -2225,6 +2239,7 @@ export function mount(el, payload) {
     clearTimeout(shiftPersistTimer);
     resizeObserver.disconnect();
     window.removeEventListener('resize', applyScale);
+    closeSheet();
     document.removeEventListener('visibilitychange', holdScreen);
     if (wakeLock) { try { wakeLock.release(); } catch { /* already released */ } wakeLock = null; }
     unsubMidi();

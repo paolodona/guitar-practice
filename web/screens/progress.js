@@ -155,13 +155,13 @@ function render(el, payload) {
     <div class="ws-prog" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
          font-family:Archivo,'Helvetica Neue',Arial,sans-serif;padding:30px 44px 26px;box-sizing:border-box">
 
-      <div style="display:flex;align-items:center;gap:18px;padding-bottom:20px;
+      <div class="pg-top" style="display:flex;align-items:center;gap:18px;padding-bottom:20px;
                   border-bottom:1px solid var(--line,#26302E)">
         <div style="font-size:26px;font-weight:600;letter-spacing:-.015em">Progress</div>
         <div style="font-size:15px;color:var(--ink-3,#6A7873)">
           ${escapeHtml(payload.title ?? slug)}${payload.artist ? ` &mdash; ${escapeHtml(payload.artist)}` : ''}</div>
         <a href="#/song/${encodeURIComponent(slug)}" style="font-size:14px">&larr; Song</a>
-        <div style="margin-left:auto;display:flex;gap:4px">
+        <div class="pg-chips" style="margin-left:auto;display:flex;gap:4px">
           ${RANGES.map((r) => `<button class="chip" data-weeks="${r.weeks}"
               aria-pressed="${String(r.weeks === selected || (r.weeks === 0 && selected !== 12 && selected !== 26))}"
               >${r.label}</button>`).join('')}
@@ -169,7 +169,7 @@ function render(el, payload) {
       </div>
 
       <div style="padding:22px 0 10px">
-        <div style="display:flex;align-items:baseline;gap:14px;margin-bottom:12px">
+        <div class="pg-head" style="display:flex;align-items:baseline;gap:14px;margin-bottom:12px">
           <div style="font-size:17px;font-weight:500">Readiness</div>
           <div class="mono" style="font-size:12.5px;color:var(--ink-3,#6A7873);letter-spacing:.05em">
             LENGTH-WEIGHTED OVER COVERED SONG TIME &middot; ${payload.weeks} WEEKS</div>
@@ -197,7 +197,7 @@ function render(el, payload) {
         </div>
       </div>
 
-      <div style="display:flex;gap:18px;padding-top:14px">
+      <div class="pg-cols" style="display:flex;gap:18px;padding-top:14px">
         <div style="flex-grow:1;min-width:0">
           <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:6px">
             <div style="font-size:17px;font-weight:500">Furthest from target first</div>
@@ -211,7 +211,7 @@ function render(el, payload) {
           ${(payload.sections ?? []).map((row) => sectionRow(slug, row)).join('')}
         </div>
 
-        <div style="width:308px;flex-shrink:0;display:flex;flex-direction:column;gap:12px">
+        <div class="pg-side" style="width:308px;flex-shrink:0;display:flex;flex-direction:column;gap:12px">
           ${coldCard(payload.sections ?? [])}
           <div class="card" style="flex-grow:1">
             <div class="lbl" style="font-size:10px">This week</div>
