@@ -177,3 +177,16 @@ def test_favicon_is_a_play_button_and_every_page_links_it(client) -> None:
     for page in ("/signin.html", "/web/index.html", "/web/join.html"):
         body = client.get(page).text
         assert '<link rel="icon" type="image/svg+xml" href="/web/favicon.svg">' in body, page
+
+
+def test_app_files_revalidate_on_every_load_so_a_deploy_reaches_open_browsers(client) -> None:
+    """Without a Cache-Control of its own, Cloudflare gives /web/* a 4 h browser TTL and a phone
+    keeps running the previous deploy's JS. `no-cache` still allows a 304 off the ETag."""
+    for path in ("/web/mobile.css", "/web/app.js", "/web/screens/practice.js"):
+        res = client.get(path)
+        assert res.status_code == 200, path
+        assert res.headers["cache-control"] == "no-cache", path
+        assert res.headers["etag"], path
+    assert client.get("/web/vendor/fonts/archivo-variable.woff2").headers["cache-control"] == (
+        "public, max-age=604800"
+    )
