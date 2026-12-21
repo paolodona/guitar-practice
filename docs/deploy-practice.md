@@ -192,7 +192,7 @@ ls -lh /opt/practice-backups                                       # nightly sna
 ```
 
 Copy snapshots to the PC: `scp <user>@<host>:/opt/practice-backups/* .`
-The render cache under `/data/cache` is always safe to delete; `PRACTICE_CACHE_MAX_GB` caps it.
+The render cache under `/data/cache` is always safe to delete; `PRACTICE_RENDER_CACHE_GB` caps it.
 
 ## Restore the database from a snapshot
 
