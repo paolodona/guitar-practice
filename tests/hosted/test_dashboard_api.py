@@ -1,4 +1,4 @@
-"""`GET /api/v1/setlists/{id}/dashboard`: the payload `web/dashboard-data.js` composes from
+"""`GET /api/v1/setlists/{id}/dashboard`: the payload the browser used to compose from
 2N+2 requests, built server-side from my sections and my reps (ported from the old
 `server.py::_setlist` and `practice.next_up_from`)."""
 

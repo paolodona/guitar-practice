@@ -59,6 +59,12 @@ while ((Get-Date) -lt $deadline) {
     try {
         $last = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 10
         if ($last.git_ref -eq $expectedRef) {
+            # The site is up, but /health says a tool is wrong (an old rubberband renders badly).
+            if ($last.ok -ne $true) {
+                Write-Host "Deployed $expectedRef but /health reports problems:" -ForegroundColor Red
+                $last.problems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+                exit 1
+            }
             Write-Host "Deployed $expectedRef to practice.rambass.com." -ForegroundColor Green
             exit 0
         }

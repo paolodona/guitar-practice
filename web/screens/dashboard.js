@@ -3,9 +3,8 @@
  * (design/Dashboard.dc.html). Phase 1, F2.
  *
  * HOSTED (docs/09 task 2.9): setlists are addressed by ID, not slug, and the payload
- * below is composed in the browser by web/dashboard-data.js from GET /setlists/{id},
- * GET /songs and the per-song payload and progress (the hosted setlist endpoint carries
- * entries only). `row.slug` is the SONG ID (the field name the screens share) and
+ * below is the server's, one GET /setlists/{id}/dashboard computed from MY sections and reps
+ * (routers/dashboard.py). The browser composes nothing. `row.slug` is the SONG ID (the field name the screens share) and
  * `row.entry_id` the setlist entry the order is written in. A member sees the setlist
  * but cannot reorder or add songs (owner-only, `payload.role`); owner writes carry the
  * setlist's `expected_version`. Capture links exist only when `capabilities().capture`.
@@ -77,7 +76,6 @@
 import {
   get, post, postForm, put, del, setCurrentSetlist, capabilities, getSession, signOut,
 } from '../app.js';
-import { buildDashboardPayload } from '../dashboard-data.js';
 import { withConfirm, withAffected } from '../confirm.js';
 import { onSetlistChanged, onReconnect } from '../live.js';
 import { noticeView, seenVersionFor, withoutUnseen, liveAction } from '../changed-notice.js';
@@ -633,7 +631,7 @@ function attachLive(el) {
         if (!alive) return;
         if (setlists.length === 0) { renderEmpty(el); return; }
         const open = setlists.some((s) => s.id === id) ? id : setlists[0].id;
-        const next = await buildDashboardPayload(get, open);
+        const next = await get(`/setlists/${encodeURIComponent(open)}/dashboard`);
         if (!alive) return;
         render(el, { setlists, currentSetlist: open, ...next });
       } else {
@@ -664,7 +662,7 @@ function attachLive(el) {
  * never goes through app.js's router). */
 async function switchTo(el, setlists, id) {
   setCurrentSetlist(id);
-  const dashboard = await buildDashboardPayload(get, id);
+  const dashboard = await get(`/setlists/${encodeURIComponent(id)}/dashboard`);
   render(el, { setlists, currentSetlist: id, ...dashboard });
 }
 

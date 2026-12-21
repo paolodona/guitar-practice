@@ -1,6 +1,6 @@
 """`GET /setlists/{id}/dashboard`: the dashboard's whole payload for one setlist, per user.
 
-What `web/dashboard-data.js` composed from 2N+2 requests, built here in one pass from *my*
+What the browser used to compose from 2N+2 requests, built here in one pass from *my*
 sections and *my* reps, with the same arithmetic the old `server.py::_setlist` used:
 
     {id, slug (= id), name, tuning, date, venue, version, role,

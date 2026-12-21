@@ -52,7 +52,6 @@
 
 import { attach } from './keys.js';
 import { api, toSignIn } from './api.js';
-import { buildDashboardPayload } from './dashboard-data.js';
 import { connect as connectLive } from './live.js';
 import { start as startDevices, capabilities as deviceCapabilities, mergeCapabilities } from './devices.js';
 
@@ -182,7 +181,7 @@ export const ROUTES = [
       if (setlists.length === 0) return { setlists: [] };
       let id = currentSetlist();
       if (!id || !setlists.some((s) => s.id === id)) id = setlists[0].id;
-      const dashboard = await buildDashboardPayload(get, id);
+      const dashboard = await get(`/setlists/${encodeURIComponent(id)}/dashboard`);
       return { setlists, currentSetlist: id, ...dashboard };
     },
   },

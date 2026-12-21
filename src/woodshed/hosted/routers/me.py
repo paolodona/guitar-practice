@@ -4,16 +4,30 @@ front end can ask without being redirected. Never returns `google_sub`."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from sqlmodel import select
 
 from ..auth.deps import CurrentUser, Db, optional_session
+from ..db.models import AgentDevice, AuthSession
 from ..storage import cache
 
 router = APIRouter(tags=["me"])
 
-# Everything that needs a device, a local capture or the old library scan is hidden in v1
-# (docs/09 sections 6.6 and 9, task 2.9): the client hides, not disables, what is false.
+# Capture and the old library scan are hidden in v1 (docs/09 sections 6.6 and 9): the client
+# hides, not disables, what is false. "devices" is the one that varies per user, see below.
 CAPABILITIES = {"devices": False, "capture": False, "library_scan": False,
                 "spotify_import": False}
+
+
+def _has_paired_device(db, user_id: str) -> bool:
+    """A live (un-revoked) agent session of this user that has reported at least one device.
+    Whether it is online right now comes over the live socket; Web MIDI is the browser's own."""
+    return db.exec(
+        select(AgentDevice.id)
+        .join(AuthSession, AuthSession.id == AgentDevice.session_id)
+        .where(AuthSession.user_id == user_id, AuthSession.kind == "agent",
+               AuthSession.revoked_at.is_(None))
+        .limit(1)
+    ).first() is not None
 
 
 @router.get("/auth/me")
@@ -25,7 +39,7 @@ def get_me(request: Request, db: Db) -> dict:
     return {
         "signed_in": True,
         "user": {"id": user.id, "email": user.email, "display_name": user.display_name},
-        "capabilities": dict(CAPABILITIES),
+        "capabilities": {**CAPABILITIES, "devices": _has_paired_device(db, user.id)},
     }
 
 

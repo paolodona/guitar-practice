@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  PAIR_TTL_MS, TWO_KEYS_NOTE, SYNC_WARNING, pairCommand, countdownLabel, pcStatus,
+  PAIR_TTL_MS, TWO_KEYS_NOTE, SYNC_WARNING, pairCommand, migrateCommands, countdownLabel, pcStatus,
 } from '../screens/devices.js';
 import { matchRoute } from '../app.js';
 
@@ -110,6 +110,22 @@ test('devices.js: no Web MIDI call of its own, and no Program Change without the
   const fn = src.match(/async function sendPatch\([\s\S]*?\n  \}/)[0];
   assert.ok(fn.includes('send_program_changes'));
   assert.ok(fn.includes('pc_allowed_locally'));
+});
+
+
+// The migration needs a CLI pairing code, and this page only made agent codes, so Paolo had to paste
+// a fetch() into the browser console to get one (2026-12-21).
+test('the migrate commands are the two PowerShell lines, import then verify', () => {
+  const out = migrateCommands('WXYZ-1234', 'https://practice.rambass.com');
+  assert.equal(out.import, 'uv run woodshed migrate-local --server https://practice.rambass.com --code WXYZ-1234');
+  assert.equal(out.verify, 'uv run woodshed migrate-local --server https://practice.rambass.com --verify');
+});
+
+test('the migrate card asks for a cli code and the device card still asks for an agent code', () => {
+  const src = read('../screens/devices.js');
+  assert.ok(/data-pair-cli/.test(src), 'a button for the migration code');
+  assert.ok(/post\('\/me\/pairing-codes', \{ kind: 'cli' \}\)/.test(src));
+  assert.ok(/post\('\/me\/pairing-codes', \{ kind: 'agent' \}\)/.test(src));
 });
 
 if (failures) process.exitCode = 1;

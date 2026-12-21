@@ -32,6 +32,14 @@ export function pairCommand(code) {
   return `practice-agent pair ${code}`;
 }
 
+/** The two PowerShell lines that move the local library (songs, setlists, practice history) to
+ * this server, run from the repo on the computer that holds it. `import` uses a CLI code once;
+ * `verify` changes nothing and needs a fresh code. */
+export function migrateCommands(code, origin) {
+  const base = `uv run woodshed migrate-local --server ${origin}`;
+  return { import: `${base} --code ${code}`, verify: `${base} --verify` };
+}
+
 /** "9:41" left of a code's life, or null once it has expired. */
 export function countdownLabel(expiresAt, now = Date.now()) {
   const left = new Date(expiresAt).getTime() - now;
@@ -98,7 +106,7 @@ function ensureStyle() {
 /** @param {HTMLElement} el */
 export function mount(el) {
   ensureStyle();
-  const state = { devices: null, pairing: null, error: '', progress: {} };
+  const state = { devices: null, pairing: null, cliPairing: null, error: '', progress: {} };
   let unmounted = false;
   let tickTimer = null;
 
@@ -134,6 +142,27 @@ export function mount(el) {
         <div class="sub" data-pair-countdown>Valid for ${escapeHtml(left)}</div>
         <div class="sub" style="margin:12px 0 6px">On the computer the device is plugged into, run:</div>
         <div class="cmd mono" data-pair-command>${escapeHtml(pairCommand(p.code))}</div>
+      </div>`;
+  }
+
+  /** The migration card's code and the two commands. A CLI code is single use: the second
+   *  command (verify) needs a new one, so the button stays and says so. */
+  function cliPairingHtml() {
+    const p = state.cliPairing;
+    if (!p) return '';
+    const left = countdownLabel(p.expires_at);
+    if (left === null) {
+      return '<div class="sub" data-cli-expired style="margin-top:12px">That code has expired. Make a new one.</div>';
+    }
+    const cmd = migrateCommands(p.code, globalThis.location.origin);
+    return `
+      <div style="margin-top:14px">
+        <div class="code mono" data-cli-code>${escapeHtml(p.code)}</div>
+        <div class="sub" data-cli-countdown>Valid for ${escapeHtml(left)}, and for one use</div>
+        <div class="sub" style="margin:12px 0 6px">In PowerShell, from the repo that holds your songs:</div>
+        <div class="cmd mono" data-cli-command>${escapeHtml(cmd.import)}</div>
+        <div class="sub" style="margin:12px 0 6px">Then make a new code and check that nothing differs:</div>
+        <div class="cmd mono" data-cli-verify>${escapeHtml(cmd.verify)}</div>
       </div>`;
   }
 
@@ -180,6 +209,15 @@ export function mount(el) {
           </div>
         </section>
         <section>
+          <div class="lbl">Move your local library here</div>
+          <div class="card">
+            <div class="sub">One-off: upload the songs, setlists and practice history from the old local
+              Woodshed on your computer. It only reads your files, and running it twice counts nothing twice.</div>
+            <div style="margin-top:12px"><button class="btn primary" data-pair-cli>Make a code for the import</button></div>
+            ${cliPairingHtml()}
+          </div>
+        </section>
+        <section>
           <div class="lbl">Your devices</div>
           <div class="card">
             ${list === null ? '<div class="sub">Loading…</div>'
@@ -196,6 +234,9 @@ export function mount(el) {
   function wire() {
     el.querySelector('[data-pair]')?.addEventListener('click', () => run(async () => {
       state.pairing = await post('/me/pairing-codes', { kind: 'agent' });
+    }));
+    el.querySelector('[data-pair-cli]')?.addEventListener('click', () => run(async () => {
+      state.cliPairing = await post('/me/pairing-codes', { kind: 'cli' });
     }));
     el.querySelectorAll('[data-device]').forEach((row) => {
       const id = row.dataset.device;
@@ -227,10 +268,17 @@ export function mount(el) {
   // One tick a second, only while a code is showing: it moves the countdown and the expiry.
   tickTimer = setInterval(() => {
     const node = el.querySelector('[data-pair-countdown]');
-    if (!state.pairing || !node) return;
-    const left = countdownLabel(state.pairing.expires_at);
-    if (left === null) render();
-    else node.textContent = `Valid for ${left}`;
+    if (state.pairing && node) {
+      const left = countdownLabel(state.pairing.expires_at);
+      if (left === null) render();
+      else node.textContent = `Valid for ${left}`;
+    }
+    const cliNode = el.querySelector('[data-cli-countdown]');
+    if (state.cliPairing && cliNode) {
+      const left = countdownLabel(state.cliPairing.expires_at);
+      if (left === null) render();
+      else cliNode.textContent = `Valid for ${left}, and for one use`;
+    }
   }, 1000);
 
   return function unmount() {
