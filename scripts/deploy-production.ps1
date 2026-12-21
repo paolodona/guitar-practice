@@ -43,8 +43,14 @@ Write-Host "=== Deploying $expectedRef to PRODUCTION (practice.rambass.com) ==="
 $compose = "docker compose -f docker-compose.deploy.yml"
 $script = "set -e && cd $deployDir && git pull --ff-only origin main && export GIT_REF=`$(git rev-parse --short=12 HEAD) && $compose build && $compose up -d && docker image prune -f && echo Deployed `$GIT_REF"
 # -T: a tty (-t) hangs on Windows.
+# Windows PowerShell 5.1 turns any stderr line from a native command into a terminating error
+# under -ErrorAction Stop, and git/docker write progress to stderr ( "From github:..." ) on success.
+# Only the exit code decides here.
+$ErrorActionPreference = "Continue"
 ssh -T -o StrictHostKeyChecking=accept-new "$user@$host_" $script
-if ($LASTEXITCODE -ne 0) { Write-Host "Deploy failed! (exit code $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
+$sshExit = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($sshExit -ne 0) { Write-Host "Deploy failed! (exit code $sshExit)" -ForegroundColor Red; exit 1 }
 
 Write-Host "Waiting for $healthUrl to report $expectedRef..." -ForegroundColor Cyan
 $deadline = (Get-Date).AddSeconds($verifyTimeoutSec)
