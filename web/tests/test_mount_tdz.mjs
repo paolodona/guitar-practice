@@ -43,10 +43,54 @@ function test(name, fn) {
   }
 }
 
+/** A `/` starts a regex (not a division) after an operator or an opening
+ *  bracket, or after `return`/`typeof`; after an identifier, number or closing
+ *  bracket it is division. */
+function regexAllowedAfter(src, at) {
+  let j = at - 1;
+  while (j >= 0 && (src[j] === ' ' || src[j] === '\t')) j--;
+  if (j < 0 || src[j] === '\n') return true;
+  if ('(,=:[!&|?{};+-*%<>~^'.includes(src[j])) return true;
+  const word = /([A-Za-z_$][\w$]*)$/.exec(src.slice(Math.max(0, j - 10), j + 1));
+  return !!word && ['return', 'typeof', 'case', 'in', 'of'].includes(word[1]);
+}
+
 /** Blank comments and string/template bodies, preserving offsets and lines. */
-function blankNoise(src) {
+export function blankNoise(src) {
   const out = src.split('');
   const keep = (i) => { if (out[i] !== '\n') out[i] = ' '; };
+  // Blank a template body starting just after its opening backtick and return
+  // the offset after the closing one. `${ ... }` holds an expression that may
+  // itself contain strings and whole templates (`${list.map((x) => `<b>${x}</b>`)}`),
+  // so a template ends at the first backtick OUTSIDE every `${}` -- not the first
+  // backtick. Stopping at the inner one left `</div>` reading as code.
+  function skipTemplate(from) {
+    let j = from;
+    while (j < src.length) {
+      if (src[j] === '\\') { keep(j); keep(j + 1); j += 2; continue; }
+      if (src[j] === '`') return j + 1;
+      if (src[j] === '$' && src[j + 1] === '{') {
+        keep(j); keep(j + 1); j += 2;
+        let depth = 1;
+        while (j < src.length && depth > 0) {
+          const d = src[j];
+          if (d === '`') { keep(j); j = skipTemplate(j + 1); continue; }
+          if (d === '"' || d === "'") {
+            keep(j++);
+            while (j < src.length && src[j] !== d) { if (src[j] === '\\') keep(j++); keep(j++); }
+            keep(j++);
+            continue;
+          }
+          if (d === '{') depth++;
+          else if (d === '}') depth--;
+          keep(j++);
+        }
+        continue;
+      }
+      keep(j++);
+    }
+    return j;
+  }
   let i = 0;
   while (i < src.length) {
     const c = src[i];
@@ -57,7 +101,20 @@ function blankNoise(src) {
       const end = src.indexOf('*/', i + 2);
       const stop = end === -1 ? src.length : end + 2;
       while (i < stop) keep(i++);
-    } else if (c === '"' || c === "'" || c === '`') {
+    } else if (c === '/' && regexAllowedAfter(src, i)) {
+      // A regex literal. Its quotes and brackets are not code: /[&<>"']/g
+      // read as a string opener flips the quote state for the rest of the
+      // file (see the 2026-12-21 note on the test below).
+      i++;
+      let inClass = false;
+      while (i < src.length && src[i] !== '\n') {
+        if (src[i] === '\\') { keep(i); keep(i + 1); i += 2; continue; }
+        if (src[i] === '[') inClass = true;
+        else if (src[i] === ']') inClass = false;
+        else if (src[i] === '/' && !inClass) { i++; break; }
+        keep(i++);
+      }
+    } else if (c === '"' || c === "'") {
       const quote = c;
       i++; // keep the opening quote so the token still reads as a literal
       while (i < src.length) {
@@ -65,6 +122,8 @@ function blankNoise(src) {
         if (src[i] === quote) { i++; break; }
         keep(i++);
       }
+    } else if (c === '`') {
+      i = skipTemplate(i + 1); // keep the opening backtick, like a quote
     } else {
       i++;
     }
@@ -316,6 +375,58 @@ test('the detector does not fault a callback that reads a later binding', () => 
     }
   `);
   assert.deepEqual(bad, []);
+});
+
+// FOUND LIVE 2026-12-21 (practice.rambass.com): song.js went blank with
+// `Cannot access 'popupEl' before initialization`, and this test said "ok".
+// A regex literal such as /[&<>"']/g -- song.js's own escape helper, above
+// mount() -- holds quote characters, and blankNoise read them as the start
+// of a string. Its quote state stayed flipped for the rest of the file, the
+// bracket depth drifted, every let/const after that looked "nested", and the
+// scan quietly checked nothing. The guard on the guard above could not see it
+// because its fixtures contain no regex literal.
+test('a regex literal with quotes before mount() does not blind the detector', () => {
+  const bad = deadZoneReads(`
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;' }[c]));
+    export function mount(el) {
+      function applyGates() {
+        if (!ok()) closeIt();
+      }
+      applyGates();
+      let popupEl = null;
+      function closeIt() {
+        popupEl?.remove();
+        popupEl = null;
+      }
+    }
+  `);
+  assert.deepEqual(bad.map((b) => b.binding), ['popupEl']);
+  assert.equal(bad[0].usedBy, 'applyGates');
+});
+
+test('a division is not mistaken for a regex', () => {
+  const bad = deadZoneReads(`
+    export function mount(el) {
+      const half = total / 2; const other = total / 4;
+      el.addEventListener('x', () => { late.go(); });
+      let late = null;
+    }
+  `);
+  assert.deepEqual(bad, []);
+});
+
+test('a template nested inside ${} does not end the outer template early', () => {
+  // setlist-share.js and song.js both build HTML this way; the inner backtick
+  // used to end the outer template, so the rest of the markup read as code.
+  const bad = deadZoneReads(`
+    export function mount(el) {
+      el.innerHTML = [1, 2].map((n) => \`<li>\${n > 1 ? \`<b>\${n}</b>\` : ''}</li>\`).join('');
+      function early() { return late; }
+      early();
+      let late = null;
+    }
+  `);
+  assert.deepEqual(bad.map((b) => b.binding), ['late']);
 });
 
 // `deadZoneReads` is exported so it can be pointed at an arbitrary source

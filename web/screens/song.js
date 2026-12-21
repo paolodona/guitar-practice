@@ -1219,6 +1219,9 @@ export function mount(el, payload) {
   // (#1) with no separate coordinate system.
   const patchLaneEl = root.querySelector('[data-patch-lane]');
   patchLaneEl.style.position = 'relative';
+  // Declared HERE, above applyDeviceGates(): that runs at mount and reaches closePatchPopup(),
+  // which reads this. A let is not hoisted (found live 2026-12-21: blank song screen).
+  let popupEl = null;
   // Hidden, not disabled, unless a device that reports `patches` is present.
   function applyDeviceGates() {
     patchLaneEl.style.display = deviceGates().patchLane ? '' : 'none';
@@ -1365,7 +1368,6 @@ export function mount(el, payload) {
     attachPatchPopupHandlers(popup, atS, existing);
   }
 
-  let popupEl = null;
   function closePatchPopup() {
     popupEl?.remove();
     popupEl = null;
