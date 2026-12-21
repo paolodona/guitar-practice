@@ -1343,13 +1343,38 @@ class WoodshedHandler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         host = self.headers.get("Host", "")
         if host not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            self._drain_body()
             self._error(400, f"refusing a request with Host {host!r}")
             return False
         origin = self.headers.get("Origin")
         if origin is not None and origin != f"http://127.0.0.1:{port}":
+            self._drain_body()
             self._error(403, f"refusing a request with Origin {origin!r}")
             return False
         return True
+
+    def _drain_body(self, limit: int = 16 * 1024 * 1024) -> None:
+        """Read and discard the request body before answering a refusal.
+
+        Answering and closing with the body still unread makes Windows RESET the
+        connection, so a client still sending saw ConnectionAbortedError/ResetError
+        instead of the 400/403. A body over `limit` is not worth reading: close
+        the connection after the response instead."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return
+        if length > limit:
+            self.close_connection = True
+            return
+        remaining = length
+        while remaining > 0:
+            chunk = self.rfile.read(min(65536, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
 
     def _post_rep(self, body: dict) -> None:
         """Append one ledger line. Invariant 5: append-only, never rewritten."""

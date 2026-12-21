@@ -171,9 +171,16 @@ def test_start_then_status_reports_running_with_elapsed_and_level(
     )
     runner = _runner()
     runner.start(repo, device=FAKE_DEVICE)
-    time.sleep(0.02)  # let the background thread report its level
-
+    # Let the background thread report its level. A fixed sleep(0.02) was a timing guess that
+    # failed under a loaded machine (parallel test workers): wait for the condition instead.
+    deadline = time.monotonic() + 5.0
     status = runner.status()
+    while time.monotonic() < deadline and not (
+        status["level"] is not None and status["level"] == pytest.approx(0.42)
+        and status["elapsed_s"] > 0.0
+    ):
+        time.sleep(0.005)
+        status = runner.status()
 
     assert status["running"] is True
     assert status["elapsed_s"] > 0.0

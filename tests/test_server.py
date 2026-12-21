@@ -1532,6 +1532,20 @@ def test_post_with_foreign_origin_is_refused(served):
     assert caught.value.code in (400, 403)
 
 
+def test_a_refused_post_with_a_large_body_is_answered_not_reset(served):
+    """The refusal used to be sent without reading the request body. Closing a socket that
+    still has unread data makes Windows reset the connection, so a client still sending its
+    body saw ConnectionAbortedError (WinError 10053) instead of the 403: an intermittent
+    failure of the refusal tests under load. A 2 MiB body (more than the socket buffers
+    hold) makes it deterministic."""
+    base, _, _ = served
+    status, _body = _post_raw(
+        base, "/api/rep", b"x" * (2 * 1024 * 1024),
+        {"Host": base.removeprefix("http://"), "Origin": "http://evil.example"},
+    )
+    assert status == 403
+
+
 def test_post_with_no_origin_header_is_allowed(served):
     """Easy to get backwards: curl, the CLI and some same-origin fetches send
     no Origin header at all, and that must be let through -- only a
