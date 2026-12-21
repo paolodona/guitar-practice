@@ -14,9 +14,12 @@ Rules, all of them tested against fake jobs:
   within a tier. A deduped submit at a better priority *promotes* the queued job.
 * **Dedup by key**: a key already queued or running is not queued again (`submit` -> False).
   The key is the cache key, so ten members warming one `full_song` rung start one job.
-* **Fairness**: at most `per_user_cap` (4) *queued* jobs per user; one more raises `QueueFull`
-  (the router turns it into 429 + `Retry-After: 5`). Running jobs and deduped submits do not
-  count, and a submit with no `user_id` (backfill) is never capped.
+* **Fairness**: at most `per_user_cap` (4) *queued* jobs per user **per class**; one more raises
+  `QueueFull` (the router turns it into 429 + `Retry-After: 5`). The classes are *waiting*
+  (priority 0: someone asked for it) and *speculative* (warm, plan-ahead, backfill: a guess).
+  They are counted apart so a screen that queued four guesses can never get the render the
+  user then actually asked for refused (found live 2026-12-21). Running jobs and deduped
+  submits do not count, and a submit with no `user_id` (backfill) is never capped.
 * **Restart**: the queue is in memory because it only holds derived work. Pending analyses are
   the exception: `reenqueue_pending` re-queues every blob still `analysis_state='pending'`.
 
@@ -91,7 +94,7 @@ class JobQueue:
                     self._pending[key] = (priority, queued[1], queued[2], queued[3])
                     heapq.heappush(self._heap, (priority, queued[1], key))
                 return False
-            if user_id is not None and self._queued_for_locked(user_id) >= self._cap:
+            if user_id is not None and self._queued_for_locked(user_id, priority) >= self._cap:
                 raise QueueFull(user_id)
             seq = next(self._counter)
             self._pending[key] = (priority, seq, fn, user_id)
@@ -130,8 +133,11 @@ class JobQueue:
 
     # internals ----------------------------------------------------------------------------
 
-    def _queued_for_locked(self, user_id: str) -> int:
-        return sum(1 for entry in self._pending.values() if entry[3] == user_id)
+    def _queued_for_locked(self, user_id: str, priority: int | None = None) -> int:
+        """Jobs queued for `user_id`; with `priority`, only those in that job's class."""
+        waiting = None if priority is None else priority == WAITING
+        return sum(1 for entry in self._pending.values()
+                   if entry[3] == user_id and (waiting is None or (entry[0] == WAITING) == waiting))
 
     def _ensure_workers_locked(self) -> None:
         while len(self._threads) < self._workers:  # lazy: an idle app costs no thread

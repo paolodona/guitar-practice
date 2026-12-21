@@ -60,6 +60,32 @@ def test_fifth_queued_job_for_one_user_is_refused_with_retry_after():
     assert q.wait_idle(WAIT)
 
 
+def test_a_render_someone_waits_on_is_never_refused_because_of_guesses():
+    # FOUND LIVE 2026-12-21: opening the practice screen queued four warm/plan-ahead renders,
+    # so the render the user then actually asked for answered 429 and playback stayed on the
+    # live stretcher. The cap is per CLASS: guesses fill their own, never the waiting one.
+    q = jobs.JobQueue()
+    gate = parked(q)
+    for i in range(4):
+        assert q.submit(f"guess{i}", lambda: None, priority=jobs.WARM, user_id="ada") is True
+    with pytest.raises(jobs.QueueFull):  # a fifth GUESS is still refused
+        q.submit("guess4", lambda: None, priority=jobs.AHEAD, user_id="ada")
+    assert q.submit("wanted", lambda: None, priority=jobs.WAITING, user_id="ada") is True
+    gate.release.set()
+    assert q.wait_idle(WAIT)
+
+
+def test_waiting_renders_have_their_own_cap():
+    q = jobs.JobQueue()
+    gate = parked(q)
+    for i in range(4):
+        assert q.submit(f"w{i}", lambda: None, priority=jobs.WAITING, user_id="ada") is True
+    with pytest.raises(jobs.QueueFull):
+        q.submit("w4", lambda: None, priority=jobs.WAITING, user_id="ada")
+    gate.release.set()
+    assert q.wait_idle(WAIT)
+
+
 def test_the_cap_frees_as_jobs_start():
     q = jobs.JobQueue(per_user_cap=1)
     gate = parked(q)

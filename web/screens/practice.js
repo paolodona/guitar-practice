@@ -567,9 +567,8 @@ export function mount(el, payload) {
   // not in `root`, because root's markup is rewritten below and the banner must outlive that.
   const liveBanner = document.createElement('div');
   liveBanner.setAttribute('role', 'status');
-  liveBanner.hidden = true;
   liveBanner.style.cssText = 'position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:30;'
-    + 'max-width:70vw;display:flex;gap:14px;align-items:center;padding:10px 16px;border-radius:5px;'
+    + 'max-width:70vw;gap:14px;align-items:center;padding:10px 16px;border-radius:5px;'
     + 'background:var(--surface,#131B19);border:1px solid var(--accent-dim,#8A5C29);'
     + "color:var(--ink,#E8EEEB);font:15px Archivo,'Helvetica Neue',Arial,sans-serif";
   const liveBannerText = document.createElement('span');
@@ -578,7 +577,14 @@ export function mount(el, payload) {
   liveBannerClose.textContent = 'Dismiss';
   liveBannerClose.style.cssText = 'background:none;border:1px solid var(--line,#26302E);border-radius:4px;'
     + 'color:var(--ink-2,#9CAAA4);font:inherit;font-size:13px;padding:3px 10px;cursor:pointer';
-  liveBannerClose.addEventListener('click', () => { liveBanner.hidden = true; });
+  // display is set here and never in the cssText above: an inline display beats the [hidden]
+  // attribute, which showed an empty banner permanently (found live 2026-12-21).
+  function setLiveBannerVisible(visible) {
+    liveBanner.hidden = !visible;
+    liveBanner.style.display = visible ? 'flex' : 'none';
+  }
+  setLiveBannerVisible(false);
+  liveBannerClose.addEventListener('click', () => setLiveBannerVisible(false));
   liveBanner.append(liveBannerText, liveBannerClose);
   stage.appendChild(liveBanner);
   const offLiveBanner = onSetlistChanged((event) => {
@@ -588,7 +594,7 @@ export function mount(el, payload) {
     });
     if (!banner) return;
     liveBannerText.textContent = banner.text;
-    liveBanner.hidden = false;
+    setLiveBannerVisible(true);
   });
 
   const cfg = {
