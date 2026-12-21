@@ -446,19 +446,19 @@ export function mount(el, payload) {
   }
 
   const root = document.createElement('div');
-  root.className = 'ws-song';
+  root.className = 'ws-song s-root';
   root.style.cssText = 'width:100%;min-height:900px;background:var(--ground,#0C1211);' +
     'display:flex;flex-direction:column;padding:30px 44px 28px;color:var(--ink,#E8EEEB);' +
     "font-family:Archivo,'Helvetica Neue',Arial,sans-serif;box-sizing:border-box";
   root.innerHTML = `
-    <div style="display:flex;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--line,#26302E)">
+    <div class="s-top" style="display:flex;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--line,#26302E)">
       <div data-back title="Back to dashboard" style="cursor:pointer;color:var(--ink-3,#6A7873);font-size:20px;line-height:1;padding:2px 6px">&#8249;</div>
       <div style="font-size:26px;font-weight:600;letter-spacing:-.015em">${escapeHtml(payload.title)}</div>
       <div style="font-size:16px;color:var(--ink-3,#6A7873)">${escapeHtml(payload.artist)}${payload.album ? ' &middot; ' + escapeHtml(payload.album) : ''}</div>
       <a href="#/progress/${encodeURIComponent(payload.slug)}" title="Practice history for this song"
          style="font-size:14px;color:var(--accent,#E0913F);text-decoration:none">Progress &rarr;</a>
-      <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
-        <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.04em">RECORD IN ${escapeHtml(payload.recording.tuning).toUpperCase()}</div>
+      <div class="s-top-right" style="margin-left:auto;display:flex;align-items:center;gap:12px">
+        <div class="mono s-record" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.04em">RECORD IN ${escapeHtml(payload.recording.tuning).toUpperCase()}</div>
         <div style="display:flex;align-items:center;gap:6px;border:1px solid var(--line,#26302E);border-radius:5px;padding:4px">
           <button data-shift-minus style="width:28px;height:28px;border-radius:3px;border:none;background:var(--raised,#1B2422);display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--ink-2,#9CAAA4);cursor:pointer">&minus;</button>
           <div class="mono num" data-shift-val style="font-size:17px;width:34px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums"></div>
@@ -479,7 +479,7 @@ export function mount(el, payload) {
       <button data-ov-reset style="background:none;border:none;color:var(--ink-3,#6A7873);font:inherit;cursor:pointer;padding:0;text-decoration:underline">Back to the setlist's</button>
       <div data-ov-note role="status" style="min-width:12em"></div>
     </div>` : ''}
-    <div style="display:flex;gap:22px;flex-grow:1;padding-top:22px;min-height:0">
+    <div class="s-body" style="display:flex;gap:22px;flex-grow:1;padding-top:22px;min-height:0">
       <div style="flex-grow:1;display:flex;flex-direction:column;gap:10px;min-width:0">
         <div data-bar-ruler style="position:relative;height:16px"></div>
         <div data-wave-host style="position:relative;height:132px;background:var(--surface,#131B19);border-radius:3px;overflow:hidden">
@@ -498,7 +498,7 @@ export function mount(el, payload) {
 
         <div data-lane-root style="position:relative;height:88px;overflow:hidden"></div>
 
-        <div style="margin-top:14px;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;
+        <div class="s-transport" style="margin-top:14px;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;
                     padding:14px 18px;display:flex;align-items:center;gap:20px">
           <div data-transport-restart title="Back to this section's start" style="width:42px;height:42px;border-radius:21px;background:var(--raised,#1B2422);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">
             ${FOOT_ICONS.restart_section}
@@ -509,12 +509,12 @@ export function mount(el, payload) {
           <div style="width:1px;height:26px;background:var(--line,#26302E)"></div>
           <div data-rungs style="display:flex;align-items:center;gap:2px"></div>
           <div style="width:1px;height:26px;background:var(--line,#26302E)"></div>
-          <div class="mono" style="font-size:13px;color:var(--ink-2,#9CAAA4)">PREVIEW ONLY &middot; PRACTICE A SECTION TO LOOP IT</div>
+          <div class="mono s-preview-note" style="font-size:13px;color:var(--ink-2,#9CAAA4)">PREVIEW ONLY &middot; PRACTICE A SECTION TO LOOP IT</div>
           <div data-transport-clock class="mono" style="margin-left:auto;font-size:14px;color:var(--ink-2,#9CAAA4);font-variant-numeric:tabular-nums">${fmtPreciseS(0)} / ${fmtPreciseS(durationS)}</div>
         </div>
       </div>
 
-      <div data-inspector style="width:326px;flex-shrink:0;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;
+      <div data-inspector class="s-inspector" style="width:326px;flex-shrink:0;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;
                   padding:20px;display:flex;flex-direction:column;gap:16px"></div>
     </div>
   `;

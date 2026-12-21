@@ -108,7 +108,7 @@
  * had survived alongside it, creating a competing, never-resumed
  * AudioContext on every mount. Removed; see the comment where it was.
  */
-import { get, post, put } from '../app.js';
+import { get, post, put, currentSetlist } from '../app.js';
 import { newRepId } from '../ids.js';
 import { onSetlistChanged } from '../live.js';
 import { practiceBanner } from '../changed-notice.js';
@@ -173,6 +173,13 @@ function ensureStyle() {
       pointer-events:none }
   `;
   document.head.appendChild(style);
+}
+
+/** True on a phone-sized viewport (portrait, or a landscape phone): the practice screen then
+ *  drops the fixed 1920x1080 artboard for the fluid layout in web/mobile.css. One predicate,
+ *  shared by the scaling code here and (as the same media query) by the stylesheet. */
+export function isCompact(w = window.innerWidth, h = window.innerHeight) {
+  return w <= 900 || h <= 500;
 }
 
 function secPerBeat(tempo) { return 60 / tempo.bpm; }
@@ -527,7 +534,7 @@ export function mount(el, payload) {
 
   const section = payload.sections.find((s) => s.id === payload.params.sectionId);
 
-  // Desktop-only (CLAUDE.md: "no mobile layout") but the artboard is a
+  // Desktop gets the artboard (phones get web/mobile.css, see isCompact()); it is a
   // fixed 1920x1080 design and the real viewport rarely matches that
   // exactly once browser chrome/taskbar are subtracted, so a naive
   // min-height:1080px overflowed and scrolled on any shorter window --
@@ -548,6 +555,13 @@ export function mount(el, payload) {
   stage.appendChild(root);
 
   function applyScale() {
+    if (isCompact()) {
+      // Phone: a real, fluid, scrolling page -- no artboard, no transform (mobile.css).
+      stage.classList.add('compact');
+      root.style.transform = 'none';
+      return;
+    }
+    stage.classList.remove('compact');
     const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
     root.style.transform = `translate(-50%,-50%) scale(${s})`;
   }
@@ -1248,8 +1262,8 @@ export function mount(el, payload) {
   }
 
   root.innerHTML = `
-    <div data-main style="width:100%;height:100%;display:flex;flex-direction:column;padding:68px 80px 60px;box-sizing:border-box">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:48px">
+    <div data-main class="p-main" style="width:100%;height:100%;display:flex;flex-direction:column;padding:68px 80px 60px;box-sizing:border-box">
+      <div class="p-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:48px">
         <div style="display:flex;flex-direction:column;gap:8px">
           <div class="lbl" data-eyebrow style="font-size:13px"></div>
           <div style="display:flex;align-items:baseline;gap:10px">
@@ -1260,11 +1274,17 @@ export function mount(el, payload) {
              <span style="font-size:23px;color:var(--ink-4,#5B6A64)">&middot;</span>` : ''}
             <a class="ws-song-link" href="#/song/${encodeURIComponent(payload.slug)}" style="font-size:23px;color:var(--ink-2,#9CAAA4);letter-spacing:.01em;text-decoration:none">${escapeHtml(payload.title)} &middot; ${escapeHtml(payload.artist)}</a>
           </div>
-          <div style="font-size:68px;font-weight:600;letter-spacing:-.025em;line-height:1.04;margin-top:2px">${escapeHtml(section.name)}</div>
-          <div class="mono" style="font-size:17px;color:var(--ink-3,#6A7873);letter-spacing:.05em;margin-top:4px" data-breadcrumb></div>
+          <div class="p-title" style="font-size:68px;font-weight:600;letter-spacing:-.025em;line-height:1.04;margin-top:2px">${escapeHtml(section.name)}</div>
+          <div class="mono p-crumb" style="font-size:17px;color:var(--ink-3,#6A7873);letter-spacing:.05em;margin-top:4px" data-breadcrumb></div>
+          <div class="p-nav">
+            <button type="button" class="p-navbtn" data-prev-song aria-label="Previous song">&#8249; Song</button>
+            <button type="button" class="p-navbtn p-navbtn--wide" data-pick-section>Sections &#9662;</button>
+            <button type="button" class="p-navbtn p-navbtn--wide" data-pick-song>Songs &#9662;</button>
+            <button type="button" class="p-navbtn" data-next-song aria-label="Next song">Song &#8250;</button>
+          </div>
         </div>
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding-top:6px">
-          <div style="display:flex;gap:20px;align-items:flex-start">
+        <div class="p-ctl-col" style="display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding-top:6px">
+          <div class="p-ctl-row" style="display:flex;gap:20px;align-items:flex-start">
             <div data-metronome-control style="display:flex;gap:12px;align-items:center">
               <div class="lbl" style="font-size:12px">Metronome</div>
               <div style="display:flex;align-items:center;border:1px solid var(--line,#26302E);border-radius:5px;padding:5px">
@@ -1294,7 +1314,7 @@ export function mount(el, payload) {
         </div>
       </div>
 
-      <div style="display:flex;align-items:flex-end;gap:110px;flex-grow:1;padding-top:44px">
+      <div class="p-hero" style="display:flex;align-items:flex-end;gap:110px;flex-grow:1;padding-top:44px">
         <div style="display:flex;flex-direction:column;gap:14px">
           <div class="lbl" style="font-size:13px">Speed</div>
           <div data-speed-cell></div>
@@ -1302,10 +1322,10 @@ export function mount(el, payload) {
         </div>
         <div style="display:flex;flex-direction:column;gap:14px">
           <div class="lbl" style="font-size:13px">Reps</div>
-          <div class="num" data-reps-val style="font-size:236px;color:var(--ink,#E8EEEB);font-weight:600"></div>
+          <div class="num p-big" data-reps-val style="font-size:236px;color:var(--ink,#E8EEEB);font-weight:600"></div>
           <div class="mono" data-reps-sub style="font-size:19px;color:var(--ink-2,#9CAAA4);letter-spacing:.02em"></div>
         </div>
-        <div style="margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:16px">
+        <div class="p-ring" style="margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:16px">
           <svg width="300" height="300" viewBox="0 0 300 300" aria-label="Loop progress">
             <circle cx="150" cy="150" r="${RING_R}" fill="none" stroke="var(--hairline,#1C2523)" stroke-width="9"></circle>
             <circle data-ring-arc cx="150" cy="150" r="${RING_R}" fill="none" stroke="var(--accent,#E0913F)" stroke-width="9"
@@ -1318,15 +1338,15 @@ export function mount(el, payload) {
         </div>
       </div>
 
-      <div data-next-rung style="display:flex;align-items:center;gap:16px;padding:36px 0 30px"></div>
+      <div data-next-rung class="p-next" style="display:flex;align-items:center;gap:16px;padding:36px 0 30px"></div>
 
-      <div style="display:flex;flex-direction:column;gap:9px">
-        <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <div class="p-wave-box" style="display:flex;flex-direction:column;gap:9px">
+        <div class="p-caps" style="display:flex;justify-content:space-between;align-items:baseline">
           <div class="mono" data-cap-start style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
           <div class="mono" data-cap-mid style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
           <div class="mono" data-cap-end style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
         </div>
-        <div data-wave-host style="position:relative;height:104px;background:var(--surface,#131B19);border-radius:3px;overflow:hidden">
+        <div data-wave-host class="p-wave" style="position:relative;height:104px;background:var(--surface,#131B19);border-radius:3px;overflow:hidden">
           <canvas data-grid-canvas style="position:absolute;inset:0;width:100%;height:104px"></canvas>
           <svg data-wave-svg preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:104px"></svg>
           <div data-playhead style="position:absolute;top:0;bottom:0;width:2px;background:var(--accent-hi,#F6C98A)"></div>
@@ -1336,7 +1356,7 @@ export function mount(el, payload) {
         <div data-patch-lane style="position:relative;height:14px"></div>
       </div>
 
-      <div data-foot style="display:flex;gap:12px;padding-top:30px"></div>
+      <div data-foot class="p-foot" style="display:flex;gap:12px;padding-top:30px"></div>
       <div class="mono" data-midi-status style="font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.03em;padding-top:8px;text-align:right"></div>
       <div data-device-notice role="status" style="font-size:13px;color:var(--warn,#C9805E);padding-top:6px;text-align:right;display:none"></div>
     </div>
@@ -1414,6 +1434,76 @@ export function mount(el, payload) {
     helpOverlay.style.display = opening ? 'flex' : 'none';
   }
   helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) toggleHelp(); });
+
+  // ---- phone navigation: pick a section of this song, or another song of the setlist ----
+  // Only shown by mobile.css (.p-nav is display:none on the artboard). Sections are the ones
+  // already in the payload; songs come from the current setlist's dashboard, fetched on first
+  // use. Both just change the hash, exactly like prev/next_section does.
+  const sheetHost = document.createElement('div');
+  stage.appendChild(sheetHost);
+  function closeSheet() { sheetHost.innerHTML = ''; }
+  function openSheet(title, rowsHtml) {
+    sheetHost.innerHTML = `
+      <div class="p-sheet-back" data-sheet-back>
+        <div class="p-sheet" role="dialog" aria-label="${escapeHtml(title)}">
+          <div class="p-sheet-head"><div class="lbl" style="font-size:12px">${escapeHtml(title)}</div>
+            <button type="button" class="p-navbtn" data-sheet-close>Close</button></div>
+          <div class="p-sheet-body">${rowsHtml}</div>
+        </div>
+      </div>`;
+    sheetHost.querySelector('[data-sheet-back]').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(); });
+    sheetHost.querySelector('[data-sheet-close]').addEventListener('click', closeSheet);
+    sheetHost.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+      closeSheet();
+      location.hash = b.dataset.go;
+    }));
+  }
+  let setlistSongs = null;
+  async function loadSetlistSongs() {
+    if (setlistSongs) return setlistSongs;
+    const id = currentSetlist();
+    if (!id) return [];
+    try {
+      const dash = await get(`/setlists/${encodeURIComponent(id)}/dashboard`);
+      setlistSongs = (dash.rows ?? []).filter((r) => !r.needs_audio || r.readiness !== null);
+    } catch { setlistSongs = []; }
+    return setlistSongs;
+  }
+  root.querySelector('[data-pick-section]').addEventListener('click', () => {
+    const rows = orderSections(payload.sections).map((s) => `
+      <button type="button" class="p-row${s.id === section.id ? ' p-row--on' : ''}"
+              data-go="#/practice/${encodeURIComponent(payload.slug)}/${encodeURIComponent(s.id)}" style="padding-left:${14 + 14 * (s.ancestors ? s.ancestors.length : 0)}px">
+        <span>${escapeHtml(s.name)}</span>
+        <span class="mono">${escapeHtml(barBeatLabel(s.start_s, payload.tempo))}&ndash;${escapeHtml(barBeatLabel(s.end_s, payload.tempo))}</span>
+      </button>`).join('');
+    openSheet('Sections', rows);
+  });
+  root.querySelector('[data-pick-song]').addEventListener('click', async () => {
+    const songs = await loadSetlistSongs();
+    const rows = songs.length ? songs.map((r) => `
+      <button type="button" class="p-row${r.slug === payload.slug ? ' p-row--on' : ''}" data-go="#/song/${encodeURIComponent(r.slug)}">
+        <span>${escapeHtml(r.title)}<br><small>${escapeHtml(r.artist ?? '')}</small></span>
+        <span class="mono">${r.readiness == null ? '' : Math.round(r.readiness * 100) + '%'}</span>
+      </button>`).join('') : '<div style="padding:18px;color:var(--ink-3,#6A7873)">No setlist open.</div>';
+    openSheet('Songs', rows);
+  });
+  async function gotoSong(dir) {
+    const songs = await loadSetlistSongs();
+    const i = songs.findIndex((r) => r.slug === payload.slug);
+    if (i === -1 || songs.length < 2) return;
+    location.hash = `#/song/${encodeURIComponent(songs[(i + dir + songs.length) % songs.length].slug)}`;
+  }
+  root.querySelector('[data-prev-song]').addEventListener('click', () => gotoSong(-1));
+  root.querySelector('[data-next-song]').addEventListener('click', () => gotoSong(1));
+
+  // A phone in a kitchen: keep the screen on while the loop runs (Wake Lock, where it exists).
+  let wakeLock = null;
+  async function holdScreen() {
+    if (!isCompact() || !navigator.wakeLock || document.visibilityState !== 'visible' || unmounted) return;
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch { /* denied / unsupported */ }
+  }
+  document.addEventListener('visibilitychange', holdScreen);
+  holdScreen();
 
   // ---- foot strip: every ACTIONS entry with `chip: true`, in ACTIONS' own
   // table order (never hand-reordered — see CLAUDE.md's "one action table").
@@ -1627,12 +1717,12 @@ export function mount(el, payload) {
           <div class="mono num" style="font-size:15px;color:var(--ink-3,#6A7873);text-decoration:line-through;font-weight:400">${advanceInfo.oldSpeed}%</div>
           <div class="mono" style="font-size:15px;color:var(--good,#5FA88F);letter-spacing:.02em">+${(advanceInfo.newSpeed - advanceInfo.oldSpeed).toFixed(advanceInfo.newSpeed % 1 === 0 && advanceInfo.oldSpeed % 1 === 0 ? 0 : 1)}</div>
         </div>
-        <div class="num" style="${speedPending ? speedNumStyle : 'font-size:236px;color:var(--accent,#E0913F);text-shadow:0 0 90px rgba(224,145,63,.34)'}">${speedPct}%</div>`;
+        <div class="num p-big" style="${speedPending ? speedNumStyle : 'font-size:236px;color:var(--accent,#E0913F);text-shadow:0 0 90px rgba(224,145,63,.34)'}">${speedPct}%</div>`;
       repsValEl.textContent = '0';
       repsValEl.style.color = 'var(--recessive,#4C635C)';
       repsSubEl.textContent = 'counter reset at the new rung';
     } else {
-      speedCellEl.innerHTML = `<div class="num" style="${speedNumStyle}">${speedPct}%</div>`;
+      speedCellEl.innerHTML = `<div class="num p-big" style="${speedNumStyle}">${speedPct}%</div>`;
       repsValEl.textContent = String(repCount);
       repsValEl.style.color = 'var(--ink,#E8EEEB)';
       const remaining = ladder.remaining;
@@ -2135,6 +2225,8 @@ export function mount(el, payload) {
     clearTimeout(shiftPersistTimer);
     resizeObserver.disconnect();
     window.removeEventListener('resize', applyScale);
+    document.removeEventListener('visibilitychange', holdScreen);
+    if (wakeLock) { try { wakeLock.release(); } catch { /* already released */ } wakeLock = null; }
     unsubMidi();
     unsubDevices();
     unsubNotice();

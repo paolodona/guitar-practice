@@ -185,7 +185,7 @@ function rowHtml(row, number, canEdit) {
   if (row.needs_audio && row.readiness === null) {
     // No song.yaml at all yet -- nothing to link to, nothing measured.
     return `
-      <div class="row" style="background:none" data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}">
+      <div class="row row--na" style="background:none" data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}">
         <div class="mono num" style="font-size:13px;color:var(--ink-4,#5B6A64)">${number}</div>
         <div><div style="font-size:17px;font-weight:500;color:var(--ink-3,#6A7873)">${escapeHtml(row.title)}</div></div>
         <div style="display:flex;align-items:center;gap:9px">
@@ -497,11 +497,11 @@ function nextUpHtml(nextUp) {
     Math.round((1 - nextUp.reached) * 100)
   }% below target`;
   return `
-    <div style="flex:1;background:var(--surface,#131B19);border:1px solid var(--accent-dim,#8A5C29);
+    <div class="d-next" style="flex:1;background:var(--surface,#131B19);border:1px solid var(--accent-dim,#8A5C29);
                 border-radius:5px;padding:22px 26px;display:flex;align-items:center;gap:28px">
       <div style="flex-grow:1;display:flex;flex-direction:column;gap:5px">
         <div class="lbl" style="font-size:11px;color:var(--accent,#E0913F)">Next up</div>
-        <div style="font-size:29px;font-weight:600;letter-spacing:-.015em">${escapeHtml(nextUp.song_title)} &mdash; ${escapeHtml(nextUp.section_name)}</div>
+        <div class="d-next-title" style="font-size:29px;font-weight:600;letter-spacing:-.015em">${escapeHtml(nextUp.song_title)} &mdash; ${escapeHtml(nextUp.section_name)}</div>
         <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.04em">${speedNote}</div>
       </div>
       <a class="practise-btn" href="#/practice/${encodeURIComponent(nextUp.song_slug)}/${encodeURIComponent(nextUp.section_id)}">Practice</a>
@@ -694,11 +694,11 @@ function render(el, payload) {
   el.innerHTML = `
     <div class="ws-dash" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
                 display:flex;flex-direction:column;padding:34px 48px 30px">
-      <div style="display:flex;align-items:center;gap:36px;padding-bottom:22px;border-bottom:1px solid var(--line,#26302E)">
+      <div class="d-top" style="display:flex;align-items:center;gap:36px;padding-bottom:22px;border-bottom:1px solid var(--line,#26302E)">
         <div class="mono" style="font-size:14px;letter-spacing:.32em;font-weight:600">WOODSHED</div>
-        <div style="display:flex;gap:6px;align-items:center" data-pills>${pills}</div>
+        <div class="d-pills" style="display:flex;gap:6px;align-items:center" data-pills>${pills}</div>
         <button class="pill" data-new-setlist-toggle style="border:1px dashed var(--line,#26302E)">+ New setlist</button>
-        <div style="margin-left:auto;display:flex;align-items:center;gap:14px">
+        <div class="d-top-right" style="margin-left:auto;display:flex;align-items:center;gap:14px">
           <a href="#/share/${encodeURIComponent(currentSetlist)}" class="pill" data-share style="text-decoration:none;border:1px solid var(--line,#26302E)">${
             canEdit ? 'Share' : 'People'
           }${(currentRow(payload) || {}).member_count > 1 ? ` &middot; ${currentRow(payload).member_count}` : ''}</a>
@@ -715,9 +715,9 @@ function render(el, payload) {
       </div>
 
       ${noticeHtml((currentRow(payload) || {}).unseen_changes)}
-      <div style="display:flex;gap:14px;padding:22px 0 26px">
+      <div class="d-hero" style="display:flex;gap:14px;padding:22px 0 26px">
         ${nextUpHtml(payload.next_up)}
-        <div style="width:250px;display:flex;flex-direction:column;gap:10px">
+        <div class="d-side" style="width:250px;display:flex;flex-direction:column;gap:10px">
           <div style="flex:1;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;padding:14px 18px">
             ${weeksBlock}
           </div>
@@ -734,7 +734,7 @@ function render(el, payload) {
         </div>
       </div>
 
-      <div class="row" style="border-bottom:1px solid var(--line,#26302E);padding-top:0;padding-bottom:10px">
+      <div class="row d-head" style="border-bottom:1px solid var(--line,#26302E);padding-top:0;padding-bottom:10px">
         <div class="lbl" style="font-size:10px">#</div>
         <div></div>
         <div class="lbl" style="font-size:10px">Song</div>
@@ -747,7 +747,7 @@ function render(el, payload) {
       </div>
       <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit)).join('')}</div>
 
-      <div style="display:${canEdit ? 'flex' : 'none'};gap:8px;align-items:center;padding:14px 12px 0">
+      <div class="d-add" style="display:${canEdit ? 'flex' : 'none'};gap:8px;align-items:center;padding:14px 12px 0">
         <form data-add-song style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <label class="pill" style="border:1px dashed var(--line,#26302E);cursor:pointer;max-width:220px;overflow:hidden">
             <span data-file-label style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Choose audio file&hellip;</span>
@@ -765,7 +765,7 @@ function render(el, payload) {
         </form>
       </div>
 
-      <div style="margin-top:auto;padding-top:18px;display:flex;justify-content:space-between">
+      <div class="d-foot" style="margin-top:auto;padding-top:18px;display:flex;justify-content:space-between">
         <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${payload.rows.length} SONGS IN THIS SETLIST &middot; ${playingTimeLabel(payload.total_duration_s).toUpperCase()} PLAYING TIME</div>
         <div style="display:flex;align-items:center;gap:22px">
           ${canEdit ? '<button class="link-btn" data-delete-setlist>Delete this setlist</button>' : ''}

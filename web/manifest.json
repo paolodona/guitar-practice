@@ -1,0 +1,10 @@
+{
+  "name": "Woodshed",
+  "short_name": "Woodshed",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0C1211",
+  "theme_color": "#0C1211",
+  "icons": [{ "src": "/web/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
