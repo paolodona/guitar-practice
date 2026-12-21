@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import shutil
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -17,6 +19,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from woodshed.hosted.app import create_app
 from woodshed.hosted.auth.google import TOKEN_URL, GoogleOidc
@@ -98,13 +101,32 @@ def google() -> FakeGoogle:
     return FakeGoogle()
 
 
+@pytest.fixture(scope="session")
+def _migrated_template(tmp_path_factory) -> Path:
+    """Run the migrations ONCE per session; every test copies the resulting file."""
+    path = tmp_path_factory.mktemp("template") / "practice.db"
+    eng = make_engine(path)
+    migrate(eng)
+    with eng.connect() as conn:  # fold the WAL into the main file so a plain copy is whole
+        conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    eng.dispose()
+    return path
+
+
 @pytest.fixture
-def engine(tmp_path_factory):
+def engine(tmp_path_factory, _migrated_template):
     """A file-backed database with real, separate connections -- as production has."""
     # (The old in-memory StaticPool shared ONE connection across the test thread and the
-    # render/analysis/live worker threads, which raced intermittently under load.)
-    eng = make_engine(tmp_path_factory.mktemp("db") / "practice.db")
-    migrate(eng)
+    # render/analysis/live worker threads, which raced intermittently under load. Running
+    # alembic per test on a file then doubled the suite time, hence the template copy.)
+    path = tmp_path_factory.mktemp("db") / "practice.db"
+    shutil.copyfile(_migrated_template, path)
+    eng = make_engine(path)
+
+    @event.listens_for(eng, "connect")
+    def _fast(dbapi_conn, _record):  # tests only: no fsync per commit
+        dbapi_conn.execute("PRAGMA synchronous=OFF")
+
     yield eng
     eng.dispose()
 

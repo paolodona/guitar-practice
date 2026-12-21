@@ -57,7 +57,7 @@ gx100 = ["mido>=1.3", "python-rtmidi>=1.5"]
 dev = []
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "pytest-xdist", "ruff"]
 # Local-machine-only. Docker uses `uv sync --frozen --no-default-groups`.
 local = [
     "demucs>=4.0.1",
@@ -93,6 +93,8 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "agent/tests"]
+# Parallel by file: the suite is ~2000 small tests and the quality gate has a time budget.
+addopts = "-n auto --dist loadfile"
 pythonpath = ["src"]
 markers = [
     "needs_rubberband: requires the rubberband CLI binary on PATH (select with -m, not -k)",

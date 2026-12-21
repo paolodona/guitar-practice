@@ -24,6 +24,7 @@ from uuid import uuid4
 import numpy as np
 from fastapi import Response
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from woodshed import beats as beats_module
@@ -137,11 +138,20 @@ def encode_proxy(src: Path, dest: Path) -> None:
 
 
 def _register(db: Session, key: str, kind: str, sha256: str, data_dir: Path, path: Path) -> None:
-    if db.get(CacheEntry, key) is None:
-        db.add(CacheEntry(key=key, kind=kind, blob_sha256=sha256,
-                          rel_path=path.relative_to(data_dir).as_posix(),
-                          bytes=path.stat().st_size))
+    """Index a cache file. Idempotent AND race-safe: the render worker and a request that finds
+    the finished file on disk both register it, each having seen "no row yet", and the loser
+    of the insert must not fail a render that worked."""
+    if db.get(CacheEntry, key) is not None:
+        return
+    db.add(CacheEntry(key=key, kind=kind, blob_sha256=sha256,
+                      rel_path=path.relative_to(data_dir).as_posix(),
+                      bytes=path.stat().st_size))
+    try:
         db.commit()
+    except IntegrityError:
+        db.rollback()  # another thread indexed the same key first: same file, same row
+        if db.get(CacheEntry, key) is None:
+            raise  # not the race we expected (e.g. a missing blob): do not hide it
 
 
 def _publish(dest: Path, write) -> None:

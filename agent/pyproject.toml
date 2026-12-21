@@ -18,8 +18,22 @@ dependencies = [
 [project.scripts]
 practice-agent = "practice_agent.cli:main"
 
+[project.optional-dependencies]
+# The GX-100 driver's hardware dependencies. The driver also needs `gx100lab` (the sibling gx100
+# repo's light core, `gx100lab.device`), which is installed from the owner's checkout and is
+# deliberately NOT listed here: a tracked pyproject cannot hold a machine-specific path. See
+# README.md ("gx100 driver") for the exact command. Both are imported lazily, so the agent core
+# and its tests need neither.
+gx100 = [
+    "mido>=1.3",
+    "python-rtmidi>=1.5",
+]
+
 # Drivers register under the entry-point group "practice_agent.drivers" (see drivers/base.py).
-# The gx100 driver (docs/09 task 5.4) is deliberately not part of this package.
+# The target is a factory: without the [gx100] extra it raises a one-line install hint, which the
+# registry prints before carrying on without this driver.
+[project.entry-points."practice_agent.drivers"]
+gx100 = "practice_agent.drivers.gx100:load"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/practice_agent"]
