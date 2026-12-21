@@ -16,7 +16,7 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 assert.match(html, /\/web\/mobile\.css/, 'index.html must load mobile.css');
 assert.match(html, /viewport-fit=cover/);
 // every practice control keeps a touch-sized target
-assert.match(css, /\.compact \.stepper-btn \{ width: 46px/);
+assert.match(css, /\.p-sheet \.stepper-btn \{ width: 48px/, "transpose stepper is thumb-sized in the settings sheet");
 assert.match(css, /\.p-navbtn \{ min-height: 44px/);
 console.log('ok');
 
