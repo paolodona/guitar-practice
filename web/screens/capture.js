@@ -60,6 +60,7 @@ import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { viewX, positionAt } from '../timeline.js';
 import { createEngine } from '../player.js';
 import { confirmDialog } from '../confirm.js';
+import { go } from '../nav.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
 
 const POLL_MS = 300;
@@ -1049,7 +1050,7 @@ export function mount(el, payload) {
   const body = el.querySelector('[data-body]');
   const liveEl = el.querySelector('[data-live]');
   const reviewEl = el.querySelector('[data-review]');
-  el.querySelector('[data-back]').addEventListener('click', () => { location.hash = '#/'; });
+  el.querySelector('[data-back]').addEventListener('click', () => { go('#/'); });
   let liveCleanup = null;
   let reviewCleanup = null;
   const liveCancelled = { current: false };

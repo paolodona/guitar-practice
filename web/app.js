@@ -51,6 +51,7 @@
  */
 
 import { attach } from './keys.js';
+import { linkClickHandler } from './nav.js';
 import { api, toSignIn } from './api.js';
 import { connect as connectLive } from './live.js';
 import { start as startDevices, capabilities as deviceCapabilities, mergeCapabilities } from './devices.js';
@@ -428,6 +429,9 @@ export async function start() {
   // commits reaches whichever screen is open. It reconnects on its own; no WebSocket (or a
   // refused one) only means no live updates, never a broken page.
   if (typeof WebSocket !== 'undefined') connectLive();
+  // Every in-app link replaces the history entry instead of adding one: Chrome for Android's
+  // back-gesture screenshot on each new entry freezes the phone between screens (web/nav.js).
+  document.addEventListener('click', linkClickHandler());
   window.addEventListener('hashchange', () => {
     route();
   });

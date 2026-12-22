@@ -20,6 +20,7 @@ import { get, post, patch, del } from '../app.js';
 import { confirmDialog, withConfirm, withAffected } from '../confirm.js';
 import { overrideBody } from '../overrides.js';
 import { onSetlistChanged } from '../live.js';
+import { go } from '../nav.js';
 import { barHtml, escapeHtml } from '../ui.js';
 
 export const PRIVACY_NOTE = 'Everyone in this setlist sees the same songs in the same order. '
@@ -260,7 +261,7 @@ export function mount(el, payload) {
         if (!ok) return;
         try {
           await del(path(`/members/${encodeURIComponent(me.user_id)}`));
-          location.hash = '#/';
+          go('#/');
         } catch (err) {
           state.error = (err && err.message) || 'Could not leave';
           render();
@@ -290,7 +291,7 @@ export function mount(el, payload) {
   const unsubscribe = onSetlistChanged((event) => {
     if (event.setlist_id !== setlistId) return;
     // A 404 here means the setlist is gone or I was removed: nothing left to show.
-    reload().catch(() => { location.hash = '#/'; });
+    reload().catch(() => { go('#/'); });
   });
 
   render();

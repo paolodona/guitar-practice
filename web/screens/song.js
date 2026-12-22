@@ -155,6 +155,7 @@ import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange } from '../gx100.js';
 import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, listPatches, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 import { knownRecordingTuning, playsInLabel } from '../tuning.js';
 import { newSectionKey } from '../ids.js';
+import { go } from '../nav.js';
 import {
   isPhone, orderSections, sectionListHtml, editFormHtml, wireEditForm, songMenuHtml,
   createOverlays, openWizard,
@@ -504,7 +505,7 @@ export function mount(el, payload) {
     const sheet = overlays.openSheet('Song settings', songMenuHtml({ owned: payload.owned }));
     sheet.querySelector('[data-history]').addEventListener('click', () => {
       overlays.closeAny();
-      location.hash = `#/progress/${encodeURIComponent(slug)}`;
+      go(`#/progress/${encodeURIComponent(slug)}`);
     });
     sheet.querySelector('[data-close]').addEventListener('click', () => overlays.closeAny());
     sheet.querySelector('[data-del-song]')?.addEventListener('click', async () => {
@@ -512,7 +513,7 @@ export function mount(el, payload) {
         const out = await deleteSong({ songId: slug, title: payload.title, get, del });
         if (out.cancelled) return;
         overlays.closeAny();
-        location.hash = '#/';
+        go('#/');
       } catch (err) {
         await alertDialog({ title: 'Not deleted', body: deleteSongErrorText(err, payload.title) });
       }
@@ -1085,7 +1086,7 @@ export function mount(el, payload) {
   }
   listEl.addEventListener('click', (e) => {
     const practice = e.target.closest('[data-practice]');
-    if (practice) { location.hash = practiceHref(practice.dataset.practice); return; }
+    if (practice) { go(practiceHref(practice.dataset.practice)); return; }
     const edit = e.target.closest('[data-edit]');
     if (edit) { openEdit(edit.dataset.edit); return; }
     const pick = e.target.closest('[data-select]');
@@ -1098,7 +1099,7 @@ export function mount(el, payload) {
       save: (partial) => patchSection(sec.id, partial),
       remove: async () => { if (await deleteSection(sec.id)) close?.(); },
       changeRange: () => openRangeWizard(sec.id),
-      practice: () => { overlays.closeAny(); location.hash = practiceHref(sec.id); },
+      practice: () => { overlays.closeAny(); go(practiceHref(sec.id)); },
       close,
       onAdvancedToggle: (open) => { advancedOpen = open; },
     };

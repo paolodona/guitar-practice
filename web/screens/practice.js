@@ -110,6 +110,7 @@
  */
 import { get, post, put, currentSetlist } from '../app.js';
 import { newRepId } from '../ids.js';
+import { go } from '../nav.js';
 import { isCompact } from '../layout.js';
 import { knownRecordingTuning } from '../tuning.js';
 import { onSetlistChanged } from '../live.js';
@@ -1457,7 +1458,7 @@ export function mount(el, payload) {
       <button type="button" class="p-tab${tab === 'songs' ? ' on' : ''}" data-tab="songs">Songs</button></div>`;
     const body = openSheet(tabs, tab === 'sections' ? sectionRowsHtml() : songRowsHtml(songs));
     sheetHost.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', () => openPicker(t.dataset.tab)));
-    body.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { closeSheet(); location.hash = b.dataset.go; }));
+    body.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { closeSheet(); go(b.dataset.go); }));
   }
   root.querySelector('[data-pick]').addEventListener('click', () => openPicker('sections'));
   const ctlCol = root.querySelector('.p-ctl-col');
@@ -2162,7 +2163,7 @@ export function mount(el, payload) {
     const idx = ordered.findIndex((s) => s.id === section.id);
     if (idx === -1) return;
     const next = ordered[(idx + dir + ordered.length) % ordered.length];
-    location.hash = `#/practice/${encodeURIComponent(payload.slug)}/${encodeURIComponent(next.id)}`;
+    go(`#/practice/${encodeURIComponent(payload.slug)}/${encodeURIComponent(next.id)}`);
   }
 
   renderAll();
