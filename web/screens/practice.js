@@ -158,6 +158,11 @@ export function tuningCaption(recordingTuning, shift) {
   return recordingTuning ? `TUNING ${String(recordingTuning).toUpperCase()} · ${moved}` : moved;
 }
 
+/** "Title · Artist", or just the title: an artist is optional, and the link used to print "null". */
+export function songLinkLabel(title, artist) {
+  return artist ? `${title} \u00b7 ${artist}` : String(title);
+}
+
 function secPerBeat(tempo) { return 60 / tempo.bpm; }
 
 /**
@@ -1259,7 +1264,7 @@ export function mount(el, payload) {
           <div class="p-links">
             ${payload.setlist ? `<a class="p-setlist-link" href="#/" title="Back to ${escapeHtml(payload.setlist.name)}"
                >${escapeHtml(payload.setlist.name)}</a><span class="p-dot">&middot;</span>` : ''}
-            <a class="p-song-link" href="#/song/${encodeURIComponent(payload.slug)}">${escapeHtml(payload.title)} &middot; ${escapeHtml(payload.artist)}</a>
+            <a class="p-song-link" href="#/song/${encodeURIComponent(payload.slug)}">${escapeHtml(songLinkLabel(payload.title, payload.artist))}</a>
           </div>
           <div class="mono p-crumb" data-breadcrumb></div>
         </div>

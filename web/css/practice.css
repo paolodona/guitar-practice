@@ -44,11 +44,13 @@
 .p-bar-back, .p-bar-more { flex: none; width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--line, #26302E); background: none;
   color: var(--ink-2, #9CAAA4); font-size: 24px; line-height: 42px; text-align: center; text-decoration: none; cursor: pointer; padding: 0; }
 .p-bar-back:hover, .p-bar-more:hover { color: var(--ink, #E8EEEB); border-color: var(--ink-3, #6A7873); }
-.p-bar-title { flex: 1; min-width: 0; height: 44px; padding: 0 6px; border: none; background: none; text-align: left; color: var(--ink, #E8EEEB);
+/* min-height, not height: a wide screen's name is up to 40px, and a fixed 44px box squeezed the
+   name and the sub line on top of each other (2026-12-22) */
+.p-bar-title { flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; border: none; background: none; text-align: left; color: var(--ink, #E8EEEB);
   font-family: inherit; cursor: pointer; display: flex; flex-direction: column; justify-content: center; }
-.p-bar-name { font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-bar-name { flex: none; font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-bar-name i { font-style: normal; font-size: 12px; color: var(--ink-3, #6A7873); }
-.p-bar-sub { font-size: 12px; color: var(--ink-3, #6A7873); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-bar-sub { flex: none; font-size: 12px; color: var(--ink-3, #6A7873); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-bar-sub b { font-weight: 500; color: var(--accent, #E0913F); }
 .p-bar-sub b.p-state--good { color: var(--good, #5FA88F); }
 /* The "? Shortcuts" button is for a keyboard; a phone has none (docs/11 A). The settings sheet

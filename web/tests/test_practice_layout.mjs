@@ -127,7 +127,7 @@ test('the copy that depends on the layout is redrawn when the window crosses the
   assert.match(code, /window\.removeEventListener\('resize', onLayoutChange\)/);
 });
 
-const { tuningCaption } = await import('../screens/practice.js');
+const { tuningCaption, songLinkLabel } = await import('../screens/practice.js');
 
 test('no transpose stepper on the practice screen: it is the song\'s, set on the song page (2026-12-22)', () => {
   for (const gone of ['data-shift-minus', 'data-shift-plus', 'data-shift-val']) {
@@ -146,6 +146,22 @@ test('tuningCaption: a recording with no tuning (it is optional) does not break 
   assert.equal(tuningCaption(null, 0), 'NOT TRANSPOSED');
   assert.equal(tuningCaption(undefined, 3), 'TRANSPOSED +3');
   assert.equal(tuningCaption('', -2), 'TRANSPOSED -2');
+});
+
+test('the song link drops a missing artist instead of printing "null" (2026-12-22)', () => {
+  assert.equal(songLinkLabel('Tutti in Fila', null), 'Tutti in Fila');
+  assert.equal(songLinkLabel('Tutti in Fila', ''), 'Tutti in Fila');
+  assert.equal(songLinkLabel('Snow', 'Red Hot Chili Peppers'), 'Snow \u00b7 Red Hot Chili Peppers');
+  assert.match(code, /\$\{escapeHtml\(songLinkLabel\(payload\.title, payload\.artist\)\)\}/);
+});
+
+test('the bar title grows with its name on a wide screen: no fixed height to squeeze the two lines together (2026-12-22)', () => {
+  const { base, wide } = split(css);
+  assert.match(base, /\.p-bar-title \{[^}]*min-height: 44px/, 'still a 44px tap target');
+  assert.ok(!/\.p-bar-title \{[^}]*[^-]height: 44px/.test(base), 'no fixed height');
+  assert.match(base, /\.p-bar-name \{[^}]*flex: none/, 'the name is never shrunk under its line height');
+  assert.match(base, /\.p-bar-sub \{[^}]*flex: none/);
+  assert.ok(!/\.p-bar-title \{[^}]*[^-]height:/.test(wide));
 });
 
 if (failures) process.exit(1);
