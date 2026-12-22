@@ -3,6 +3,7 @@ tests; family/invite/allowlist cases dropped, sign-up is open, `return_to` added
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
@@ -166,7 +167,10 @@ def test_no_google_token_reaches_the_client(client, google) -> None:
     res = google.sign_in(client)
     blob = res.text + str(dict(res.headers)) + str(dict(client.cookies))
     assert google.ID_TOKEN_MARK not in blob and "ACCESS-TOKEN-MARK" not in blob
-    assert "eyJ" not in blob  # no JWT anywhere
+    # No JWT anywhere. A JWT's header and payload are both base64 JSON, so it always reads
+    # "eyJ...eyJ"; a bare "eyJ" also turns up by chance in the random session cookie (about
+    # 1 run in 6000; it failed that way on 2026-12-22), and that cookie has no dot in it.
+    assert not re.search(r"eyJ[\w-]*\.eyJ", blob)
 
 
 def test_session_slides_at_most_once_an_hour(client, engine, google) -> None:
