@@ -259,7 +259,9 @@ def test_an_overflow_is_reflected_in_status_before_stop(
     monkeypatch.setattr(capture_runner_module, "capture", fake)
     runner = _runner()
     runner.start(repo, device=FAKE_DEVICE)
-    time.sleep(0.02)
+    # Wait for the worker thread to report it, not a guessed 20 ms: that failed on a loaded
+    # machine (two pytest runs at once, 2026-12-22).
+    _wait_until(lambda: runner.status()["overflowed"], timeout_s=5.0)
 
     assert runner.status()["overflowed"] is True
 
@@ -298,9 +300,8 @@ def test_a_fresh_start_succeeds_after_a_previous_run_errored(
     monkeypatch.setattr(capture_runner_module, "capture", failing)
     runner = _runner()
     runner.start(repo, device=FAKE_DEVICE)
-    deadline = time.monotonic() + 2.0
-    while runner.status()["running"] and time.monotonic() < deadline:
-        time.sleep(0.005)
+    # Wait for the error itself, not only for "not running": failed under load (2026-12-22).
+    _wait_until(lambda: runner.status()["error"] is not None, timeout_s=5.0)
     assert runner.status()["error"] == "boom"
 
     monkeypatch.setattr(capture_runner_module, "capture", _blocking_fake_capture([]))
@@ -325,7 +326,11 @@ def test_stop_terminates_a_worker_wedged_past_stop_event_and_recovers_the_scratc
     monkeypatch.setattr(capture_runner_module, "capture", _wedged_fake_capture(scratch_samples))
     runner = _runner(join_timeout_s=0.05)
     runner.start(repo, device=FAKE_DEVICE)
-    time.sleep(0.02)
+    # The fake must have written its scratch samples before stop() recovers them: wait for the
+    # file, not a guessed 20 ms (the same race the tests above had under load).
+    scratch = repo.capture_dir / SCRATCH_FILENAME
+    _wait_until(lambda: scratch.is_file() and scratch.stat().st_size == scratch_samples.nbytes,
+                timeout_s=5.0)
 
     status = runner.stop()
 
