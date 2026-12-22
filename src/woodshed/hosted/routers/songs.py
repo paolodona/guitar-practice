@@ -13,6 +13,7 @@ speed and readiness, and `shift` resolved member override > entry default > deri
 from __future__ import annotations
 
 import mimetypes
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -326,9 +327,16 @@ def song_payload(db: Session, user: User, song: Song, setlist_id: str | None = N
         for s in domain_song.sections]})
     readiness = practice.song_readiness(scaled, reps, domain_song.practice)
 
+    # Each section's own progress, the song list's measure per section (2026-12-22): reached
+    # against the same scaled target the readiness above uses, when it was last played, and
+    # whether it is going rusty. Derived from my ledger per request, never stored.
+    now = datetime.now(UTC)
+    scaled_by_id = {s.id: s for s in scaled.sections}
     section_payloads = []
     for section in spans:
         speed, banked = _resume(reps, domain_song, section)
+        measured = scaled_by_id[section.id]
+        last = ledger.last_practised(reps, domain_song.slug, section.id)
         section_payloads.append({
             **section.model_dump(mode="json"),
             "lane": lanes[section.id],
@@ -336,6 +344,9 @@ def song_payload(db: Session, user: User, song: Song, setlist_id: str | None = N
             "starting_speed_pct": speed,
             "clean_at_speed": banked,
             "default_start_speed": default_start_speed(section),
+            "reached": practice.reached(reps, scaled, measured, domain_song.practice),
+            "last_practised": last.isoformat() if last else None,
+            "is_cold": practice.is_cold(reps, scaled, measured, now=now),
         })
 
     sha = song.blob_sha256

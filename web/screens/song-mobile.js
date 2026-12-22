@@ -28,7 +28,7 @@
 import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { drawGrid, sizeCanvas, viewX, positionAt, slicePeaksToWindow, snapToGrid } from '../timeline.js';
 import { createEngine } from '../player.js';
-import { escapeHtml } from '../ui.js';
+import { escapeHtml, relativeLabel } from '../ui.js';
 
 // The app's one breakpoint (web/layout.js), re-exported for song.js and the tests.
 export { PHONE_QUERY, isPhone } from '../layout.js';
@@ -78,19 +78,39 @@ export function selectOptions(presets, current, fmt = (v) => String(v)) {
   return values.map((v) => `<option value="${v}"${v === current ? ' selected' : ''}>${fmt(v)}</option>`).join('');
 }
 
-/** "bars 17.1–25.1 · " with a tempo, '' without (no invented bar numbers). */
-function barsCaption(s, tempo) {
-  return tempo && tempo.bpm > 0 ? `bars ${barBeat(s.start_s, tempo)}&ndash;${barBeat(s.end_s, tempo)} · ` : '';
+/** How long a section is, for the list: "45 s", "3 min 22 s", "3 min". Rounded to whole seconds
+ *  before splitting, so 59.6 s is "1 min", never "60 s". */
+export function durationLabel(seconds) {
+  const t = Math.round(Math.max(0, seconds));
+  const m = Math.floor(t / 60);
+  const sec = t % 60;
+  if (!m) return `${sec} s`;
+  return sec ? `${m} min ${sec} s` : `${m} min`;
 }
+
+/** A section's progress, the song list's way (dashboard.js rowView): "Not started" when my ledger
+ *  has no rep of it -- an empty 0% bar reads as "tried and failed" -- otherwise the up-to-speed
+ *  bar (`reached`, practice.reached, from the server), when it was last played, and "getting
+ *  rusty" for one learned and left for two weeks. */
+function progressHtml(s) {
+  if (!s.last_practised && !(s.reached > 0)) return '<span class="s-prog s-prog--none">Not started</span>';
+  const pct = Math.round((s.reached ?? 0) * 100);
+  const when = relativeLabel(s.last_practised);
+  return `<span class="s-prog"><span class="s-track"><span class="s-fill${pct >= 100 ? ' s-fill--done' : ''}" style="width:${Math.min(100, pct)}%"></span></span><span class="s-pct">${pct}%</span>${
+    when ? `<span class="s-when">${when}</span>` : ''}${
+    s.is_cold ? '<span class="ui-badge d-rusty" title="Learned, but not played in 2 weeks">getting rusty</span>' : ''}</span>`;
+}
+
+const PLAY_ICON = '<svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M2 1.5v15l13-7.5z" fill="currentColor"/></svg>';
 
 export const EMPTY_LIST_HTML = '<div class="s-empty" data-empty>No sections yet. Use <b>+ Add section</b> to mark the part you want to loop.</div>';
 
 /**
  * The section list: one row per section, nested ones indented by depth. The row's own name is a
- * button that SELECTS it (on a wide screen that is the lane tile and the waveform box too);
- * Practice is its own button. There is no Edit button (Paolo, 2026-12-22): a section is edited
- * from the practice screen's gear, where you find out it needs editing. `selectedId`'s row
- * carries aria-current="true".
+ * button that SELECTS it (on a wide screen that is the lane tile and the waveform box too); under
+ * the name, how long it is (not its bars: 2026-12-22) and its progress, so you can see at a glance
+ * where to practise next. Practice is a rounded-square play button. There is no Edit button: a
+ * section is edited from the practice screen's gear. `selectedId`'s row carries aria-current.
  */
 export function sectionListHtml(sections, tempo, selectedId = null) {
   if (!sections.length) return EMPTY_LIST_HTML;
@@ -101,9 +121,10 @@ export function sectionListHtml(sections, tempo, selectedId = null) {
       <div class="ui-row s-row" data-row="${id}" aria-current="${s.id === selectedId ? 'true' : 'false'}"${depth ? ` style="padding-left:${depth * 14}px"` : ''}>
         <button type="button" class="ui-row-main s-row-main" data-select="${id}">
           <span class="ui-row-name">${escapeHtml(s.name)}</span>
-          <span class="ui-row-sub mono">${barsCaption(s, tempo)}${clock(s.start_s)}&ndash;${clock(s.end_s)}</span>
+          <span class="ui-row-sub s-dur">${durationLabel(s.end_s - s.start_s)}</span>
+          ${progressHtml(s)}
         </button>
-        <button type="button" class="ui-btn ui-btn--primary" data-practice="${id}">&#9654; Practice</button>
+        <button type="button" class="ui-btn ui-btn--primary s-play" data-practice="${id}" aria-label="Practice ${escapeHtml(s.name)}">${PLAY_ICON}</button>
       </div>`;
   }).join('');
 }

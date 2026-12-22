@@ -50,7 +50,8 @@
  *    header; it took until Phase 1's F1 for a real setlist to exist to
  *    name, and until now for the payload to carry its name.
  *
- * 2. The transpose stepper is fully interactive and drives the engine live
+ * 2. Transpose (the -/= keys and a pedal here; its stepper is on the song page since
+ *    2026-12-22, transpose being one value per song) drives the engine live
  *    (`engine.setSemitones`). Persistence (Phase 1, F3) is conditional on
  *    setlist context existing at all: with no "current setlist" (see
  *    app.js's `currentSetlist()` — a per-viewer localStorage preference,
@@ -146,7 +147,7 @@ function keyLabel(k) { return KEY_LABELS[k] ?? k.toUpperCase(); }
 export { isCompact };
 
 /**
- * The small caption under the transpose stepper. The recording's tuning is optional (docs/11 A),
+ * The small caption under the playback controls: what the song is transposed to (set on the song page). The recording's tuning is optional (docs/11 A),
  * so with none set this only says how far the audio is moved -- it used to call
  * `.toUpperCase()` on it unconditionally, which would have thrown inside mount().
  * @param {string|null|undefined} recordingTuning
@@ -1277,14 +1278,6 @@ export function mount(el, payload) {
                 <button class="stepper-btn p-toggle" data-guitar-toggle aria-pressed="false"></button>
               </div>
             </div>
-            <div class="p-ctl">
-              <div class="lbl p-ctl-lbl">Transpose</div>
-              <div class="p-ctl-box">
-                <button class="stepper-btn" data-shift-minus aria-label="Transpose down">&minus;</button>
-                <div class="mono num p-shift-val" data-shift-val></div>
-                <button class="stepper-btn" data-shift-plus aria-label="Transpose up">+</button>
-              </div>
-            </div>
           </div>
           <div class="mono p-tuning" data-tuning-caption></div>
         </div>
@@ -1354,7 +1347,6 @@ export function mount(el, payload) {
 
   const barStateEl = root.querySelector('[data-bar-state]');
   const breadcrumbEl = root.querySelector('[data-breadcrumb]');
-  const shiftValEl = root.querySelector('[data-shift-val]');
   const tuningCaptionEl = root.querySelector('[data-tuning-caption]');
   const guitarToggleEl = root.querySelector('[data-guitar-toggle]');
   const metronomeToggleEl = root.querySelector('[data-metronome-toggle]');
@@ -1474,7 +1466,7 @@ export function mount(el, payload) {
   root.querySelector('[data-settings]').addEventListener('click', openSettings);
 
   // ---- the gear: ONE sheet for everything about this section (Paolo, 2026-12-22) ----
-  // Playback (metronome, instrument only, transpose: the header's own controls, moved in and back
+  // Playback (metronome, instrument only: the header's own controls, moved in and back
   // so there is one set of buttons) and the section itself (name, start/end with its exact
   // seconds and snap, the practice ladder, Delete in red). It used to be two places -- this
   // sheet, and an Edit button back on the song page's list -- and a riff that kept resuming at
@@ -1655,13 +1647,14 @@ export function mount(el, payload) {
   // This screen wants the pedal: the server relays raw input to the tab that claimed it last.
   const releaseInput = claimInput();
 
-  // ---- transpose stepper ----
+  // No transpose stepper here (2026-12-22): transpose is the song's, one value for every section,
+  // so it is set on the song page; the caption under these controls still says what it is, and
+  // the -/= keys and a pedal still reach it.
+  // ---- help button ----
   // The visible way into the shortcuts list (docs/11 A): the same 'help' action the ? key and
   // a pedal reach, never a private toggle. Wide screens only -- css/practice.css hides it on a
   // phone, where there is no keyboard; the gear's settings sheet lists the shortcuts there instead.
   root.querySelector('[data-help-btn]').addEventListener('click', () => dispatch('help', 'ui'));
-  root.querySelector('[data-shift-minus]').addEventListener('click', () => dispatch('transpose_down', 'ui'));
-  root.querySelector('[data-shift-plus]').addEventListener('click', () => dispatch('transpose_up', 'ui'));
 
   // ---- "Guitar only" toggle (Phase 1.5, S3) ----
   if (guitarToggleEl) guitarToggleEl.addEventListener('click', toggleGuitarOnly);
@@ -1758,8 +1751,6 @@ export function mount(el, payload) {
       : '';
     breadcrumbEl.textContent = `${ancestorNote}BARS ${barBeatLabel(section.start_s, payload.tempo)}–${barBeatLabel(section.end_s, payload.tempo)}`;
 
-    shiftValEl.textContent = `${shift > 0 ? '+' : ''}${shift}`;
-    shiftValEl.style.color = shift === 0 ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
     tuningCaptionEl.textContent = tuningNote();
 
     // The big number is the TARGET -- what was pressed -- and it is drawn

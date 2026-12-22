@@ -434,6 +434,29 @@ def test_an_unset_start_is_the_default_85_whole_song_60_section_and_never_stored
     assert riff["start_speed"] is None and riff["default_start_speed"] == 60.0
 
 
+def test_each_section_carries_its_own_progress_derived_from_my_ledger(world) -> None:
+    """2026-12-22: the song screen's list shows each section's progress the way the song list
+    shows each song's -- `practice.reached` (best sustained speed over target), when it was last
+    played, and whether it is getting rusty. Derived per request, never stored."""
+    sid = add_song(world.engine, world.ada)
+    add_setlist(world.engine, world.ada, sid, members=[world.bo])
+    add_section(world.engine, world.ada, sid, "solo", 10, 30, start_speed=50.0)
+    add_section(world.engine, world.ada, sid, "riff", 30, 40)
+    for _ in range(3):
+        add_rep(world.engine, world.ada, sid, "solo", 80, t="2026-12-01T10:00:00Z")
+    by = {s["id"]: s for s in world.client.get(f"{API}/{sid}").json()["sections"]}
+    assert by["solo"]["reached"] == 0.8
+    assert by["solo"]["last_practised"].startswith("2026-12-01T10:00:00")
+    assert by["solo"]["is_cold"] is False, "0.8 is not above the 0.8 rusty threshold"
+    assert by["riff"]["reached"] == 0.0 and by["riff"]["last_practised"] is None
+    assert by["riff"]["is_cold"] is False
+    # Bo's sections, Bo's ledger: none of Ada's reps show up for him.
+    add_section(world.engine, world.bo, sid, "solo", 10, 30)
+    world.as_("bo@example.com")
+    [his] = world.client.get(f"{API}/{sid}").json()["sections"]
+    assert his["reached"] == 0.0 and his["last_practised"] is None
+
+
 def test_ladder_settings_are_each_persons_own(world) -> None:
     """Marzio's Start and Reps are his: the same song in a shared setlist, each with their own."""
     sid = add_song(world.engine, world.ada)

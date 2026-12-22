@@ -44,6 +44,19 @@
 }
 .s-row-main .ui-row-name { font-size: 17px; font-weight: 600; }
 .s-row-main .ui-row-sub { font-size: 11.5px; letter-spacing: .03em; }
+.s-row-main .s-dur { font-size: 13px; letter-spacing: 0; color: var(--ink-3); }
+/* progress, the song list's bar per section (css/dashboard.css .d-track) */
+.s-prog { display: flex; align-items: center; gap: 8px; margin-top: 6px; max-width: 22rem; font-size: 12.5px; color: var(--ink-3); }
+.s-prog--none { display: block; }
+.s-track { display: block; flex: 1; height: 6px; border-radius: 3px; background: var(--hairline); overflow: hidden; }
+.s-fill { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
+.s-fill--done { background: var(--good); }
+.s-pct { flex: none; min-width: 2.6em; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.s-when { flex: none; }
+/* Practice: a rounded square with a play triangle, no word */
+.s-row .s-play { flex: none; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center; }
+.s-play svg { margin-left: 3px; }
 .s-empty { padding: 22px 4px; color: var(--ink-3); font-size: 15px; line-height: 1.5; }
 
 /* ---------------------------------------------------------------- the edit form (sheet or inline) */

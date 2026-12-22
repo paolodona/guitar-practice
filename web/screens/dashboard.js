@@ -91,25 +91,8 @@ import {
 import { onSetlistChanged, onReconnect } from '../live.js';
 import { noticeView, seenVersionFor, withoutUnseen, liveAction } from '../changed-notice.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
-import { escapeHtml } from '../ui.js';
+import { escapeHtml, relativeLabel } from '../ui.js';
 
-/** Days since *iso* (a last_practised timestamp), or null if never. */
-function daysSince(iso) {
-  if (!iso) return null;
-  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
-}
-
-/** "today" / "yesterday" / "N days" / "N weeks" -- matches the artboard's
- * examples (design/Dashboard.dc.html: "yesterday", "16 days", "4 days"). */
-function relativeLabel(iso) {
-  const days = daysSince(iso);
-  if (days === null) return null;
-  if (days === 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 14) return `${days} days`;
-  const weeks = Math.floor(days / 7);
-  return `${weeks} week${weeks === 1 ? '' : 's'}`;
-}
 
 /** Seconds as "1h 32m" (or "45m" under an hour) -- the footer's playing-time
  * figure, summed server-side over this setlist's bound songs only. */

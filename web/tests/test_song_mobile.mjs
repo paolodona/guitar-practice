@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   fmtTime, barBeat, sectionListHtml, editFormHtml, editFieldPatch, songMenuHtml, EMPTY_LIST_HTML,
-  orderSections, editChangesPlayback,
+  orderSections, editChangesPlayback, durationLabel,
 } from '../screens/song-mobile.js';
 import { NO_SELECTION_HTML } from '../screens/song.js';
 import { EMPTY_LANES_HINT } from '../sections.js';
@@ -53,7 +53,7 @@ test('a tap on the phone wizard never creates anything by itself: song-mobile.js
   assert.ok(/attachCreateHandler\(laneRoot, view\(\)/.test(song));
 });
 
-test('section list: a row per section, indented by depth, with Practice only, selection marked', () => {
+test('section list: a row per section, indented by depth, a play button, selection marked', () => {
   const html = sectionListHtml(SECTIONS, tempo, 'solo');
   assert.equal((html.match(/data-row=/g) || []).length, 3);
   assert.match(html, /data-row="solo" aria-current="true" style="padding-left:14px"/);
@@ -61,13 +61,55 @@ test('section list: a row per section, indented by depth, with Practice only, se
   assert.match(html, /data-row="whole" aria-current="false">/);
   assert.match(html, /data-select="solo"/);
   assert.ok(!/data-edit/.test(html), 'no Edit button: a section is edited from the practice screen\'s gear (2026-12-22)');
-  assert.match(html, /data-practice="solo">&#9654; Practice</);
   assert.match(html, /Solo &lt;fast&gt;/, 'names are escaped');
-  assert.match(html, /bars 31\.1&ndash;46\.1 · 1:00&ndash;1:30/);
-  assert.ok(!/bars/.test(sectionListHtml(SECTIONS, { ...tempo, bpm: 0 })), 'no tempo, no bar numbers');
   assert.equal(sectionListHtml([], tempo), EMPTY_LIST_HTML);
   assert.match(EMPTY_LIST_HTML, /\+ Add section/);
   assert.ok(!/\bTap\b/.test(EMPTY_LIST_HTML), 'the empty text works on every width');
+});
+
+test('the Practice button is a rounded square with a play triangle and no word (2026-12-22)', () => {
+  const html = sectionListHtml(SECTIONS, tempo, null);
+  const btn = html.match(/<button[^>]*data-practice="solo"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(btn, 'a practice button per row');
+  assert.match(btn[0], /class="ui-btn ui-btn--primary s-play"/);
+  assert.match(btn[0], /aria-label="Practice Solo &lt;fast&gt;"/, 'still named for a screen reader');
+  assert.match(btn[1], /<svg[^>]*aria-hidden="true"/);
+  assert.ok(!/Practice/.test(btn[1]), 'no visible word');
+});
+
+test('under the name: how long the section is, not its bars (2026-12-22)', () => {
+  assert.equal(durationLabel(45), '45 s');
+  assert.equal(durationLabel(4.4), '4 s');
+  assert.equal(durationLabel(202), '3 min 22 s');
+  assert.equal(durationLabel(180), '3 min');
+  assert.equal(durationLabel(59.6), '1 min', 'rounds before splitting, never "60 s"');
+  const html = sectionListHtml(SECTIONS, tempo, null);
+  assert.match(html, /<span class="ui-row-sub s-dur">30 s<\/span>/, 'solo is 60-90 s');
+  assert.match(html, /<span class="ui-row-sub s-dur">3 min 20 s<\/span>/, 'the whole song');
+  assert.ok(!/bars \d/.test(html), 'no bar numbers');
+});
+
+test('each section shows its progress the way the song list does', () => {
+  // The same measure as the song list's bar: best sustained speed over target (practice.reached),
+  // from the server; "Not started" when the ledger has no rep of it, never an empty 0% bar.
+  const now = Date.now();
+  const days = (n) => new Date(now - n * 86400000).toISOString();
+  const list = orderSections([
+    { id: 'a', name: 'A', start_s: 0, end_s: 10, ancestors: [], target_speed: 100, reached: null, last_practised: null },
+    { id: 'b', name: 'B', start_s: 10, end_s: 20, ancestors: [], target_speed: 100, reached: 0.65, last_practised: days(1) },
+    { id: 'c', name: 'C', start_s: 20, end_s: 30, ancestors: [], target_speed: 100, reached: 1, last_practised: days(20), is_cold: true },
+    { id: 'd', name: 'D', start_s: 30, end_s: 40, ancestors: [], target_speed: 100, reached: 0, last_practised: days(0) },
+  ]);
+  const row = (id) => sectionListHtml(list, tempo, null).match(new RegExp(`<div class="ui-row s-row" data-row="${id}"[\\s\\S]*?data-practice`))[0];
+  assert.match(row('a'), /<span class="s-prog s-prog--none">Not started<\/span>/);
+  assert.ok(!/s-track/.test(row('a')), 'not an empty 0% bar');
+  assert.match(row('b'), /<span class="s-fill" style="width:65%"><\/span>/);
+  assert.match(row('b'), /<span class="s-pct">65%<\/span>/);
+  assert.match(row('b'), /yesterday/);
+  assert.match(row('c'), /s-fill s-fill--done/, 'at target');
+  assert.match(row('c'), /getting rusty/);
+  assert.match(row('d'), /<span class="s-pct">0%<\/span>/, 'practised and still at 0% keeps its bar');
+  assert.match(row('d'), /today/);
 });
 
 test('edit form: name, start/end, the practice ladder as four explained rows, then Delete; no Advanced', () => {

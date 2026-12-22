@@ -110,14 +110,14 @@ test('the settings sheet also lists the shortcuts, through the help action', () 
 });
 
 test('every hook the screen and its tests select on is still in the template', () => {
-  for (const hook of ['data-bar-state', 'data-breadcrumb', 'data-shift-val', 'data-tuning-caption',
+  for (const hook of ['data-bar-state', 'data-breadcrumb', 'data-tuning-caption',
     'data-guitar-toggle', 'data-metronome-toggle', 'data-metronome-control', 'data-metronome-label',
     'data-speed-cell', 'data-speed-sub', 'data-reps-val', 'data-reps-sub', 'data-ring-arc',
     'data-ring-pct', 'data-next-rung', 'data-cap-start', 'data-cap-mid', 'data-cap-end',
     'data-wave-host', 'data-wave-svg', 'data-grid-canvas', 'data-playhead', 'data-playhead-cap',
     'data-patch-lane', 'data-foot', 'data-midi-status', 'data-device-notice', 'data-help-btn',
     'data-status-bar', 'data-status-text', 'data-status-track', 'data-help-overlay', 'data-help-body',
-    'data-shift-minus', 'data-shift-plus', 'data-pick', 'data-settings']) {
+    'data-pick', 'data-settings']) {
     assert.ok(src.includes(hook), `${hook} is gone`);
   }
 });
@@ -128,6 +128,13 @@ test('the copy that depends on the layout is redrawn when the window crosses the
 });
 
 const { tuningCaption } = await import('../screens/practice.js');
+
+test('no transpose stepper on the practice screen: it is the song\'s, set on the song page (2026-12-22)', () => {
+  for (const gone of ['data-shift-minus', 'data-shift-plus', 'data-shift-val']) {
+    assert.ok(!src.includes(gone), `${gone} is gone from practice.js`);
+  }
+  assert.match(src, /data-tuning-caption/, 'the current transpose is still shown, read-only');
+});
 
 test('tuningCaption: names the recording\'s tuning when there is one, and says Transposed', () => {
   assert.equal(tuningCaption('E', 0), 'RECORDING IN E · NOT TRANSPOSED');

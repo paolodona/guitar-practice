@@ -11,6 +11,25 @@ export function escapeHtml(s) {
   }[c]));
 }
 
+/** Days since *iso* (a last_practised timestamp), or null if never. */
+export function daysSince(iso, now = Date.now()) {
+  if (!iso) return null;
+  return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 86400000));
+}
+
+/** "today" / "yesterday" / "N days" / "N weeks", or null for never: when something was last
+ * practised, worded the same on the song list and on a song's section list
+ * (design/Dashboard.dc.html's examples: "yesterday", "16 days", "4 days"). */
+export function relativeLabel(iso, now = Date.now()) {
+  const days = daysSince(iso, now);
+  if (days === null) return null;
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 14) return `${days} days`;
+  const weeks = Math.floor(days / 7);
+  return `${weeks} week${weeks === 1 ? '' : 's'}`;
+}
+
 /**
  * The top bar every screen opens with: a 44px ‹ back link, the title with an optional sub line,
  * then optionally `end` (trusted markup, e.g. range chips) and a 44px ⋯ button.

@@ -90,7 +90,6 @@ test('the section pair is named alike: Previous section / Next section', () => {
 
 test('Transpose, never Shift, on every label a person reads', () => {
   assert.equal(OVERRIDE_LABELS.shift, 'Transpose');
-  assert.match(read('../screens/practice.js'), /<div class="lbl p-ctl-lbl">Transpose<\/div>/);
   assert.match(read('../screens/dashboard.js'), />Transpose<\/div>/);
   assert.match(read('../screens/setlist-share.js'), /field: 'default_shift', label: 'Transpose'/);
   assert.match(read('../screens/song.js'), /<div>Transpose: <span data-shift-source>/);
