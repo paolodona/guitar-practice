@@ -3,7 +3,7 @@
 // stubs globalThis.fetch and globalThis.location, the only two things api.js touches.
 
 import assert from 'node:assert/strict';
-import { api, ApiError, ConfirmNeeded } from '../api.js';
+import { api, ApiError, ConfirmNeeded, NetworkError, NETWORK_RETRY } from '../api.js';
 
 let pending = Promise.resolve();
 function test(name, fn) {
@@ -133,6 +133,64 @@ test('other failures reject with status and body', async () => {
 test('a non-json error body still rejects cleanly', async () => {
   stub({ status: 502, body: null, contentType: 'text/html' });
   await assert.rejects(api('/songs'), (e) => e instanceof ApiError && e.status === 502);
+});
+
+// ---- "Failed to fetch": no answer at all (2026-12-22) ------------------------------------------
+// Production's logs showed every such request never reached Cloudflare or the server: the phone
+// resumed a frozen tab, or changed network, and the first request went out on a dead connection.
+// A read is retried once; a write never is (a rep or an edit must not be sent twice).
+
+function flaky(failures, { body = { ok: true } } = {}) {
+  const calls = [];
+  globalThis.location = { pathname: '/', search: '', assign: () => {} };
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (calls.length <= failures) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  return calls;
+}
+NETWORK_RETRY.delayMs = 0;
+
+test('a read that gets no answer is retried once, and the retry\'s answer is returned', async () => {
+  const calls = flaky(1);
+  assert.deepEqual(await api('/songs/x'), { ok: true });
+  assert.equal(calls.length, 2);
+});
+
+test('a read that fails twice says "no connection", not "Failed to fetch"', async () => {
+  const calls = flaky(5);
+  await assert.rejects(api('/songs/x'), (e) => {
+    assert.ok(e instanceof NetworkError);
+    assert.match(e.message, /^No connection to the server/);
+    assert.equal(e.cause.message, 'Failed to fetch', 'the browser\'s own error is kept');
+    return true;
+  });
+  assert.equal(calls.length, 2, 'once, not a loop');
+});
+
+test('a write is never retried: it might have landed', async () => {
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    const calls = flaky(1);
+    await assert.rejects(api('/reps', { method, json: { a: 1 } }), (e) => e instanceof NetworkError);
+    assert.equal(calls.length, 1, `${method} sent once`);
+  }
+});
+
+test('an aborted read is not retried and stays an AbortError', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push(url);
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  };
+  await assert.rejects(api('/songs/x'), (e) => e.name === 'AbortError');
+  assert.equal(calls.length, 1);
+});
+
+test('a server error is an answer: not retried, still an ApiError', async () => {
+  const { calls } = stub({ status: 502, body: null, contentType: 'text/html' });
+  await assert.rejects(api('/songs'), (e) => e instanceof ApiError && e.status === 502);
+  assert.equal(calls.length, 1);
 });
 
 await pending;

@@ -11,7 +11,9 @@
 //   * turns a 409 {"error":"confirm"} (docs/09 section 3.3, the confirm protocol) into a
 //     rejected ConfirmNeeded carrying `affected`, `names` and the server's message, so a
 //     dialog can ask and resend with `confirm_affected`,
-//   * rejects every other failure with an ApiError (status + parsed body).
+//   * rejects every other failure with an ApiError (status + parsed body),
+//   * and when there is no answer at all (the browser's "Failed to fetch"), retries a GET
+//     once and otherwise rejects with a NetworkError that says so in plain words.
 //
 // It reads globalThis.fetch and globalThis.location at call time, which is what lets
 // web/tests/test_api_wrapper.mjs stub them.
@@ -34,6 +36,43 @@ export class ConfirmNeeded extends ApiError {
     this.name = 'ConfirmNeeded';
     this.affected = body.affected;
     this.names = body.names || [];
+  }
+}
+
+/**
+ * No answer at all: the browser's own "Failed to fetch". Production's logs (2026-12-22) showed
+ * these requests never reached Cloudflare or the server -- a phone resuming a frozen tab, or
+ * changing network, sends its first request on a connection that is already dead. Said in
+ * words a person can act on; the browser's TypeError stays as `cause`.
+ */
+export class NetworkError extends Error {
+  constructor(cause) {
+    super('No connection to the server. Check your connection and try again.', { cause });
+    this.name = 'NetworkError';
+  }
+}
+
+/** How long a read waits before its one retry. An object so the tests can set it to 0. */
+export const NETWORK_RETRY = { delayMs: 800 };
+
+/**
+ * fetch, with ONE retry for a read that got no answer. Never for a write (a rep or an edit that
+ * may already have landed must not be sent twice), never for an abort (the caller asked for it),
+ * and never for an HTTP error (that is an answer; the server is there).
+ */
+async function fetchOnce(url, init) {
+  try {
+    return await globalThis.fetch(url, init);
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err; // AbortError and the like: not a lost connection
+    if (init.method !== 'GET') throw new NetworkError(err);
+    await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY.delayMs));
+    try {
+      return await globalThis.fetch(url, init);
+    } catch (again) {
+      if (!(again instanceof TypeError)) throw again;
+      throw new NetworkError(again);
+    }
   }
 }
 
@@ -64,7 +103,7 @@ export async function api(path, { method = 'GET', json, body, headers = {}, sign
     init.body = body;
   }
   const url = path.startsWith(API_PREFIX) ? path : API_PREFIX + path;
-  const res = await globalThis.fetch(url, init);
+  const res = await fetchOnce(url, init);
   if (res.ok) {
     const parsed = await readBody(res);
     if (parsed !== null || res.status === 204) return parsed;
