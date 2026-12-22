@@ -17,9 +17,10 @@
  * web/tests/test_setlist_share.mjs; the DOM below is not exercised under node.
  */
 import { get, post, patch, del } from '../app.js';
-import { withConfirm, withAffected } from '../confirm.js';
+import { confirmDialog, withConfirm, withAffected } from '../confirm.js';
 import { overrideBody } from '../overrides.js';
 import { onSetlistChanged } from '../live.js';
+import { barHtml, escapeHtml } from '../ui.js';
 
 export const PRIVACY_NOTE = 'Everyone in this setlist sees the same songs in the same order. '
   + 'Your sections, reps and speeds are private to you: nobody else can see them, and leaving '
@@ -75,56 +76,14 @@ export async function copyText(text, nav = globalThis.navigator) {
   return false;
 }
 
-function escapeHtml(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
-
-const STYLE_ID = 'setlist-share-style';
-function ensureStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = `
-    .ws-share { font-family:Archivo,'Helvetica Neue',Arial,sans-serif;min-height:100vh;box-sizing:border-box;
-      background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);padding:34px 48px 40px }
-    .ws-share .mono { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace }
-    .ws-share .lbl { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
-      letter-spacing:.2em;text-transform:uppercase;color:var(--ink-3,#6A7873);font-size:11px }
-    .ws-share section { max-width:46rem;margin-top:30px }
-    .ws-share .card { background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);
-      border-radius:5px;padding:16px 20px }
-    .ws-share .line { display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid var(--hairline,#1C2523) }
-    .ws-share .line:last-child { border-bottom:none }
-    .ws-share .grow { flex:1;min-width:0 }
-    .ws-share .sub { font-size:13px;color:var(--ink-3,#6A7873) }
-    .ws-share .btn { background:var(--raised,#1B2422);color:var(--ink,#E8EEEB);border:1px solid var(--line,#26302E);
-      border-radius:4px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer }
-    .ws-share .btn:hover { background:#222d2a }
-    .ws-share .btn.primary { background:var(--accent,#E0913F);color:var(--ground,#0C1211);border:none;font-weight:600 }
-    .ws-share .btn.primary:hover { background:var(--accent-hover,#EFA95C) }
-    .ws-share .btn.danger { color:var(--warn,#C9805E);border-color:var(--warn,#C9805E);background:var(--warn-tint,#2A1D17) }
-    .ws-share .fld { background:var(--sunken,#0F1614);border:1px solid var(--line,#26302E);border-radius:4px;
-      padding:7px 10px;font:inherit;font-size:14px;color:var(--ink,#E8EEEB) }
-    .ws-share .num-fld { width:64px;text-align:right }
-    .ws-share .err { font-size:13px;color:var(--warn,#C9805E);min-height:1em;margin-top:8px }
-    .ws-share .badge { font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;
-      padding:3px 8px;border-radius:3px;background:var(--raised,#1B2422);color:var(--ink-2,#9CAAA4) }
-    .ws-share a { color:var(--accent,#E0913F);text-decoration:none }
-  `;
-  document.head.appendChild(style);
-}
-
 const DEFAULT_FIELDS = [
-  { field: 'default_shift', label: 'Shift', unit: 'semitones', placeholder: 'tuning' },
+  { field: 'default_shift', label: 'Transpose', unit: 'semitones', placeholder: 'tuning' },
   { field: 'default_tempo_pct', label: 'Tempo', unit: '%', placeholder: '100' },
   { field: 'default_gain_db', label: 'Volume', unit: 'dB', placeholder: '0' },
 ];
 
 /** @param {HTMLElement} el @param {any} payload */
 export function mount(el, payload) {
-  ensureStyle();
   const setlistId = payload.setlist.id;
   const state = {
     setlist: payload.setlist,
@@ -132,7 +91,6 @@ export function mount(el, payload) {
     invites: payload.invites,
     freshInvite: null, // {url, expires_at}: the one time the link is visible
     error: '',
-    leaving: false,
     busy: false,
   };
   const path = (suffix = '') => `/setlists/${encodeURIComponent(setlistId)}${suffix}`;
@@ -160,92 +118,89 @@ export function mount(el, payload) {
     render();
   }
 
+  // Layout: web/ui.css only (page, bar, cards, rows, buttons, fields), mobile-first (docs/11 B).
   function render() {
     const s = state.setlist;
     const now = new Date();
     const me = state.members.find((m) => m.me);
     const memberLines = state.members.map((m) => {
       const action = memberAction(m, s.role);
-      return `<div class="line" data-member="${escapeHtml(m.user_id)}">
-        <div class="grow"><div style="font-size:16px">${escapeHtml(m.display_name)}${m.me ? ' <span class="sub">(you)</span>' : ''}</div></div>
-        <div class="badge">${roleLabel(m.role)}</div>
-        ${action === 'remove' ? `<button class="btn danger" data-remove-member="${escapeHtml(m.user_id)}" data-name="${escapeHtml(m.display_name)}">Remove</button>` : ''}
+      return `<div class="ui-row" data-member="${escapeHtml(m.user_id)}">
+        <div class="ui-row-main"><span class="ui-row-name">${escapeHtml(m.display_name)}${m.me ? ' <span class="ui-sub">(you)</span>' : ''}</span></div>
+        <div class="ui-badge">${roleLabel(m.role)}</div>
+        ${action === 'remove' ? `<button class="ui-btn ui-btn--danger" type="button" data-remove-member="${escapeHtml(m.user_id)}" data-name="${escapeHtml(m.display_name)}">Remove</button>` : ''}
       </div>`;
     }).join('');
 
     const inviteBlock = !isOwner() ? '' : `
-      <section>
-        <div class="lbl">Invite link</div>
-        <div class="card" style="margin-top:10px">
-          <div class="sub" style="margin-bottom:12px">Anyone with the link can join after signing in. The link is shown once, when you make it: copy it then.</div>
+      <section class="ui-section ui-col">
+        <div class="ui-lbl">Invite link</div>
+        <div class="ui-card ui-stack">
+          <div class="ui-sub">Anyone with the link can join after signing in. The link is shown once, when you make it: copy it then.</div>
           ${state.freshInvite ? `
-            <div style="display:flex;gap:8px;margin-bottom:6px">
-              <input class="fld grow mono" data-invite-url readonly value="${escapeHtml(state.freshInvite.url)}">
-              <button class="btn primary" data-copy>Copy</button>
-            </div>
-            <div class="sub" data-copied>${escapeHtml(expiryLabel(state.freshInvite.expires_at, now))}</div>` : ''}
-          <form data-new-invite style="display:flex;gap:8px;align-items:center;margin-top:${state.freshInvite ? '14px' : '0'}">
-            <select class="fld" data-days aria-label="Link lifetime">
+            <div>
+              <div class="ui-inline">
+                <input class="ui-field mono" data-invite-url readonly value="${escapeHtml(state.freshInvite.url)}" aria-label="Invite link">
+                <button class="ui-btn ui-btn--primary" type="button" data-copy>Copy</button>
+              </div>
+              <div class="ui-sub" data-copied>${escapeHtml(expiryLabel(state.freshInvite.expires_at, now))}</div>
+            </div>` : ''}
+          <form class="ui-actions" data-new-invite>
+            <select class="ui-field" data-days aria-label="Link lifetime">
               <option value="7">Expires in 7 days</option>
               <option value="14" selected>Expires in 14 days</option>
               <option value="30">Expires in 30 days</option>
             </select>
-            <button class="btn${state.freshInvite ? '' : ' primary'}" type="submit">${state.freshInvite ? 'Make another link' : 'Make an invite link'}</button>
+            <button class="ui-btn${state.freshInvite ? '' : ' ui-btn--primary'}" type="submit">${state.freshInvite ? 'Make another link' : 'Make an invite link'}</button>
           </form>
-          ${(state.invites || []).length ? `<div style="margin-top:14px">${(state.invites || []).map((inv) => `
-            <div class="line" data-invite="${escapeHtml(inv.id)}">
-              <div class="grow sub">${escapeHtml(inviteStatusLabel(inv, now))}</div>
-              ${inv.status === 'live' ? `<button class="btn" data-revoke="${escapeHtml(inv.id)}">Revoke</button>` : ''}
+          ${(state.invites || []).length ? `<div>${(state.invites || []).map((inv) => `
+            <div class="ui-row" data-invite="${escapeHtml(inv.id)}">
+              <div class="ui-row-main ui-sub">${escapeHtml(inviteStatusLabel(inv, now))}</div>
+              ${inv.status === 'live' ? `<button class="ui-btn" type="button" data-revoke="${escapeHtml(inv.id)}">Revoke</button>` : ''}
             </div>`).join('')}</div>
-            <div class="sub" style="margin-top:8px">Revoking a link stops new people joining. Nobody already in is removed.</div>` : ''}
+            <div class="ui-sub">Revoking a link stops new people joining. Nobody already in is removed.</div>` : ''}
         </div>
       </section>`;
 
     const defaultsBlock = !isOwner() || s.entries.length === 0 ? '' : `
-      <section>
-        <div class="lbl">Starting settings for each song</div>
-        <div class="card" style="margin-top:10px">
-          <div class="sub" style="margin-bottom:6px">What members begin with. Anyone can override it for themselves, and an override is never touched. Leave a box empty to use the setlist tuning.</div>
+      <section class="ui-section ui-col">
+        <div class="ui-lbl">Starting settings for each song</div>
+        <div class="ui-card">
+          <div class="ui-sub">What members begin with. Anyone can override it for themselves, and an override is never touched. Leave a box empty to use the setlist tuning.</div>
           ${s.entries.map((e) => `
-            <div class="line" data-entry="${escapeHtml(e.id)}">
-              <div class="grow" style="font-size:15px">${escapeHtml(e.title ?? e.song_id)}</div>
-              ${DEFAULT_FIELDS.map((f) => `
-                <label class="sub" style="display:flex;align-items:center;gap:6px">${f.label}
-                  <input class="fld num-fld mono" data-default="${f.field}" data-entry-id="${escapeHtml(e.id)}"
+            <div class="ui-row" data-entry="${escapeHtml(e.id)}">
+              <div class="ui-row-main"><span class="ui-row-name">${escapeHtml(e.title ?? e.song_id)}</span></div>
+              <div class="ui-inline">${DEFAULT_FIELDS.map((f) => `
+                <label class="ui-numfld">${f.label}
+                  <input class="ui-field mono" data-default="${f.field}" data-entry-id="${escapeHtml(e.id)}"
                          data-title="${escapeHtml(e.title ?? '')}" inputmode="decimal"
                          value="${e[f.field] ?? ''}" placeholder="${f.placeholder}" aria-label="${f.label} (${f.unit})">
-                </label>`).join('')}
+                </label>`).join('')}</div>
             </div>`).join('')}
         </div>
       </section>`;
 
     const leaveBlock = isOwner() ? `
-      <section><div class="sub">You own this setlist, so you cannot leave it. To stop sharing, revoke the link and remove people, or delete the setlist from its dashboard.</div></section>`
-      : `<section>
-        ${state.leaving ? `
-          <div class="card" style="display:flex;align-items:center;gap:12px">
-            <div class="grow">Leave this setlist? Your sections and reps stay yours.</div>
-            <button class="btn" data-leave-cancel>Stay</button>
-            <button class="btn danger" data-leave-confirm>Leave</button>
-          </div>` : '<button class="btn" data-leave>Leave this setlist</button>'}
+      <section class="ui-section ui-col"><div class="ui-sub">You own this setlist, so you cannot leave it. To stop sharing, revoke the link and remove people, or delete the setlist from its dashboard.</div></section>`
+      : `<section class="ui-section ui-col">
+        <button class="ui-btn ui-btn--block" type="button" data-leave>Leave this setlist</button>
       </section>`;
 
     el.innerHTML = `
-      <div class="ws-share">
-        <div style="display:flex;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--line,#26302E)">
-          <a href="#/" title="Back to the dashboard" style="font-size:20px;line-height:1;padding:2px 6px;color:var(--ink-3,#6A7873)">&#8249;</a>
-          <div style="font-size:26px;font-weight:600;letter-spacing:-.015em">${escapeHtml(s.name)}</div>
-          <div class="sub">${isOwner() ? 'You own this setlist' : `Shared by ${escapeHtml(s.owner.display_name)}`}</div>
-        </div>
-        <section><div class="card" data-privacy style="font-size:15px;line-height:1.5;color:var(--ink-2,#9CAAA4)">${escapeHtml(PRIVACY_NOTE)}</div></section>
+      <div class="ui-page ws-share">
+        ${barHtml({
+          back: '#/', backLabel: 'Back to setlists', title: s.name,
+          sub: isOwner() ? 'You own this setlist' : `Shared by ${s.owner.display_name}`,
+        })}
+        <section class="ui-section ui-col"><div class="ui-card ui-prose" data-privacy>${escapeHtml(PRIVACY_NOTE)}</div></section>
         ${inviteBlock}
-        <section>
-          <div class="lbl">People &middot; ${state.members.length}</div>
-          <div class="card" style="margin-top:10px">${memberLines}</div>
+        <section class="ui-section ui-col">
+          <div class="ui-lbl">People &middot; ${state.members.length}</div>
+          <div class="ui-card">${memberLines}</div>
         </section>
         ${defaultsBlock}
         ${leaveBlock}
-        <div class="err" data-error role="alert">${escapeHtml(state.error)}</div>
+        <div class="ui-err" data-error role="alert">${escapeHtml(state.error)}</div>
       </div>`;
     wire(me);
   }
@@ -292,18 +247,21 @@ export function mount(el, payload) {
       }));
     }
 
+    // Leaving asks through the app's one confirmation dialog (docs/11 A), not a card of its own.
     const leave = q('[data-leave]');
-    if (leave) leave.addEventListener('click', () => { state.leaving = true; render(); });
-    const leaveCancel = q('[data-leave-cancel]');
-    if (leaveCancel) leaveCancel.addEventListener('click', () => { state.leaving = false; render(); });
-    const leaveOk = q('[data-leave-confirm]');
-    if (leaveOk && me) {
-      leaveOk.addEventListener('click', async () => {
+    if (leave && me) {
+      leave.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Leave this setlist?',
+          body: 'Your sections and reps stay yours.',
+          confirmLabel: 'Leave',
+          cancelLabel: 'Stay',
+        });
+        if (!ok) return;
         try {
           await del(path(`/members/${encodeURIComponent(me.user_id)}`));
           location.hash = '#/';
         } catch (err) {
-          state.leaving = false;
           state.error = (err && err.message) || 'Could not leave';
           render();
         }

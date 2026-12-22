@@ -1,6 +1,15 @@
 /**
- * screens/dashboard.js — "Next up" band, stat cards, the song table
- * (design/Dashboard.dc.html). Phase 1, F2.
+ * screens/dashboard.js — the setlist dashboard: Next up and the song list. Phase 1, F2.
+ *
+ * docs/11 E ("Dashboard as a list"): ONE layout for every width, built from the phone dashboard
+ * and the shared components in web/ui.css -- a top bar with the app name and a ⋯ menu (Share or
+ * People, Capture and Devices behind their capability, the signed-in name, Sign out, Delete this
+ * setlist for the owner), the setlist pills scrolling sideways, a summary line, Next up as one
+ * card, and the songs as rows. A song nobody has practised yet says "Not started" instead of an
+ * empty 0% bar. A wide screen adds the column labels, the drag grip and the Sections and Full
+ * song cells; every cell has its own class and grid area in web/css/dashboard.css, so nothing
+ * there selects by position and nothing is overridden. The old design artboard's 9-column fixed
+ * grid, side tiles and injected <style> are gone.
  *
  * HOSTED (docs/09 task 2.9): setlists are addressed by ID, not slug, and the payload
  * below is the server's, one GET /setlists/{id}/dashboard computed from MY sections and reps
@@ -63,8 +72,8 @@
  *    kept as two calls rather than folding setlist-membership into the
  *    upload endpoint's own contract.
  *
- * 5. (Phase 1.5) A `#/capture` link is now always present, in BOTH render
- *    paths (a real setlist, and the empty "create your first one" state) —
+ * 5. (Phase 1.5; hosted: only with `capabilities().capture`, and since docs/11 E in the ⋯
+ *    menu) A `#/capture` link is present in BOTH render paths (a real setlist, and the empty "create your first one" state) —
  *    not conditional on `needs_audio_count`, unlike the existing "Needs
  *    audio" stat card's own link to the same route. Found live: capturing
  *    was only reachable through that one card, so a setlist with nothing
@@ -76,75 +85,13 @@
 import {
   get, post, postForm, put, del, setCurrentSetlist, capabilities, getSession, signOut,
 } from '../app.js';
-import { withConfirm, withAffected } from '../confirm.js';
+import {
+  withAffected, confirmOnce, dialogModel, alertDialog, peopleWord,
+} from '../confirm.js';
 import { onSetlistChanged, onReconnect } from '../live.js';
 import { noticeView, seenVersionFor, withoutUnseen, liveAction } from '../changed-notice.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
-
-const STYLE_ID = 'dashboard-screen-style';
-
-function ensureStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = `
-    .ws-dash { font-family:Archivo,'Helvetica Neue',Arial,sans-serif }
-    .ws-dash .mono { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace }
-    .ws-dash .lbl { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
-      letter-spacing:.2em;text-transform:uppercase;color:var(--ink-3,#6A7873) }
-    .ws-dash .num { font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
-      letter-spacing:-.035em;line-height:.84;font-weight:700 }
-    .ws-dash .pill { font-size:15px;padding:7px 14px;border-radius:4px;color:var(--ink-2,#9CAAA4);
-      background:none;border:none;cursor:pointer;font-family:inherit }
-    .ws-dash .pill.sel { background:var(--raised,#1B2422);color:var(--ink,#E8EEEB) }
-    .ws-dash .row { display:grid;grid-template-columns:28px 18px 380px 1fr 210px 130px 80px 96px 44px;
-      align-items:center;gap:24px;padding:17px 12px;border-bottom:1px solid var(--hairline,#1C2523);
-      text-decoration:none;color:inherit }
-    .ws-dash a.row:hover { background:#111917 }
-    /* The drag handle appears on hover only (Paolo's own ask): a running
-       order is dragged rarely and read constantly, so the affordance
-       should not compete with the row's actual content. */
-    .ws-dash .grip { opacity:0;cursor:grab;color:var(--ink-4,#5B6A64);font-size:13px;
-      line-height:1;user-select:none;text-align:center;transition:opacity .12s }
-    .ws-dash a.row:hover .grip { opacity:1 }
-    .ws-dash .row.dragging { opacity:.45 }
-    .ws-dash .row.dropping { border-top:2px solid var(--accent,#E0913F) }
-    .ws-dash .track { height:6px;border-radius:3px;background:var(--hairline,#1C2523);overflow:hidden }
-    .ws-dash .fill { height:6px;border-radius:3px;background:var(--accent,#E0913F) }
-    .ws-dash .badge { font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.12em;
-      text-transform:uppercase;padding:3px 8px;border-radius:3px;white-space:nowrap }
-    .ws-dash .practise-btn { background:var(--accent,#E0913F);color:var(--ground,#0C1211);
-      border:none;border-radius:4px;padding:15px 30px;font-size:19px;font-weight:600;
-      white-space:nowrap;cursor:pointer;text-decoration:none;display:inline-block }
-    .ws-dash .practise-btn:hover { background:var(--accent-hover,#EFA95C) }
-    .ws-dash .fld { background:var(--sunken,#0F1614);border:1px solid var(--line,#26302E);
-      border-radius:4px;padding:8px 11px;font-size:14px;color:var(--ink,#E8EEEB);font-family:inherit }
-    .ws-dash .fld::placeholder { color:var(--ink-4,#5B6A64) }
-    .ws-dash .go-btn { background:var(--accent,#E0913F);color:var(--ground,#0C1211);border:none;
-      border-radius:4px;padding:8px 16px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap }
-    .ws-dash .go-btn:hover { background:var(--accent-hover,#EFA95C) }
-    .ws-dash .form-error { font-size:12px;color:var(--warn,#C9805E) }
-    .ws-dash .rm { opacity:0;cursor:pointer;color:var(--ink-4,#5B6A64);font-size:14px;line-height:1;
-      padding:4px 6px;border-radius:3px;transition:opacity .12s }
-    .ws-dash .row:hover .rm, .ws-dash .rm:focus { opacity:1 }
-    .ws-dash .rm:hover { color:var(--warn,#C9805E);background:var(--warn-tint,#2A1D17) }
-    .ws-dash .dot { display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--accent,#E0913F);
-      margin-left:7px;vertical-align:middle }
-    .ws-dash .notice { background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);
-      border-left:3px solid var(--accent-dim,#8A5C29);border-radius:5px;padding:14px 18px;
-      display:flex;gap:18px;align-items:flex-start;margin-top:18px }
-    .ws-dash .link-btn { background:none;border:none;color:var(--ink-3,#6A7873);font:inherit;font-size:13px;
-      cursor:pointer;padding:0;letter-spacing:.03em }
-    .ws-dash .link-btn:hover { color:var(--warn,#C9805E) }
-  `;
-  document.head.appendChild(style);
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
+import { escapeHtml } from '../ui.js';
 
 /** Days since *iso* (a last_practised timestamp), or null if never. */
 function daysSince(iso) {
@@ -173,69 +120,145 @@ export function playingTimeLabel(totalSeconds) {
   return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
 }
 
+/** The way to #/devices (docs/11 A), drawn inside the ⋯ menu (docs/11 E). A full menu entry
+ * only when this browser already has a device (`capabilities().devices`: an agent online, or
+ * Web MIDI permitted) -- for everyone else it is noise. The route stays routable either way (it
+ * is how the FIRST device gets paired), so without the capability it is a small, muted entry
+ * beside Sign out. One element, one `data-devices-link`, in either form; css/dashboard.css
+ * styles both as menu entries. */
+export function devicesLinkHtml(primary) {
+  return primary
+    ? '<a href="#/devices" class="pill" data-devices-link>Devices</a>'
+    : '<a href="#/devices" class="link-btn d-devices-small" data-devices-link>Devices</a>';
+}
+
+/** What a member sees where the owner's add-song form would be. The owner's name comes from
+ * the `/setlists` row (`owner.display_name`). */
+export function ownerOnlyText(row) {
+  const name = row && row.owner && row.owner.display_name;
+  return `Only ${name || 'the owner'} can add songs to this setlist.`;
+}
+
 /** The owner's per-row "take it out of this setlist" control (task 3.6): hover-only like the
- * drag grip, and wired by `wireRemoveEntry` through the confirm dialog. */
+ * drag grip on a wide screen, and wired by `wireRemoveEntry` through the confirm dialog. */
 function removeButtonHtml(canEdit) {
   return canEdit
     ? '<span class="rm" data-remove role="button" tabindex="0" title="Remove from this setlist" aria-label="Remove from this setlist">&#10005;</span>'
     : '';
 }
 
-function rowHtml(row, number, canEdit) {
-  if (row.needs_audio && row.readiness === null) {
-    // No song.yaml at all yet -- nothing to link to, nothing measured.
+function gripHtml(canEdit) {
+  return canEdit
+    ? '<span class="d-grip grip" draggable="true" data-grip title="Drag to reorder" aria-hidden="true">&#8942;&#8942;</span>'
+    : '';
+}
+
+/**
+ * What one song row shows (docs/11 E), as data -- `rowHtml` draws it.
+ *
+ *  * `no-audio`: no recording yet, so nothing to open and nothing measured.
+ *  * `not-started`: a recording, but nobody (this user) has practised it: "Not started" rather
+ *    than an empty 0% bar, which reads as "tried and failed". Never practised means no rep in
+ *    the ledger at all, so no `last_practised`; a song practised and still at 0% keeps its bar.
+ *  * `progress`: the "up to speed" bar.
+ */
+export function rowView(row) {
+  if (row.needs_audio && row.readiness === null) return { kind: 'no-audio' };
+  const pct = Math.round((row.readiness ?? 0) * 100);
+  const notStarted = !row.last_practised && !(row.readiness > 0);
+  const atTarget = row.section_count > 0 && row.sections_under_target === 0;
+  return {
+    kind: notStarted ? 'not-started' : 'progress',
+    pct,
+    sectionsHtml: row.section_count === 0
+      ? '&mdash;'
+      : `${row.section_count} &middot; <span class="${atTarget ? 'd-good' : 'd-dim'}">${
+        atTarget ? 'all at target' : `${row.sections_under_target} under target`}</span>`,
+    practised: relativeLabel(row.last_practised),
+    rusty: Boolean(row.is_cold),
+    shiftText: row.shift > 0 ? `+${row.shift}` : String(row.shift ?? 0),
+    shiftZero: !row.shift,
+    fullReps: row.full_song_reps ?? 0,
+  };
+}
+
+/** One song row: the same markup on every width (docs/11 E). Each cell has its own class and
+ * grid area in css/dashboard.css; a phone shows number, title, transpose, the bar and last
+ * practised, a wide screen adds the grip, Sections and Full song. The FIRST child is always the
+ * number (`renumberRows` rewrites it during a drag). */
+export function rowHtml(row, number, canEdit) {
+  const view = rowView(row);
+  const ids = `data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}"`;
+  if (view.kind === 'no-audio') {
     return `
-      <div class="row row--na" style="background:none" data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}">
-        <div class="mono num" style="font-size:13px;color:var(--ink-4,#5B6A64)">${number}</div>
-        <div><div style="font-size:17px;font-weight:500;color:var(--ink-3,#6A7873)">${escapeHtml(row.title)}</div></div>
-        <div style="display:flex;align-items:center;gap:9px">
-          <div class="badge" style="background:var(--raised,#1B2422);color:var(--ink-2,#9CAAA4)">needs audio</div>
-          <div style="font-size:14px;color:var(--ink-3,#6A7873)">no audio uploaded yet</div>
-        </div>
-        <div style="font-size:14px;color:var(--ink-4,#5B6A64)">&mdash;</div>
-        <div style="font-size:14px;color:var(--ink-4,#5B6A64)">&mdash;</div>
-        <div class="mono" style="font-size:13px;color:var(--ink-4,#5B6A64);text-align:right">&mdash;</div>
-        <div class="mono" style="font-size:13px;color:var(--ink-4,#5B6A64);text-align:right">?</div>
-        <div>${removeButtonHtml(canEdit)}</div>
+      <div class="row d-row d-row--na" ${ids}>
+        <span class="d-num">${number}</span>
+        ${gripHtml(canEdit)}
+        <span class="d-main"><span class="d-title">${escapeHtml(row.title)}</span><span class="d-artist">${
+          escapeHtml(row.artist ?? '')}</span></span>
+        <span class="d-speed"><span class="ui-badge">No recording yet</span></span>
+        <span class="d-end">${removeButtonHtml(canEdit)}</span>
       </div>`;
   }
-
-  const pct = Math.round(row.readiness * 100);
-  const atTarget = row.section_count > 0 && row.sections_under_target === 0;
-  const sectionsText = row.section_count === 0
-    ? '&mdash;'
-    : `${row.section_count} &middot; <span style="color:${atTarget ? 'var(--good,#5FA88F)' : 'var(--ink-3,#6A7873)'}">${
-        atTarget ? 'all at target' : `${row.sections_under_target} under target`
-      }</span>`;
-  const practisedLabel = relativeLabel(row.last_practised);
-  const shiftColor = row.shift === 0 ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
-  const shiftText = row.shift > 0 ? `+${row.shift}` : String(row.shift);
-
+  const speed = view.kind === 'not-started'
+    ? '<span class="d-not-started">Not started</span>'
+    : `<span class="d-track"><span class="d-fill${view.pct >= 100 ? ' d-fill--done' : ''}" style="width:${Math.min(100, view.pct)}%"></span></span><span class="d-pct">${view.pct}%</span>`;
   return `
-    <a class="row" draggable="false" data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}"
-       href="#/song/${encodeURIComponent(row.slug)}">
-      <div class="mono num" style="font-size:13px;color:var(--ink-4,#5B6A64)">${number}</div>
-      ${canEdit ? '<div class="grip" draggable="true" data-grip title="Drag to reorder">&#8942;&#8942;</div>' : '<div></div>'}
-      <div>
-        <div style="font-size:17px;font-weight:500">${escapeHtml(row.title)}</div>
-        <div style="font-size:14px;color:var(--ink-3,#6A7873);margin-top:2px">${escapeHtml(row.artist ?? '')}</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:12px">
-        <div class="track" style="flex-grow:1"><div class="fill" style="width:${pct}%;${
-          pct >= 100 ? 'background:var(--good,#5FA88F)' : ''
-        }"></div></div>
-        <div class="mono num" style="font-size:14px;width:38px;text-align:right">${pct}%</div>
-      </div>
-      <div style="font-size:14px;color:var(--ink-2,#9CAAA4)">${sectionsText}</div>
-      <div style="display:flex;align-items:center;gap:8px">
-        <div style="font-size:14px;color:var(--ink-2,#9CAAA4)">${practisedLabel ?? '&mdash;'}</div>
-        ${row.is_cold ? '<div class="badge" style="background:var(--warn-tint,#2A1D17);color:var(--warn,#C9805E)">cold</div>' : ''}
-      </div>
-      <div class="mono num" style="font-size:13px;color:${shiftColor};text-align:right">${shiftText}</div>
-      <div class="mono num" style="font-size:13px;color:var(--ink-2,#9CAAA4);text-align:right" title="full-song reps">${row.full_song_reps}&times;</div>
-      <div style="display:flex;align-items:center;gap:6px">${removeButtonHtml(canEdit)}<svg width="7" height="12" viewBox="0 0 7 12" fill="none"><path d="M1 1l5 5-5 5" stroke="#3E4A46" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+    <a class="row d-row" draggable="false" ${ids} href="#/song/${encodeURIComponent(row.slug)}">
+      <span class="d-num">${number}</span>
+      ${gripHtml(canEdit)}
+      <span class="d-main"><span class="d-title">${escapeHtml(row.title)}</span><span class="d-artist">${escapeHtml(row.artist ?? '')}</span></span>
+      <span class="d-speed" title="Up to speed">${speed}</span>
+      <span class="d-sections">${view.sectionsHtml}</span>
+      <span class="d-practised">${view.practised ?? '&mdash;'}${
+        view.rusty ? ' <span class="ui-badge d-rusty" title="Learned, but not played in 2 weeks">getting rusty</span>' : ''}</span>
+      <span class="d-shift${view.shiftZero ? ' d-shift--zero' : ''}" title="Transpose">${view.shiftText}</span>
+      <span class="d-full" title="Full-song reps">${view.fullReps}&times;</span>
+      <span class="d-end">${removeButtonHtml(canEdit)}<svg class="d-chev" width="7" height="12" viewBox="0 0 7 12" fill="none" aria-hidden="true"><path d="M1 1l5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
     </a>`;
 }
+
+/** The column labels over the rows: a wide screen only (a phone's rows explain themselves). */
+function headHtml() {
+  return `
+      <div class="d-row d-head" aria-hidden="true">
+        <div class="ui-lbl d-num">#</div>
+        <div class="ui-lbl d-main">Song</div>
+        <div class="ui-lbl d-speed">Up to speed</div>
+        <div class="ui-lbl d-sections">Sections</div>
+        <div class="ui-lbl d-practised">Practised</div>
+        <div class="ui-lbl d-shift">Transpose</div>
+        <div class="ui-lbl d-full">Full song</div>
+      </div>`;
+}
+
+/** The ⋯ menu's entries (docs/11 E): one menu on every width. */
+export function menuHtml({ canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user }) {
+  const people = `${canEdit ? 'Share' : 'People'}${memberCount > 1 ? ` &middot; ${memberCount}` : ''}`;
+  return `
+          <a class="ui-menu-item" data-share href="#/share/${encodeURIComponent(currentSetlist)}">${people}</a>
+          ${captureEnabled ? '<a class="ui-menu-item" href="#/capture">Capture audio</a>' : ''}
+          ${devicesEnabled ? devicesLinkHtml(true) : ''}
+          <div class="ui-menu-sep"></div>
+          ${user ? `<div class="d-menu-user" data-user title="Signed in">Signed in as ${escapeHtml(user.display_name || user.email || '')}</div>` : ''}
+          ${devicesEnabled ? '' : devicesLinkHtml(false)}
+          <button type="button" class="ui-menu-item" data-sign-out>Sign out</button>
+          ${canEdit ? `<div class="ui-menu-sep"></div>
+          <button type="button" class="ui-menu-item ui-menu-item--danger" data-delete-setlist>Delete this setlist</button>` : ''}`;
+}
+
+/** The line under the pills: what the old side tiles and top-right badges said, in words. */
+export function summaryText(p) {
+  const parts = [];
+  if (p.tuning) parts.push(p.tuning);
+  parts.push(p.weeks_to_gig === null || p.weeks_to_gig === undefined
+    ? 'No gig date'
+    : `${p.weeks_to_gig} week${p.weeks_to_gig === 1 ? '' : 's'} to the gig`);
+  parts.push(`${p.songs_at_target} of ${p.song_count} at target`);
+  if (p.needs_audio_count > 0) parts.push(`${p.needs_audio_count} with no recording yet`);
+  return parts.join(' \u00b7 ');
+}
+
 
 /**
  * Drag a row's grip to change the setlist's running order (Paolo's ask,
@@ -368,15 +391,15 @@ function noticeHtml(unseen) {
   const view = noticeView(unseen);
   if (!view) return '';
   return `
-    <div class="notice" data-notice role="status">
-      <div style="flex:1;min-width:0">
-        <div class="lbl" style="font-size:11px;color:var(--accent,#E0913F)">${escapeHtml(view.title)}</div>
-        <ul style="margin:8px 0 0;padding:0;list-style:none;font-size:15px;color:var(--ink-2,#9CAAA4);line-height:1.6">
+    <div class="ui-card d-notice" data-notice role="status">
+      <div class="d-notice-main">
+        <div class="ui-lbl d-notice-title">${escapeHtml(view.title)}</div>
+        <ul class="d-notice-lines">
           ${view.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
         </ul>
-        ${view.more > 0 ? `<div class="mono" style="font-size:12px;color:var(--ink-3,#6A7873);margin-top:4px">${escapeHtml(view.moreText)}</div>` : ''}
+        ${view.more > 0 ? `<div class="ui-sub">${escapeHtml(view.moreText)}</div>` : ''}
       </div>
-      <button class="pill" data-dismiss-notice style="border:1px solid var(--line,#26302E)">Dismiss</button>
+      <button type="button" class="ui-btn ui-btn--ghost" data-dismiss-notice>Dismiss</button>
     </div>`;
 }
 
@@ -414,14 +437,40 @@ function explain(err, what) {
   return `Could not ${what}: ${(err && err.message) || 'unknown error'}`;
 }
 
-/** The owner's per-row remove. A setlist nobody else is in asks once, plainly; a shared one is
- * asked by the confirm dialog (the server counts who it touches and refuses without that
- * count), which resends with `confirm_affected`. */
+/** How many OTHER people a removal or deletion touches: every member but me (the server's
+ * `other_members`), known here from the `/setlists` row. */
+export function othersAffected(memberCount) {
+  return Math.max(0, (memberCount ?? 1) - 1);
+}
+
+/** The one question for removing a song or deleting the setlist (docs/11 A: asked exactly once).
+ * With other people in the setlist the count is in this question and goes out as
+ * `confirm_affected`, so the server's 409 confirm does not ask again (it only does if the count
+ * changed meanwhile). */
+export function removalModel(kind, { title, name, others }) {
+  const who = others > 0 ? ` It is removed for ${others} other ${peopleWord(others)} too.` : '';
+  if (kind === 'entry') {
+    return dialogModel({
+      title: 'Remove from setlist',
+      body: `Remove "${title}" from this setlist? The song stays in your library.${who}`,
+      confirmLabel: 'Remove',
+    });
+  }
+  return dialogModel({
+    title: 'Delete setlist',
+    body: `Delete the setlist "${name}"? Its songs stay in your library.${
+      others > 0 ? ` ${others} other ${peopleWord(others)} lose${others === 1 ? 's' : ''} it too.` : ''}`,
+    confirmLabel: 'Delete setlist',
+  });
+}
+
+/** The owner's per-row remove: one question (with the count when others are in the setlist),
+ * then the request carries that count. */
 function wireRemoveEntry(el, payload) {
   const host = el.querySelector('[data-rows]');
   if (!host || payload.role !== 'owner') return;
   const id = payload.currentSetlist;
-  const alone = ((currentRow(payload) || {}).member_count ?? 1) <= 1;
+  const others = othersAffected((currentRow(payload) || {}).member_count);
 
   async function remove(button) {
     const rowEl = button.closest('[data-song]');
@@ -429,17 +478,17 @@ function wireRemoveEntry(el, payload) {
     if (!entryId) return;
     const row = payload.rows.find((r) => r.entry_id === entryId);
     const title = (row && row.title) || 'this song';
-    if (alone && !window.confirm(`Remove "${title}" from this setlist?`)) return;
     try {
-      const out = await withConfirm(
+      const out = await confirmOnce(
         (n) => del(`/setlists/${encodeURIComponent(id)}/entries/${encodeURIComponent(entryId)}`,
           withAffected({ expected_version: payload.version }, n)),
-        { lead: `removing "${title}"`, confirmLabel: 'Yes, remove it' },
+        { model: removalModel('entry', { title, others }), expected: others,
+          ctx: { lead: `removing "${title}"`, confirmLabel: 'Yes, remove it' } },
       );
       if (out.cancelled) return;
     } catch (err) {
       console.error('dashboard.js: remove failed', err);
-      window.alert(explain(err, `remove "${title}"`));
+      await alertDialog({ title: 'Not removed', body: explain(err, `remove "${title}"`) });
     }
     await refresh(el, id);
   }
@@ -460,51 +509,50 @@ function wireRemoveEntry(el, payload) {
   });
 }
 
-/** Delete the whole setlist (owner). Same shape as an entry removal: plain ask when alone,
- * the confirm dialog (with how many people lose it) when shared. Songs stay in the library. */
+/** Delete the whole setlist (owner). Same shape as an entry removal: one question, carrying
+ * how many other people lose it. Songs stay in the library. */
 function wireDeleteSetlist(el, payload) {
   const button = el.querySelector('[data-delete-setlist]');
   if (!button) return;
   const id = payload.currentSetlist;
-  const alone = ((currentRow(payload) || {}).member_count ?? 1) <= 1;
+  const others = othersAffected((currentRow(payload) || {}).member_count);
   const name = payload.name || 'this setlist';
   button.addEventListener('click', async () => {
-    if (alone && !window.confirm(`Delete the setlist "${name}"? Its songs stay in your library.`)) return;
     try {
-      const out = await withConfirm(
+      const out = await confirmOnce(
         (n) => del(`/setlists/${encodeURIComponent(id)}`, withAffected({ expected_version: payload.version }, n)),
-        { lead: `deleting the setlist "${name}"`, confirmLabel: 'Yes, delete it' },
+        { model: removalModel('setlist', { name, others }), expected: others,
+          ctx: { lead: `deleting the setlist "${name}"`, confirmLabel: 'Yes, delete it' } },
       );
       if (out.cancelled) return;
     } catch (err) {
       console.error('dashboard.js: delete setlist failed', err);
-      window.alert(explain(err, `delete "${name}"`));
+      await alertDialog({ title: 'Not deleted', body: explain(err, `delete "${name}"`) });
     }
     await refresh(el, null);
   });
 }
 
-function nextUpHtml(nextUp) {
+/** Next up: one card with a Practice button, on every width. */
+export function nextUpHtml(nextUp) {
   if (!nextUp) {
     return `
-      <div style="flex:1;background:var(--surface,#131B19);border:1px solid var(--line,#26302E);
-                  border-radius:5px;padding:22px 26px;color:var(--ink-3,#6A7873);font-size:15px">
-        Nothing to rank yet -- practise a section, or bind a song's audio, and Next up will
-        have an opinion.
+      <div class="ui-card d-next d-next--empty">
+        Nothing to suggest yet. Open a song, mark a section and practise it, and Next up
+        will pick what needs work.
       </div>`;
   }
   const speedNote = `at ${Math.round(nextUp.target_speed * nextUp.reached)}% &middot; ${
     Math.round((1 - nextUp.reached) * 100)
   }% below target`;
   return `
-    <div class="d-next" style="flex:1;background:var(--surface,#131B19);border:1px solid var(--accent-dim,#8A5C29);
-                border-radius:5px;padding:22px 26px;display:flex;align-items:center;gap:28px">
-      <div style="flex-grow:1;display:flex;flex-direction:column;gap:5px">
-        <div class="lbl" style="font-size:11px;color:var(--accent,#E0913F)">Next up</div>
-        <div class="d-next-title" style="font-size:29px;font-weight:600;letter-spacing:-.015em">${escapeHtml(nextUp.song_title)} &mdash; ${escapeHtml(nextUp.section_name)}</div>
-        <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.04em">${speedNote}</div>
+    <div class="ui-card d-next">
+      <div class="d-next-main">
+        <div class="ui-lbl d-next-lbl">Next up</div>
+        <div class="d-next-title">${escapeHtml(nextUp.song_title)} &mdash; ${escapeHtml(nextUp.section_name)}</div>
+        <div class="mono d-next-note">${speedNote}</div>
       </div>
-      <a class="practise-btn" href="#/practice/${encodeURIComponent(nextUp.song_slug)}/${encodeURIComponent(nextUp.section_id)}">Practice</a>
+      <a class="ui-btn ui-btn--primary d-next-go" href="#/practice/${encodeURIComponent(nextUp.song_slug)}/${encodeURIComponent(nextUp.section_id)}">Practice</a>
     </div>`;
 }
 
@@ -517,11 +565,34 @@ function nextUpHtml(nextUp) {
 // has no error UI) -- a fixed-choice dropdown can't produce that typo in the
 // first place.
 
-/** `<option>`s for every fixed tuning choice (Phase 1's convention: a
- * dropdown, never free text) -- shared by the setlist form below and the
- * add-song form's "recording tuning" field. */
-function tuningOptionsHtml() {
-  return KNOWN_TUNINGS.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+/** The tuning dropdown's first, default choice (docs/11 A): a tuning is OPTIONAL on both a
+ * setlist and a recording (CLAUDE.md, "Transpose is per song": with either one unset the
+ * derived transpose is just 0). A singer's setlist has no tuning, and someone adding a song
+ * may not know what the record is in. Its value is '' and nothing is sent for it. */
+export const NO_TUNING_LABEL = 'No tuning / not sure';
+
+/** The tuning `<select>` -- never `required`, defaulting to "No tuning / not sure", then every
+ * fixed tuning choice (Phase 1's convention: a dropdown, never free text). Shared by the setlist
+ * form below and the add-song form's "recording tuning" field. */
+export function tuningSelectHtml(width, ariaLabel) {
+  const options = KNOWN_TUNINGS.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+  // `--w` is the field's width on a wide screen; on a phone every field is full width (ui.css).
+  return `<select class="ui-field" data-tuning aria-label="${escapeHtml(ariaLabel)}" style="--w:${width}px">
+        <option value="" selected>${NO_TUNING_LABEL}</option>
+        ${options}
+      </select>`;
+}
+
+/** `POST /setlists`'s body: the tuning only when one was chosen. */
+export function setlistCreateBody(name, tuning) {
+  return tuning ? { name, tuning } : { name };
+}
+
+/** The add-song upload's text fields, in order: `recording_tuning` only when one was chosen. */
+export function songUploadFields({ title, artist, tuning }) {
+  const fields = [['title', title], ['artist', artist]];
+  if (tuning) fields.push(['recording_tuning', tuning]);
+  return fields;
 }
 
 /** A name + tuning + submit form, shared by the empty state and the
@@ -529,14 +600,11 @@ function tuningOptionsHtml() {
  * successful POST /api/setlist. */
 function createSetlistFormHtml() {
   return `
-    <form data-form style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <input class="fld" data-name placeholder="Setlist name" required style="width:220px">
-      <select class="fld" data-tuning required style="width:200px">
-        <option value="" disabled selected>Tuning&hellip;</option>
-        ${tuningOptionsHtml()}
-      </select>
-      <button type="submit" class="go-btn">Create</button>
-      <div data-error class="form-error"></div>
+    <form data-form class="d-form">
+      <input class="ui-field" data-name placeholder="Setlist name" aria-label="Setlist name" required style="--w:220px">
+      ${tuningSelectHtml(200, 'The band\u2019s tuning (optional)')}
+      <button type="submit" class="ui-btn ui-btn--primary">Create</button>
+      <div data-error class="ui-err"></div>
     </form>`;
 }
 
@@ -548,9 +616,9 @@ function wireCreateSetlistForm(container, onCreated) {
     errorEl.textContent = '';
     const name = form.querySelector('[data-name]').value.trim();
     const tuning = form.querySelector('[data-tuning]').value;
-    if (!name || !tuning) return;
+    if (!name) return;
     try {
-      const created = await post('/setlists', { name, tuning });
+      const created = await post('/setlists', setlistCreateBody(name, tuning));
       await onCreated(created.id);
     } catch (err) {
       errorEl.textContent = err.message;
@@ -564,7 +632,6 @@ function wireCreateSetlistForm(container, onCreated) {
  * @returns {void}
  */
 export function mount(el, payload) {
-  ensureStyle();
   if (!payload.setlists || payload.setlists.length === 0) renderEmpty(el);
   else render(el, payload);
   return attachLive(el);
@@ -577,12 +644,11 @@ let current = null;
 function renderEmpty(el) {
   current = null;
   el.innerHTML = `
-    <div class="ws-dash" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
-                display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px">
-      <div class="mono" style="font-size:14px;letter-spacing:.32em">WOODSHED</div>
-      <div style="font-size:17px;color:var(--ink-2,#9CAAA4)">No setlists yet -- create your first one.</div>
+    <div class="ws-dash ui-page d-empty">
+      <div class="mono d-logo">PRACTICE</div>
+      <div class="ui-prose">No setlists yet. Create your first one.</div>
       <div data-create-setlist>${createSetlistFormHtml()}</div>
-      ${capabilities().capture === true ? `<a href="#/capture" class="pill" style="text-decoration:none;border:1px solid var(--line,#26302E)">
+      ${capabilities().capture === true ? `<a href="#/capture" class="ui-btn ui-btn--ghost">
         Or capture some audio first &rarr;</a>` : ''}
     </div>`;
   wireCreateSetlistForm(el.querySelector('[data-create-setlist]'), async (id) => {
@@ -657,6 +723,31 @@ function attachLive(el) {
   };
 }
 
+/** The ⋯ menu: the button opens and closes it; a click anywhere else on the screen, Escape, or
+ * choosing an entry closes it. The listeners sit on the screen's own root, which every render
+ * replaces, so nothing outlives the screen (app.js's container is shared with other screens). */
+function wireMenu(el) {
+  const root = el.querySelector('.ws-dash');
+  const button = root.querySelector('[data-menu]');
+  const list = root.querySelector('[data-menu-list]');
+  const setOpen = (open) => {
+    list.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  };
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(list.hidden);
+  });
+  root.addEventListener('click', (e) => {
+    if (list.hidden) return;
+    const item = e.target.closest && e.target.closest('[data-menu-list] a, [data-menu-list] button');
+    if (item || !list.contains(e.target)) setOpen(false);
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !list.hidden) { setOpen(false); button.focus(); }
+  });
+}
+
 /** Re-composes the dashboard for setlist *id* and re-renders in place -- used both
  * by the initial mount and by a pill click (see decision 1 above: this
  * never goes through app.js's router). */
@@ -670,110 +761,72 @@ function render(el, payload) {
   const { setlists, currentSetlist } = payload;
   current = { el, payload, id: currentSetlist };
   const captureEnabled = capabilities().capture === true;
+  const devicesEnabled = capabilities().devices === true;
   const canEdit = payload.role === 'owner';
   const user = getSession().user;
+  const memberCount = (currentRow(payload) || {}).member_count;
 
   const pills = setlists.map((s) => `
-    <button class="pill${s.id === currentSetlist ? ' sel' : ''}" data-setlist="${escapeHtml(s.id)}">${escapeHtml(s.name)}${
+    <button type="button" class="d-pill${s.id === currentSetlist ? ' sel' : ''}" aria-pressed="${s.id === currentSetlist}" data-setlist="${escapeHtml(s.id)}">${escapeHtml(s.name)}${
       s.id !== currentSetlist && (s.unseen_changes || []).length > 0
-        ? '<span class="dot" title="Changed since you last looked"></span>' : ''
+        ? '<span class="d-dot" title="Changed since you last looked"></span>' : ''
     }</button>
   `).join('');
 
-  const weeksBlock = payload.weeks_to_gig === null
-    ? `<div class="lbl" style="font-size:10px">No gig date</div>
-       <div style="font-size:14px;color:var(--ink-3,#6A7873);margin-top:8px">&mdash;</div>`
-    : `<div class="lbl" style="font-size:10px">To the gig</div>
-       <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px">
-         <div class="num" style="font-size:34px;font-weight:600">${payload.weeks_to_gig}</div>
-         <div style="font-size:15px;color:var(--ink-2,#9CAAA4)">weeks</div>
-       </div>
-       <div class="mono" style="font-size:12px;color:var(--ink-3,#6A7873);margin-top:4px">
-         ${payload.songs_at_target} OF ${payload.song_count} AT TARGET</div>`;
-
+  // docs/11 E: ONE layout on every width, the phone dashboard's -- a bar with the app name and
+  // the ⋯ menu, the setlist pills, a summary line, Next up, then the songs as rows. A wide screen
+  // only adds (css/dashboard.css, under the wide query): the column labels, the grip, and the
+  // Sections and Full song cells.
   el.innerHTML = `
-    <div class="ws-dash" style="min-height:100vh;background:var(--ground,#0C1211);color:var(--ink,#E8EEEB);
-                display:flex;flex-direction:column;padding:34px 48px 30px">
-      <div class="d-top" style="display:flex;align-items:center;gap:36px;padding-bottom:22px;border-bottom:1px solid var(--line,#26302E)">
-        <div class="mono d-logo" style="font-size:14px;letter-spacing:.32em;font-weight:600">WOODSHED</div>
-        <button type="button" class="d-menu-btn" data-menu aria-label="Menu" aria-expanded="false">&#8943;</button>
-        <div class="d-pills" style="display:flex;gap:6px;align-items:center" data-pills>${pills}</div>
-        <button class="pill" data-new-setlist-toggle style="border:1px dashed var(--line,#26302E)">+ New setlist</button>
-        <div class="d-top-right" style="margin-left:auto;display:flex;align-items:center;gap:14px">
-          <a href="#/share/${encodeURIComponent(currentSetlist)}" class="pill" data-share style="text-decoration:none;border:1px solid var(--line,#26302E)">${
-            canEdit ? 'Share' : 'People'
-          }${(currentRow(payload) || {}).member_count > 1 ? ` &middot; ${currentRow(payload).member_count}` : ''}</a>
-          ${captureEnabled ? '<a href="#/capture" class="pill" style="text-decoration:none;border:1px solid var(--line,#26302E)">Capture</a>' : ''}
-          <a href="#/devices" class="pill" data-devices-link style="text-decoration:none;border:1px solid var(--line,#26302E)">Devices</a>
-          <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.06em">${payload.song_count} SONGS</div>
-          <div style="border:1px solid var(--line,#26302E);border-radius:4px;padding:6px 12px;font-size:14px">${escapeHtml(payload.tuning ?? '\u2014')}</div>
-          ${user ? `<div class="mono" data-user title="Signed in" style="font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.04em">${escapeHtml(user.display_name || user.email || '')}</div>` : ''}
-          <button class="pill" data-sign-out style="border:1px solid var(--line,#26302E)">Sign out</button>
+    <div class="ws-dash ui-page">
+      <header class="ui-bar d-bar">
+        <div class="mono d-logo">PRACTICE</div>
+        <div class="ui-menu-wrap">
+          <button type="button" class="ui-more" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false">&#8943;</button>
+          <div class="ui-menu d-menu" data-menu-list hidden>${menuHtml({
+            canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user })}
+          </div>
         </div>
-      </div>
-      <div data-new-setlist-form hidden style="padding:14px 0;border-bottom:1px solid var(--line,#26302E)">
+      </header>
+      <nav class="d-pills" data-pills aria-label="Setlists">${pills}<button type="button" class="d-pill d-pill--new" data-new-setlist-toggle>+ New setlist</button></nav>
+      <div class="d-new-setlist" data-new-setlist-form hidden>
         ${createSetlistFormHtml()}
       </div>
+      <div class="ui-sub d-summary">${escapeHtml(summaryText(payload))}${
+        captureEnabled && payload.needs_audio_count > 0 ? ' &middot; <a href="#/capture" class="d-summary-link">Capture audio &rarr;</a>' : ''}</div>
 
       ${noticeHtml((currentRow(payload) || {}).unseen_changes)}
-      <div class="d-hero" style="display:flex;gap:14px;padding:22px 0 26px">
+      <div class="d-hero">
         ${nextUpHtml(payload.next_up)}
-        <div class="d-side" style="width:250px;display:flex;flex-direction:column;gap:10px">
-          <div style="flex:1;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;padding:14px 18px">
-            ${weeksBlock}
-          </div>
-          <${captureEnabled ? 'a href="#/capture"' : 'div'} style="flex:1;display:block;text-decoration:none;color:inherit;
-                      background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);
-                      border-radius:5px;padding:14px 18px">
-            <div class="lbl" style="font-size:10px">Needs audio</div>
-            <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px">
-              <div class="num" style="font-size:34px;font-weight:600;color:var(--ink-2,#9CAAA4)">${payload.needs_audio_count}</div>
-              <div style="font-size:15px;color:var(--ink-2,#9CAAA4)">songs</div>
-            </div>
-            ${captureEnabled ? '<div class="mono" style="font-size:12px;color:var(--ink-3,#6A7873);margin-top:4px">BIND A FILE &rarr;</div>' : ''}
-          </${captureEnabled ? 'a' : 'div'}>
-        </div>
       </div>
 
-      <div class="row d-head" style="border-bottom:1px solid var(--line,#26302E);padding-top:0;padding-bottom:10px">
-        <div class="lbl" style="font-size:10px">#</div>
-        <div></div>
-        <div class="lbl" style="font-size:10px">Song</div>
-        <div class="lbl" style="font-size:10px">Readiness</div>
-        <div class="lbl" style="font-size:10px">Sections</div>
-        <div class="lbl" style="font-size:10px">Practiced</div>
-        <div class="lbl" style="font-size:10px;text-align:right">Shift</div>
-        <div class="lbl" style="font-size:10px;text-align:right">Full song</div>
-        <div></div>
+      <div class="d-list">
+        ${headHtml()}
+        <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit)).join('')}</div>
       </div>
-      <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit)).join('')}</div>
 
-      <div class="d-add" style="display:${canEdit ? 'flex' : 'none'};gap:8px;align-items:center;padding:14px 12px 0">
-        <button type="button" class="d-add-btn" data-add-toggle>+ Add song</button>
-        <form data-add-song style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <label class="pill" style="border:1px dashed var(--line,#26302E);cursor:pointer;max-width:220px;overflow:hidden">
-            <span data-file-label style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Choose audio file&hellip;</span>
+      ${canEdit ? '' : `<div class="d-owner-only" data-owner-only>${
+        escapeHtml(ownerOnlyText(currentRow(payload)))}</div>`}
+      ${canEdit ? `<div class="d-add">
+        <button type="button" class="ui-btn d-add-btn" data-add-toggle aria-expanded="false">+ Add song</button>
+        <form data-add-song class="d-form">
+          <label class="ui-btn d-file">
+            <span data-file-label class="d-file-label">Choose audio file&hellip;</span>
             <input data-file type="file" accept="audio/*" required style="display:none">
           </label>
-          <input class="fld" data-title placeholder="Title" required style="width:200px">
-          <input class="fld" data-artist placeholder="Artist" style="width:170px">
-          <select class="fld" data-tuning required style="width:170px">
-            <option value="" disabled selected>Tuning&hellip;</option>
-            ${tuningOptionsHtml()}
-          </select>
-          <button type="submit" class="go-btn" data-submit>Add song</button>
-          <div data-importing class="mono" style="display:none;font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.04em">Uploading&hellip; reading the file, this can take a few seconds</div>
-          <div data-error class="form-error"></div>
+          <input class="ui-field" data-title placeholder="Title" aria-label="Title" required style="--w:200px">
+          <input class="ui-field" data-artist placeholder="Artist" aria-label="Artist" style="--w:170px">
+          ${tuningSelectHtml(190, 'The recording\u2019s tuning (optional)')}
+          <button type="submit" class="ui-btn ui-btn--primary" data-submit>Add song</button>
+          <div data-importing class="ui-sub d-importing" style="display:none">Uploading&hellip; reading the file, this can take a few seconds</div>
+          <div data-error class="ui-err"></div>
         </form>
-      </div>
+      </div>` : ''}
 
-      <div class="d-foot" style="margin-top:auto;padding-top:18px;display:flex;justify-content:space-between">
-        <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${payload.rows.length} SONGS IN THIS SETLIST &middot; ${playingTimeLabel(payload.total_duration_s).toUpperCase()} PLAYING TIME</div>
-        <div style="display:flex;align-items:center;gap:22px">
-          ${canEdit ? '<button class="link-btn" data-delete-setlist>Delete this setlist</button>' : ''}
-          <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);letter-spacing:.08em">${setlists.length} SETLIST${setlists.length === 1 ? '' : 'S'}</div>
-        </div>
-      </div>
+      <footer class="d-foot mono">
+        <div>${payload.rows.length} SONGS IN THIS SETLIST &middot; ${playingTimeLabel(payload.total_duration_s).toUpperCase()} PLAYING TIME</div>
+        <div>${setlists.length} SETLIST${setlists.length === 1 ? '' : 'S'}</div>
+      </footer>
     </div>`;
 
   for (const button of el.querySelectorAll('[data-setlist]')) {
@@ -788,28 +841,30 @@ function render(el, payload) {
   wireNotice(el, payload);
 
   el.querySelector('[data-sign-out]').addEventListener('click', () => { signOut(); });
-  // Phone only (mobile.css hides these controls on a desktop window): the header menu, and the
-  // add-song form that stays folded away until asked for.
-  const menuBtn = el.querySelector('[data-menu]');
-  menuBtn.addEventListener('click', () => {
-    const open = el.querySelector('.d-top').classList.toggle('menu-open');
-    menuBtn.setAttribute('aria-expanded', String(open));
+  wireMenu(el);
+
+  const newSetlistForm = el.querySelector('[data-new-setlist-form]');
+  const newSetlistToggle = el.querySelector('[data-new-setlist-toggle]');
+  newSetlistToggle.addEventListener('click', () => {
+    newSetlistForm.hidden = !newSetlistForm.hidden;
+    newSetlistToggle.setAttribute('aria-expanded', String(!newSetlistForm.hidden));
+    if (!newSetlistForm.hidden) newSetlistForm.querySelector('[data-name]').focus();
   });
+  wireCreateSetlistForm(newSetlistForm, async (id) => {
+    const freshSetlists = await get('/setlists');
+    await switchTo(el, freshSetlists, id);
+  });
+
+  // Adding a song is the owner's (a member sees the "Only X can add songs" line instead), and
+  // the form stays folded behind "+ Add song" on every width until asked for.
+  if (!canEdit) return;
   const addToggle = el.querySelector('[data-add-toggle]');
   addToggle.addEventListener('click', () => {
     const box = el.querySelector('.d-add');
     const open = box.classList.toggle('open');
     addToggle.textContent = open ? 'Close' : '+ Add song';
+    addToggle.setAttribute('aria-expanded', String(open));
     if (open) el.querySelector('[data-file]').closest('label').scrollIntoView({ block: 'center', behavior: 'smooth' });
-  });
-
-  const newSetlistForm = el.querySelector('[data-new-setlist-form]');
-  el.querySelector('[data-new-setlist-toggle]').addEventListener('click', () => {
-    newSetlistForm.hidden = !newSetlistForm.hidden;
-  });
-  wireCreateSetlistForm(newSetlistForm, async (id) => {
-    const freshSetlists = await get('/setlists');
-    await switchTo(el, freshSetlists, id);
   });
 
   const addSongForm = el.querySelector('[data-add-song]');
@@ -828,7 +883,7 @@ function render(el, payload) {
     const title = addSongForm.querySelector('[data-title]').value.trim();
     const artist = addSongForm.querySelector('[data-artist]').value.trim();
     const tuning = addSongForm.querySelector('[data-tuning]').value;
-    if (!file || !title || !tuning) return;
+    if (!file || !title) return;
     // Found live 2026-09-06, Paolo: POST /api/song/upload binds the file
     // AND runs cli.analyze_after_bind (tempo detection, librosa) before it
     // returns -- a real file can take several seconds, and with no
@@ -843,9 +898,7 @@ function render(el, payload) {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('title', title);
-      formData.append('artist', artist);
-      formData.append('recording_tuning', tuning);
+      for (const [key, value] of songUploadFields({ title, artist, tuning })) formData.append(key, value);
       // Two calls, not one -- POST /songs only creates the song and stores the file;
       // adding it to THIS setlist is a separate owner write against the setlist's
       // version (a stale one is a 409, and nothing is half-added: the song exists

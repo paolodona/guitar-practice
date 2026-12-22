@@ -135,7 +135,7 @@ function render(el, payload) {
         <div class="entry">
           <div style="font-size:17px;font-weight:500">Scan a folder</div>
           <div style="font-size:13.5px;color:var(--ink-3,#6A7873);line-height:1.5">
-            Tags first, then filename. Candidates are shown &mdash; nothing binds on a
+            Tags first, then filename. Candidates are shown &mdash; nothing is used on a
             fuzzy match.</div>
           <div class="mono" style="font-size:12px;color:var(--ink-4,#5B6A64);margin-top:auto">
             ${paths.length === 0
@@ -197,7 +197,7 @@ function rowHtml(row, number) {
         ${lengthLabel(row.duration_s)}</div>
       <div style="display:flex;align-items:center;gap:9px">
         ${row.needs_audio
-          ? `<div class="badge">needs audio</div>
+          ? `<div class="badge">No recording yet</div>
              <button class="btn" data-scan="${escapeHtml(row.slug)}">Scan</button>
              <a href="#/capture" class="btn" style="text-decoration:none;
                 border-color:var(--accent-dim,#8A5C29);color:var(--accent,#E0913F)">Capture</a>`
@@ -222,13 +222,13 @@ function wire(el, payload) {
         for (const bind of host.querySelectorAll('[data-bind]')) {
           bind.addEventListener('click', async () => {
             bind.disabled = true;
-            bind.textContent = 'Binding…';
+            bind.textContent = 'Adding…';
             try {
               await post('/api/library/bind', { song: slug, path: bind.dataset.bind });
               await reload(el);
             } catch (err) {
               bind.disabled = false;
-              bind.textContent = 'Bind';
+              bind.textContent = 'Use this file';
               host.insertAdjacentHTML(
                 'beforeend',
                 `<div class="cand" style="color:var(--warn,#C9805E)">${escapeHtml(err.message)}</div>`,
@@ -279,6 +279,6 @@ function candidatesHtml(result) {
       <span class="badge">by ${escapeHtml(c.why)}</span>
       <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
             white-space:nowrap">${escapeHtml(c.path)}</span>
-      <button class="btn" data-bind="${escapeHtml(c.path)}">Bind</button>
+      <button class="btn" data-bind="${escapeHtml(c.path)}">Use this file</button>
     </div>`).join('');
 }

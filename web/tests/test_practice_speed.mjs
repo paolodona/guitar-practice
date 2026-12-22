@@ -175,11 +175,13 @@ test('the ladder advances on the engine rung event, not on the press', () => {
 test('the speed readout marks a pressed-but-not-yet-audible rung', () => {
   assert.ok(src.includes('const speedPending = audiblePct !== speedPct'),
     'nothing distinguishes the pressed speed from the playing one');
-  assert.ok(src.includes('speedNumStyle'), 'the big number should be drawn differently while pending');
+  // docs/11 D: a class (css/practice.css draws it hollow) rather than an inline style.
+  assert.ok(src.includes('speedNumClass'), 'the big number should be drawn differently while pending');
+  assert.ok(src.includes("'num p-big p-big--pending'"), 'the pending state has its own class');
   assert.ok(/playing \$\{audiblePct\}%/.test(src),
     'the audible rung should be named somewhere the eye can find it');
   // Both branches of renderDiscrete (advancing and ordinary) must use it.
-  assert.equal((src.match(/speedNumStyle/g) ?? []).length >= 3, true);
+  assert.equal((src.match(/speedNumClass/g) ?? []).length >= 3, true);
 });
 
 test('the lap caption names the same speed its duration was computed from', () => {

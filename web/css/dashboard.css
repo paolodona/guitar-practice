@@ -1,0 +1,207 @@
+/**
+ * css/dashboard.css — the dashboard (docs/11 E, "Dashboard as a list").
+ *
+ * MOBILE-FIRST, like web/ui.css: the base rules are the phone dashboard, and a wide screen only
+ * ADDS to them under the app's one wide query (web/layout.js WIDE_QUERY). Every cell of a song
+ * row has its own class and a named grid area, so nothing here selects by position and nothing
+ * needs !important. The page, bar, menu, cards, buttons and fields are web/ui.css's.
+ *
+ * Phone row:   # | title + artist        | transpose | ›
+ *              # | up-to-speed bar  %    | practised | ›
+ * Wide row:    # | grip | title + artist | up to speed | sections | practised | transpose | full song | ✕ ›
+ */
+
+.ws-dash { display: flex; flex-direction: column; }
+
+/* ---------------------------------------------------------------- bar and menu */
+.d-logo { flex: 1; min-width: 0; font-size: 12px; letter-spacing: .26em; font-weight: 600; }
+.d-menu .pill,
+.d-menu .link-btn {
+  display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 6px;
+  border: none; background: none; color: var(--ink); text-decoration: none;
+  font: 500 15px 'Archivo', 'Helvetica Neue', Arial, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.d-menu .pill:hover, .d-menu .link-btn:hover { background: var(--raised); color: var(--ink); }
+/* no device yet: still the way to pair the first one, but quiet */
+.d-menu .d-devices-small { min-height: 40px; font-size: 13px; color: var(--ink-3); }
+.d-menu-user {
+  padding: 6px 12px; font-size: 13px; color: var(--ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- setlist pills */
+.d-pills {
+  display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 8px; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+.d-pills::-webkit-scrollbar { display: none; }
+.d-pill {
+  flex: none; min-height: 40px; padding: 0 14px; border-radius: 6px; border: 1px solid transparent;
+  background: none; color: var(--ink-2); font: 500 15px 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  white-space: nowrap; cursor: pointer; touch-action: manipulation;
+}
+.d-pill:hover { color: var(--ink); }
+.d-pill.sel { background: var(--raised); color: var(--ink); }
+.d-pill--new { border: 1px dashed var(--line); color: var(--ink-3); }
+.d-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--accent);
+  margin-left: 7px; vertical-align: middle;
+}
+.d-new-setlist { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+
+/* ---------------------------------------------------------------- forms (new setlist, add song) */
+.d-form { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.d-file { justify-content: flex-start; border-style: dashed; min-width: 0; }
+.d-file-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------------------------------------------------------- summary, notice, next up */
+.d-summary { margin-top: 8px; }
+.d-summary-link { color: var(--accent); }
+.d-notice { display: flex; gap: 12px; align-items: flex-start; margin-top: 12px; border-left: 3px solid var(--accent-dim); }
+.d-notice-main { flex: 1; min-width: 0; }
+.d-notice-title { color: var(--accent); }
+.d-notice-lines { margin: 6px 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--ink-2); line-height: 1.5; }
+
+.d-hero { margin: 12px 0 8px; }
+.d-next { display: flex; align-items: center; gap: 12px; border-color: var(--accent-dim); padding: 10px 10px 10px 14px; }
+.d-next--empty { display: block; padding: 14px; border-color: var(--line); font-size: 15px; color: var(--ink-3); }
+.d-next-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.d-next-lbl { font-size: 9.5px; color: var(--accent); }
+.d-next-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-next-note { font-size: 12px; color: var(--ink-3); letter-spacing: .04em; }
+.d-next-go { flex: none; }
+
+/* ---------------------------------------------------------------- the song rows */
+.d-row {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 10px;
+  grid-template-areas: "num main shift end" "num speed practised end";
+  align-items: center; gap: 4px 10px; min-height: 44px; padding: 10px 0;
+  border-bottom: 1px solid var(--hairline); color: inherit; text-decoration: none;
+}
+.ws-dash a.row { color: inherit; }
+.ws-dash .row.dragging { opacity: .45; }
+.ws-dash .row.dropping { border-top: 2px solid var(--accent); }
+
+.d-num {
+  grid-area: num; align-self: start; padding-top: 2px;
+  font: 400 13px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
+}
+.d-grip { grid-area: grip; }
+.d-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; }
+.d-title { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-artist { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-row--na .d-title { color: var(--ink-3); }
+.d-speed { grid-area: speed; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.d-track { display: block; flex: 1; height: 6px; border-radius: 3px; background: var(--hairline); overflow: hidden; }
+.d-fill { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
+.d-fill--done { background: var(--good); }
+.d-pct {
+  flex: none; width: 38px; text-align: right; font: 600 13px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.d-not-started { font-size: 13px; color: var(--ink-3); }
+.d-sections { grid-area: sections; font-size: 14px; color: var(--ink-2); }
+.d-good { color: var(--good); }
+.d-dim { color: var(--ink-3); }
+.d-practised { grid-area: practised; justify-self: end; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.d-rusty { background: var(--warn-tint); color: var(--warn); margin-left: 4px; }
+.d-shift {
+  grid-area: shift; justify-self: end; text-align: right; color: var(--accent);
+  font: 400 13px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums;
+}
+.d-shift--zero { color: var(--good); }
+.d-full {
+  grid-area: full; justify-self: end; text-align: right; color: var(--ink-2);
+  font: 400 13px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums;
+}
+.d-end { grid-area: end; display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--ink-4); }
+/* a phone has no remove control on the rows (as before docs/11 E): the confirm dialog is one tap
+   away from a mis-tap while scrolling, and the song screen is where a song is managed */
+.ws-dash .rm { display: none; }
+
+/* wide-screen-only cells and the column labels */
+.d-sections, .d-full, .d-grip, .d-head { display: none; }
+
+/* ---------------------------------------------------------------- below the list */
+.d-owner-only { padding-top: 14px; font-size: 14px; color: var(--ink-3); }
+.d-add { margin-top: 14px; }
+.d-add-btn {
+  width: 100%; min-height: 52px; border: 1px dashed var(--accent-dim); background: var(--accent-tint);
+  color: var(--on-tint); font-size: 17px; font-weight: 600;
+}
+.d-add-btn:hover { background: var(--accent-tint); color: var(--ink); }
+.d-add form { display: none; }
+.d-add.open form { display: flex; }
+.d-add form { padding-top: 12px; }
+.d-importing { letter-spacing: .02em; }
+
+.d-foot {
+  margin-top: auto; padding-top: 24px; display: flex; flex-direction: column; gap: 6px;
+  font-size: 12px; color: var(--ink-4); letter-spacing: .08em;
+}
+
+/* ---------------------------------------------------------------- the empty state */
+.d-empty { align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.d-empty [data-create-setlist] { width: min(100%, 40rem); text-align: left; }
+
+/* ---------------------------------------------------------------- wide screens add */
+@media (min-width: 761px) and (min-height: 501px) {
+  .d-logo { font-size: 14px; letter-spacing: .32em; }
+  .d-pills { margin-top: 14px; gap: 6px; }
+
+  .d-form { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .d-form .ui-field { width: var(--w, auto); }
+  .d-file { max-width: 220px; }
+
+  .d-summary { margin-top: 12px; }
+  .d-notice { padding: 14px 18px; margin-top: 18px; }
+  .d-hero { margin: 20px 0 22px; }
+  .d-next { padding: 20px 24px; gap: 24px; }
+  .d-next--empty { padding: 20px 24px; }
+  .d-next-main { gap: 5px; }
+  .d-next-lbl { font-size: 11px; }
+  .d-next-title { font-size: 26px; letter-spacing: -.015em; white-space: normal; }
+  .d-next-note { font-size: 13px; }
+  .d-next-go { min-height: 52px; padding: 0 30px; font-size: 18px; }
+
+  .d-row {
+    grid-template-columns: 28px 18px minmax(0, 1.6fr) minmax(120px, 1fr) minmax(0, .9fr) minmax(0, .8fr) 72px 64px 40px;
+    grid-template-areas: "num grip main speed sections practised shift full end";
+    gap: 0 20px; padding: 14px 12px;
+  }
+  .d-head { display: grid; padding-top: 0; padding-bottom: 10px; border-bottom-color: var(--line); }
+  .d-head .ui-lbl { font-size: 10px; color: var(--ink-3); }
+  .d-num { align-self: center; padding-top: 0; }
+  .d-title { font-size: 17px; }
+  .d-artist { font-size: 14px; margin-top: 2px; }
+  .d-practised { justify-self: start; font-size: 14px; }
+  .d-sections, .d-full { display: block; }
+  .ws-dash a.row:hover { background: #111917; }
+
+  /* the drag grip and the remove control appear on hover only (Paolo's own ask): a running
+     order is dragged rarely and read constantly */
+  .ws-dash .d-grip {
+    display: block; opacity: 0; cursor: grab; color: var(--ink-4); font-size: 13px; line-height: 1;
+    user-select: none; text-align: center; transition: opacity .12s;
+  }
+  .ws-dash a.row:hover .d-grip { opacity: 1; }
+  .ws-dash .rm {
+    display: inline-block; opacity: 0; cursor: pointer; color: var(--ink-4); font-size: 14px; line-height: 1;
+    padding: 4px 6px; border-radius: 3px; transition: opacity .12s;
+  }
+  .ws-dash .row:hover .rm, .ws-dash .rm:focus { opacity: 1; }
+  .ws-dash .rm:hover { color: var(--warn); background: var(--warn-tint); }
+
+  .d-owner-only { padding: 16px 12px 0; }
+  .d-add { margin-top: 14px; padding: 0 12px; }
+  .d-add-btn { width: auto; min-height: 44px; font-size: 15px; }
+
+  .d-foot { flex-direction: row; justify-content: space-between; padding-top: 18px; }
+}
+
+/* a touch screen cannot drag a native grip or hover to find the ✕ */
+@media (hover: none) {
+  .ws-dash .d-grip { display: none; }
+  .ws-dash .rm { opacity: .8; }
+}

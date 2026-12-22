@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/web/manifest.json">
-<title>Woodshed</title>
+<title>Practice</title>
 
 <!--
   index.html — the shell. server.py's _index() serves this file verbatim at
@@ -35,7 +35,15 @@
 -->
 <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
 <link rel="stylesheet" href="/web/tokens.css">
+<!-- ui.css: the shared components, mobile-first (docs/11 B). mobile.css: the few global rules.
+     css/<screen>.css: each screen's own rules, one file per screen so they can change apart.
+     Every media query in them is web/layout.js's one breakpoint. -->
+<link rel="stylesheet" href="/web/ui.css">
 <link rel="stylesheet" href="/web/mobile.css">
+<link rel="stylesheet" href="/web/css/practice.css">
+<link rel="stylesheet" href="/web/css/dashboard.css">
+<link rel="stylesheet" href="/web/css/song.css">
+<link rel="stylesheet" href="/web/css/progress.css">
 
 <style>
   /* Archivo is served by Google as a single variable woff2 — the four

@@ -1,20 +1,172 @@
-// The phone song screen: its pure helpers, and that song.js really hands over to it.
+// web/tests/test_song_mobile.mjs — the ONE song screen (docs/11-ux-review.md, C).
+//
+// song-mobile.js used to be a second screen that song.js handed a phone over to. It is now the
+// module that draws the pieces every width shares (the section list, the edit form, the ⋯ sheet,
+// the add-section wizard); song.js has the only mount(). This checks the pure pieces directly
+// and, lint-style (there is no DOM here to drive), that the fork is really gone.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { fmtTime, barBeat } from '../screens/song-mobile.js';
+import {
+  fmtTime, barBeat, sectionListHtml, editFormHtml, editFieldPatch, songMenuHtml, EMPTY_LIST_HTML,
+  orderSections,
+} from '../screens/song-mobile.js';
+import { NO_SELECTION_HTML } from '../screens/song.js';
+import { EMPTY_LANES_HINT } from '../sections.js';
 
-assert.equal(fmtTime(0), '0:00.0');
-assert.equal(fmtTime(83.44), '1:23.4');
-assert.equal(fmtTime(-3), '0:00.0');
-// 120 bpm 4/4, grid at 0: beat = 0.5 s, bar = 2 s
-const tempo = { bpm: 120, time_signature: '4/4', grid_offset_s: 0 };
-assert.equal(barBeat(0, tempo), '1.1');
-assert.equal(barBeat(2.5, tempo), '2.2');
-assert.equal(barBeat(5, { ...tempo, bpm: 0 }), '', 'no tempo -> no invented bar numbers');
+let failures = 0;
+function test(name, fn) {
+  try { fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
+}
+const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*/gm, '');
+const song = read('../screens/song.js');
+const mobile = read('../screens/song-mobile.js');
+const css = read('../css/song.css');
 
-const song = fs.readFileSync(new URL('../screens/song.js', import.meta.url), 'utf8');
-assert.match(song, /if \(isPhone\(\)\) return mountPhone\(el, payload\);/);
-// a tap on an empty waveform must never create anything: the phone screen has no create handler
-const mobile = fs.readFileSync(new URL('../screens/song-mobile.js', import.meta.url), 'utf8');
-assert.ok(!/attachCreateHandler/.test(mobile));
-console.log('ok');
+const tempo = { bpm: 120, time_signature: '4/4', grid_offset_s: 0 }; // beat 0.5 s, bar 2 s
+const practice = { start_speed: 60, ladder_step: 5, reps_to_advance: 3 };
+const SECTIONS = orderSections([
+  { id: 'whole', name: 'Whole song', start_s: 0, end_s: 200, full_song: true, ancestors: [], target_speed: 100 },
+  { id: 'solo', name: 'Solo <fast>', start_s: 60, end_s: 90, ancestors: ['whole'], target_speed: 100, snapped: 'bar' },
+  { id: 'lick', name: 'Lick', start_s: 62, end_s: 66, ancestors: ['whole', 'solo'], target_speed: 90 },
+]);
+
+test('time and bar labels', () => {
+  assert.equal(fmtTime(0), '0:00.0');
+  assert.equal(fmtTime(83.44), '1:23.4');
+  assert.equal(fmtTime(-3), '0:00.0');
+  assert.equal(barBeat(0, tempo), '1.1');
+  assert.equal(barBeat(2.5, tempo), '2.2');
+  assert.equal(barBeat(5, { ...tempo, bpm: 0 }), '', 'no tempo -> no invented bar numbers');
+});
+
+test('one screen: song.js has the only mount() and never hands the screen over by viewport', () => {
+  assert.ok(!/mountPhone/.test(song), 'song.js must not import a second screen');
+  assert.ok(!/if \(isPhone\(\)\) return/.test(song), 'no early hand-over on a phone');
+  assert.ok(!/export function mount\b/.test(mobile), 'song-mobile.js is a parts module, not a screen');
+  assert.equal((song.match(/export function mount\(/g) || []).length, 1);
+});
+
+test('a tap on the phone wizard never creates anything by itself: song-mobile.js has no create handler', () => {
+  assert.ok(!/attachCreateHandler/.test(mobile));
+  // the lanes' drag-to-create still exists, in song.js, for wide screens
+  assert.ok(/attachCreateHandler\(laneRoot, view\(\)/.test(song));
+});
+
+test('section list: a row per section, indented by depth, with Edit and Practice, selection marked', () => {
+  const html = sectionListHtml(SECTIONS, tempo, 'solo');
+  assert.equal((html.match(/data-row=/g) || []).length, 3);
+  assert.match(html, /data-row="solo" aria-current="true" style="padding-left:14px"/);
+  assert.match(html, /data-row="lick" aria-current="false" style="padding-left:28px"/);
+  assert.match(html, /data-row="whole" aria-current="false">/);
+  assert.match(html, /data-select="solo"/);
+  assert.match(html, /data-edit="solo">Edit</);
+  assert.match(html, /data-practice="solo">&#9654; Practice</);
+  assert.match(html, /Solo &lt;fast&gt;/, 'names are escaped');
+  assert.match(html, /bars 31\.1&ndash;46\.1 · 1:00&ndash;1:30/);
+  assert.ok(!/bars/.test(sectionListHtml(SECTIONS, { ...tempo, bpm: 0 })), 'no tempo, no bar numbers');
+  assert.equal(sectionListHtml([], tempo), EMPTY_LIST_HTML);
+  assert.match(EMPTY_LIST_HTML, /\+ Add section/);
+  assert.ok(!/\bTap\b/.test(EMPTY_LIST_HTML), 'the empty text works on every width');
+});
+
+test('edit form: name, change start/end, Practice this; the rest folded under Advanced', () => {
+  const sec = SECTIONS.find((s) => s.id === 'solo');
+  const html = editFormHtml(sec, { sections: SECTIONS, practice, tempo, mode: 'sheet' });
+  const adv = html.indexOf('data-advanced');
+  assert.ok(adv > 0);
+  for (const before of ['data-f="name"', 'data-range>Change start / end', 'data-go>']) {
+    const at = html.indexOf(before);
+    assert.ok(at > 0 && at < adv, `${before} sits above Advanced`);
+  }
+  for (const inside of ['data-f="start_s"', 'data-f="end_s"', 'data-snap="bar"', 'data-f="start_speed"',
+    'data-f="target_speed"', 'data-f="ladder_step"', 'data-f="reps_to_advance"', 'data-f="notes"', 'data-delete']) {
+    assert.ok(html.indexOf(inside) > adv, `${inside} is under Advanced`);
+  }
+  assert.match(html, /<details class="s-adv" data-advanced>/, 'folded by default');
+  assert.match(html, /value="60\.000 s"/, 'exact seconds, as the old inspector showed them');
+  assert.match(html, /Inside &ldquo;Whole song&rdquo;/);
+  assert.match(html, /data-snap="bar" aria-pressed="true"/);
+  assert.match(html, /<option value="60" selected>60%<\/option>/, 'start speed falls back to the song practice default');
+  assert.match(html, /data-close>Done</, 'a sheet ends with Done');
+});
+
+test('edit form inline (wide screen): no Done, Advanced remembers being open, whole song cannot be deleted', () => {
+  const whole = SECTIONS.find((s) => s.id === 'whole');
+  const html = editFormHtml(whole, { sections: SECTIONS, practice, tempo, mode: 'inline', advancedOpen: true });
+  assert.ok(!/data-close/.test(html));
+  assert.match(html, /<details class="s-adv" data-advanced open>/);
+  assert.ok(!/data-delete/.test(html));
+  assert.match(html, /can&rsquo;t be deleted/);
+  assert.ok(!/data-snap=/.test(editFormHtml(whole, { sections: SECTIONS, practice, tempo: { ...tempo, bpm: 0 } })),
+    'no snap choice without a tempo to snap to');
+});
+
+test('edit field rules: empty names and unparseable numbers send nothing', () => {
+  assert.deepEqual(editFieldPatch('name', '  Bridge '), { name: 'Bridge' });
+  assert.equal(editFieldPatch('name', '   '), null);
+  assert.deepEqual(editFieldPatch('start_s', '61.250 s'), { start_s: 61.25 });
+  assert.equal(editFieldPatch('end_s', 'abc'), null);
+  assert.deepEqual(editFieldPatch('reps_to_advance', '4'), { reps_to_advance: 4 });
+  assert.deepEqual(editFieldPatch('ladder_step', '2.5'), { ladder_step: 2.5 });
+  assert.deepEqual(editFieldPatch('notes', ''), { notes: '' });
+  assert.equal(editFieldPatch('lane', '3'), null, 'derived fields are never written');
+});
+
+test('⋯ sheet: practice history for all; Delete song only for the owner, folded under Advanced', () => {
+  const owner = songMenuHtml({ owned: true });
+  assert.match(owner, /data-history>Practice history</);
+  assert.ok(owner.indexOf('data-del-song') > owner.indexOf('<summary>Advanced</summary>'));
+  const member = songMenuHtml({ owned: false });
+  assert.ok(!/data-del-song|Advanced/.test(member));
+  assert.match(member, /Practice history/);
+});
+
+test('song.js: one ⋯ sheet, one wizard for every width, edit sheet on a phone and inline beside the list on a wide screen', () => {
+  assert.match(song, /barHtml\(\{ back: '#\/', backLabel: 'Back to setlists', title: payload\.title, sub, more: 'data-more'/);
+  assert.match(song, /overlays\.openSheet\('Song settings', songMenuHtml\(\{ owned: payload\.owned \}\)\)/);
+  assert.match(song, /root\.querySelector\('\[data-add\]'\)\.addEventListener\('click', openAddWizard\)/);
+  assert.ok(!/isPhone\(\)[^\n]*openWizard|openWizard[^\n]*isPhone\(\)/.test(song), 'the wizard is not gated by width');
+  assert.match(song, /overlays\.openSheet\('Edit section', editFormHtml\(/);
+  assert.match(song, /mode: 'inline', advancedOpen/);
+  assert.match(NO_SELECTION_HTML, /drag across the lanes, or use <b>\+ Add section<\/b>/);
+});
+
+test('My settings (tempo, volume, reset) is on every width, folded on a phone', () => {
+  assert.match(song, /<details class="s-ov" data-overrides\$\{phoneAtMount \? '' : ' open'\}>/);
+  assert.match(song, /data-ov-field="tempo_pct"/);
+  assert.match(song, /data-ov-field="gain_db"/);
+  assert.match(song, /overrideBody\(input\.dataset\.ovField, input\.value\)/, 'validated by web/overrides.js');
+});
+
+test('selection is one piece of state: the list selects the lanes and the lanes select the list', () => {
+  assert.match(song, /function selectSection\(id\) \{\s*selectedId = id;\s*renderLanes\(\);/);
+  assert.match(song, /onSelect: \(id\) => \{ selectedId = id;[^\n]*renderList\(\); \}/);
+  assert.match(song, /if \(pick\) selectSection\(pick\.dataset\.select\)/);
+});
+
+test('section writes are unchanged: one PUT body, one DELETE, keys from ids.js', () => {
+  assert.equal((song.match(/put\(`\/songs\/\$\{encodeURIComponent\(slug\)\}\/sections\//g) || []).length, 2,
+    'patchSection (a full replace) and createSection');
+  assert.equal((song.match(/del\(`\/songs\/\$\{encodeURIComponent\(slug\)\}\/sections\//g) || []).length, 1);
+  assert.ok(!/put\(|del\(/.test(strip(mobile)), 'song-mobile.js writes nothing itself');
+  assert.match(song, /save: \(partial\) => patchSection\(sec\.id, partial\)/);
+});
+
+test('the empty lanes say the gesture out loud', () => {
+  assert.equal(EMPTY_LANES_HINT, 'Drag across the lanes, or use + Add section');
+  assert.match(read('../sections.js'), /if \(!sectionsData\.length\) \{[\s\S]*?hint\.textContent = EMPTY_LANES_HINT;[\s\S]*?pointer-events:none/);
+});
+
+test('css/song.css is mobile-first: the editor and inline form are added on wide screens only', () => {
+  assert.match(css, /\.s-editor, \.s-inspector \{ display: none; \}/);
+  const wide = css.slice(css.indexOf('@media (min-width: 761px) and (min-height: 501px)'));
+  assert.ok(wide.length > 100, 'one wide-screen block');
+  assert.match(wide, /\.s-editor \{ display: flex;/);
+  assert.match(wide, /\.s-inspector \{ display: block;/);
+  assert.ok(!/!important|nth-child/.test(css));
+  assert.ok(!/max-width: 760px/.test(css), 'no phone override block: phone is the base');
+  assert.ok(!/createElement\('style'\)|ensureStyle/.test(song + mobile), 'styles live in css/song.css');
+});
+
+process.exitCode = failures ? 1 : 0;

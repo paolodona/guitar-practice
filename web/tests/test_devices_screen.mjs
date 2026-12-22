@@ -51,7 +51,9 @@ test('pcStatus says which key is missing', () => {
 test('reading names is behind a confirmation that says the device steps through 128 memories', () => {
   assert.match(SYNC_WARNING, /128/);
   const src = read('../screens/devices.js');
-  assert.ok(/confirm\(SYNC_WARNING\)/.test(src), 'the sync must ask first');
+  // Asked through the app's one dialog (web/confirm.js), never window.confirm (docs/11 A).
+  assert.ok(/confirmDialog\(\{[^}]*body: SYNC_WARNING/.test(src), 'the sync must ask first');
+  assert.ok(!/globalThis\.confirm|window\.confirm/.test(src), 'no native confirm on this screen');
   assert.ok(src.includes("(d.capabilities || []).includes('patches')"), '"Read names" only for a device that reports patches');
 });
 

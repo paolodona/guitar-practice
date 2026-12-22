@@ -1,0 +1,282 @@
+/**
+ * css/practice.css — the practice screen, one fluid layout for every width (docs/11 D).
+ *
+ * MOBILE-FIRST, like web/ui.css: every base rule below is the phone layout (the one that already
+ * existed, which used to be a pile of `.compact ... !important` overrides on top of a fixed
+ * 1920x1080 artboard). A wide screen only ADDS rules, under one media query that is the exact
+ * complement of web/layout.js PHONE_QUERY:
+ *     (min-width: 761px) and (min-height: 501px)
+ * There, the two hero numbers grow with clamp() (big on a monitor, never past the window), the
+ * loop ring sits beside them, the transpose / metronome / instrument-only cluster sits inline
+ * under the bar instead of only in the ⋯ sheet, and the waveform gets taller. The one other
+ * query is a landscape phone, which puts the controls beside the numbers.
+ *
+ * No !important, no position-based selector, no inline size in screens/practice.js to fight:
+ * every element carries its own class.
+ */
+
+/* ---------------------------------------------------------------- page */
+.ws-practice-stage {
+  position: relative; min-height: 100vh; min-height: 100dvh; overscroll-behavior-y: none;
+  background: var(--ground, #0C1211); color: var(--ink, #E8EEEB);
+  font-family: Archivo, 'Helvetica Neue', Arial, sans-serif;
+}
+.ws-practice-stage *, .ws-practice-stage *::before, .ws-practice-stage *::after { box-sizing: border-box; }
+.ws-practice-stage button { font-family: inherit; }
+.ws-practice-stage .mono { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
+.ws-practice-stage .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+  letter-spacing: -.035em; line-height: .84; font-weight: 700; }
+.ws-practice-stage .lbl { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: .2em; text-transform: uppercase; color: var(--ink-3, #6A7873); }
+.ws-practice { width: 100%; }
+.p-missing { padding: 24px 12px; font-size: 18px; color: var(--warn, #C9805E); }
+
+/* One screen, no scrolling on a phone: a slim bar (back / section title / settings), the two
+ * numbers, one line of ladder, the waveform, and the controls at the bottom. Everything rare
+ * (transpose, metronome, instrument-only, the shortcuts, the section/song pickers) lives in
+ * sheets opened from the bar. */
+.p-main { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  padding: calc(6px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+
+/* ---------------------------------------------------------------- the top bar */
+.p-bar { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--hairline, #1C2523); }
+.p-bar-back, .p-bar-more { flex: none; width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--line, #26302E); background: none;
+  color: var(--ink-2, #9CAAA4); font-size: 24px; line-height: 42px; text-align: center; text-decoration: none; cursor: pointer; padding: 0; }
+.p-bar-back:hover, .p-bar-more:hover { color: var(--ink, #E8EEEB); border-color: var(--ink-3, #6A7873); }
+.p-bar-title { flex: 1; min-width: 0; height: 44px; padding: 0 6px; border: none; background: none; text-align: left; color: var(--ink, #E8EEEB);
+  font-family: inherit; cursor: pointer; display: flex; flex-direction: column; justify-content: center; }
+.p-bar-name { font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-bar-name i { font-style: normal; font-size: 12px; color: var(--ink-3, #6A7873); }
+.p-bar-sub { font-size: 12px; color: var(--ink-3, #6A7873); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-bar-sub b { font-weight: 500; color: var(--accent, #E0913F); }
+.p-bar-sub b.p-state--good { color: var(--good, #5FA88F); }
+/* The "? Shortcuts" button is for a keyboard; a phone has none (docs/11 A). The settings sheet
+ * lists the shortcuts on every width, for a pedal. */
+.p-help-btn { display: none; flex: none; align-items: center; min-height: 36px; padding: 5px 11px; background: none;
+  border: 1px solid var(--line, #26302E); border-radius: 4px; font-size: 13px; letter-spacing: .06em;
+  color: var(--ink-3, #6A7873); cursor: pointer; }
+.p-help-btn:hover { color: var(--ink, #E8EEEB); border-color: var(--ink-3, #6A7873); }
+
+/* the wide screen's second header line: setlist · song links, bars, and the control cluster */
+.p-meta { display: none; }
+.p-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.p-links a { text-decoration: none; }
+.p-links a:hover { color: var(--ink, #E8EEEB); text-decoration: underline; }
+.p-setlist-link { color: var(--accent, #E0913F); }
+.p-song-link { color: var(--ink-2, #9CAAA4); letter-spacing: .01em; }
+.p-dot { color: var(--ink-4, #5B6A64); }
+.p-crumb { color: var(--ink-3, #6A7873); letter-spacing: .05em; }
+
+/* the control cluster (metronome, instrument only, transpose): lives in .p-meta on a wide screen,
+ * and the ⋯ sheet adopts the very same nodes on any width (one set of buttons, one set of listeners) */
+.p-ctl-col { display: flex; flex-direction: column; gap: 12px; }
+.p-ctl-row { display: flex; gap: 20px; align-items: flex-start; }
+.p-ctl { display: flex; gap: 12px; align-items: center; }
+/* the small label beside each control (and on the settings sheet's head); two classes, to outrank tokens.css .lbl */
+.p-ctl-lbl.lbl { font-size: 12px; }
+.p-ctl-box { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line, #26302E); border-radius: 5px; padding: 5px; }
+.p-ctl-box--good { border-color: var(--good, #5FA88F); }
+.p-shift-val { font-size: 28px; width: 56px; text-align: center; font-weight: 600; color: var(--accent, #E0913F); }
+.p-tuning { font-size: 14px; color: var(--ink-3, #6A7873); letter-spacing: .03em; }
+.ws-practice-stage .stepper-btn { width: 38px; height: 38px; border-radius: 3px; background: var(--raised, #1B2422);
+  display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 22px; color: var(--ink-2, #9CAAA4);
+  border: none; cursor: pointer; }
+.ws-practice-stage .stepper-btn:hover { background: var(--accent-tint, #2A2118); color: var(--on-tint, #F0C48A); }
+.ws-practice-stage .stepper-btn:active { background: var(--accent-tint, #2A2118); color: var(--on-tint, #F0C48A); }
+.p-toggle { min-width: 44px; }
+.p-toggle-label { font-size: 11px; }
+
+/* ---------------------------------------------------------------- the numbers
+ * speed is the hero, reps sit beside it; sized in vw so "100%" can never meet the reps */
+.p-hero { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; min-height: 120px; }
+.p-stat { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.p-stat--reps { align-items: flex-end; text-align: right; }
+.p-hero .lbl { font-size: 10.5px; letter-spacing: .16em; }
+.p-stat-sub { font-size: 12px; line-height: 1.3; white-space: nowrap; color: var(--ink-2, #9CAAA4); letter-spacing: .02em; }
+[data-speed-cell] .p-big { font-size: min(21vw, 92px); line-height: .9; color: var(--accent, #E0913F); }
+[data-reps-val] { font-size: min(17vw, 76px); line-height: .9; font-weight: 600; color: var(--ink, #E8EEEB); }
+/* the target drawn hollow until the room is actually playing it (renderDiscrete's own note) */
+[data-speed-cell] .p-big.p-big--pending { color: transparent; -webkit-text-stroke: 2px var(--accent-dim, #8A5C29); }
+.p-big--glow { text-shadow: 0 0 90px rgba(224, 145, 63, .34); }
+.p-adv { display: flex; align-items: baseline; gap: 14px; }
+.p-adv-old { font-size: 15px; color: var(--ink-3, #6A7873); text-decoration: line-through; font-weight: 400; }
+.p-adv-delta { font-size: 15px; color: var(--good, #5FA88F); letter-spacing: .02em; }
+.p-ring { display: none; }
+
+/* one line of ladder; gone when it has nothing to say */
+.p-next { display: flex; align-items: center; gap: 8px; padding: 2px 0 8px; min-height: 0; }
+.p-next:empty, .p-next:has(> .p-next-text:empty) { display: none; }
+.p-next-rule { flex: none; width: 14px; height: 1px; background: var(--accent-dim, #8A5C29); }
+.p-next-rule--good { background: var(--good, #5FA88F); }
+.p-next-text { font-size: 13.5px; color: var(--ink-2, #9CAAA4); }
+.p-next-text .p-accent { color: var(--accent, #E0913F); font-weight: 600; }
+.p-next-text .p-strong { color: var(--ink, #E8EEEB); }
+
+/* ---------------------------------------------------------------- the waveform */
+.p-wave-box { display: flex; flex-direction: column; gap: 4px; }
+.p-caps { display: none; justify-content: space-between; align-items: baseline; gap: 12px; }
+.p-cap { font-size: 14px; color: var(--ink-3, #6A7873); letter-spacing: .06em; }
+.p-wave { position: relative; height: 76px; background: var(--surface, #131B19); border-radius: 3px; overflow: hidden; }
+.p-wave canvas, .p-wave svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.p-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-hi, #F6C98A); }
+.p-playhead-cap { position: absolute; top: 0; width: 0; height: 0; margin-left: -6px;
+  border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--accent-hi, #F6C98A); }
+/* the GX-100 patch dots: never on a phone; on a wide screen only with the device gate (practice.js) */
+[data-patch-lane] { position: relative; height: 14px; display: none; }
+.p-midi { font-size: 12px; color: var(--ink-3, #6A7873); letter-spacing: .03em; padding-top: 8px; text-align: left; }
+.p-notice { font-size: 13px; color: var(--warn, #C9805E); padding-top: 6px; text-align: left; }
+
+/* ---------------------------------------------------------------- the controls
+ * one big Play, Slower/Faster under the thumb, then the four small ones */
+.p-foot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding-top: 10px; }
+.p-foot .chip { min-height: 52px; padding: 6px 2px; gap: 2px; display: flex; flex-direction: column-reverse;
+  align-items: center; justify-content: center; border-radius: 10px; background: var(--surface, #131B19);
+  border: 1px solid var(--hairline, #1C2523); color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.p-foot .chip:active { background: var(--accent-tint, #2A2118); border-color: var(--accent-dim, #8A5C29); }
+.p-foot .chip__head { display: flex; justify-content: center; align-items: flex-start; gap: 10px; }
+.p-foot .chip__label { font-size: 11.5px; font-weight: 500; text-align: center; color: var(--ink-2, #9CAAA4); }
+.p-foot .chip__corner { display: none; font-size: 12px; color: var(--accent-dim, #8A5C29); letter-spacing: .14em; }
+.p-foot .chip__icon { flex: none; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.p-foot .chip__icon svg { width: 22px; height: 22px; }
+.p-foot [data-chip="play_pause"], .p-foot [data-chip="speed_down"], .p-foot [data-chip="speed_up"] {
+  flex-direction: row-reverse; gap: 10px; min-height: 64px; }
+.p-foot [data-chip="play_pause"] { grid-column: 1 / -1; order: 1; min-height: 72px;
+  background: var(--accent-tint, #2A2118); border-color: var(--accent-dim, #8A5C29); }
+.p-foot [data-chip="play_pause"] .chip__icon svg { width: 36px; height: 36px; }
+.p-foot [data-chip="play_pause"] .chip__label { font-size: 16px; color: var(--on-tint, #F0C48A); }
+.p-foot [data-chip="speed_down"], .p-foot [data-chip="speed_up"] { grid-column: span 2; }
+.p-foot [data-chip="speed_down"] { order: 2; }
+.p-foot [data-chip="speed_up"] { order: 3; }
+.p-foot [data-chip="speed_down"] .chip__icon svg, .p-foot [data-chip="speed_up"] .chip__icon svg { width: 28px; height: 28px; }
+.p-foot [data-chip="speed_down"] .chip__label, .p-foot [data-chip="speed_up"] .chip__label { font-size: 16px; color: var(--ink, #E8EEEB); }
+.p-foot [data-chip="prev_section"] { order: 4; }
+.p-foot [data-chip="restart_section"] { order: 5; }
+.p-foot [data-chip="next_section"] { order: 6; }
+.p-foot [data-chip="retract_rep"] { order: 7; }
+
+/* ---------------------------------------------------------------- status, banner, help
+ * "Rendering at 50%…": a quiet pill under the bar that fades in, never on top of the controls.
+ * ALWAYS in the DOM (never display:none, which cannot animate); renderStatusBar sets `.shown`. */
+.status-bar { position: fixed; top: calc(58px + env(safe-area-inset-top)); left: 12px; right: 12px; z-index: 40;
+  display: flex; align-items: center; justify-content: center; gap: 16px; padding: 8px 12px;
+  background: var(--surface, #131B19); border: 1px solid var(--line, #26302E); border-radius: 8px;
+  opacity: 0; transition: opacity .2s; pointer-events: none; }
+.status-bar.shown { opacity: 1; }
+.status-text { font-size: 13px; color: var(--ink, #E8EEEB); letter-spacing: .03em; }
+.render-track { width: 80px; height: 5px; border-radius: 3px; overflow: hidden; position: relative; background: var(--hairline, #1C2523); }
+.render-bar { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 3px; background: var(--accent, #E0913F);
+  animation: ws-indeterminate 1.3s ease-in-out infinite; }
+@keyframes ws-indeterminate { 0% { left: -35%; } 100% { left: 100%; } }
+
+/* the keyboard / pedal shortcuts list (the 'help' action) */
+.p-help { position: fixed; inset: 0; z-index: 85; display: none; align-items: center; justify-content: center;
+  padding: 12px; background: rgba(12, 18, 17, .82); }
+.p-help-box { width: min(560px, 100%); max-height: 80vh; max-height: 80dvh; overflow: auto; padding: 18px 16px;
+  background: var(--surface, #131B19); border: 1px solid var(--line, #26302E); border-radius: 8px; }
+.p-help-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.p-help-title { font-size: 20px; font-weight: 600; }
+.p-help-body { display: flex; flex-direction: column; gap: 2px; }
+.p-help-close.lbl { font-size: 11px; }
+.p-help-row { display: flex; justify-content: space-between; gap: 24px; padding: 7px 0; border-bottom: 1px solid var(--hairline, #1C2523); }
+.p-help-name { font-size: 14px; color: var(--ink, #E8EEEB); }
+.p-help-keys { font-size: 13px; color: var(--ink-3, #6A7873); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- sheets (pickers, settings) */
+.p-sheet-back { position: fixed; inset: 0; z-index: 80; background: rgba(12, 18, 17, .72); display: flex; align-items: flex-end; }
+.p-sheet { width: 100%; max-height: 78vh; max-height: 78dvh; background: var(--surface, #131B19); border-top: 1px solid var(--line, #26302E);
+  border-radius: 14px 14px 0 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.p-sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--hairline, #1C2523); }
+.p-sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.p-row { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; text-align: left;
+  min-height: 56px; padding: 10px 14px; background: none; border: none; border-bottom: 1px solid var(--hairline, #1C2523);
+  color: var(--ink, #E8EEEB); font: 500 17px Archivo, sans-serif; cursor: pointer; }
+.p-row small { font-size: 13px; color: var(--ink-3, #6A7873); font-weight: 400; }
+.p-row .mono { font-size: 12px; color: var(--ink-3, #6A7873); white-space: nowrap; }
+.p-row--on { background: var(--accent-tint, #2A2118); color: var(--on-tint, #F0C48A); }
+.p-navbtn { min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line, #26302E);
+  background: var(--surface, #131B19); color: var(--ink-2, #9CAAA4); font: 500 14px Archivo, sans-serif; cursor: pointer; white-space: nowrap; }
+.p-tabs { display: flex; gap: 6px; }
+.p-tab { min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line, #26302E); background: none;
+  color: var(--ink-2, #9CAAA4); font: 500 15px Archivo, sans-serif; cursor: pointer; }
+.p-tab.on { background: var(--accent, #E0913F); border-color: var(--accent, #E0913F); color: var(--ground, #0C1211); font-weight: 700; }
+.p-empty { padding: 18px; color: var(--ink-3, #6A7873); }
+
+/* the settings sheet adopts the control cluster: stack it as plain rows */
+.p-sheet .p-ctl-col { display: flex; align-items: stretch; padding: 8px 14px 16px; width: 100%; }
+.p-sheet .p-ctl-row { flex-direction: column; align-items: stretch; gap: 16px; }
+.p-sheet .p-ctl-row > .p-ctl { justify-content: space-between; width: 100%; }
+.p-sheet .p-ctl-row .lbl { font-size: 12px; }
+.p-sheet .stepper-btn { width: 48px; height: 48px; font-size: 24px; border-radius: 8px; }
+.p-sheet .p-ctl-box { border-radius: 10px; }
+.p-sheet .p-tuning { font-size: 12.5px; text-align: left; }
+
+/* ---------------------------------------------------------------- a landscape phone
+ * numbers and the waveform left, the controls right */
+@media (max-height: 500px) and (orientation: landscape) {
+  .p-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; align-content: start; }
+  .p-main > * { grid-column: 1; }
+  .p-main > .p-foot { grid-column: 2; grid-row: 1 / span 6; align-self: start; }
+  [data-speed-cell] .p-big, [data-reps-val] { font-size: 64px; }
+}
+
+/* ---------------------------------------------------------------- wide screens add room */
+@media (min-width: 761px) and (min-height: 501px) {
+  .p-main { padding: clamp(16px, 3.4vh, 44px) clamp(20px, 4vw, 80px) 64px; }
+
+  .p-bar { gap: 12px; padding-bottom: 10px; }
+  .p-bar-name { font-size: clamp(22px, 2.2vw, 40px); }
+  .p-bar-name i { font-size: 14px; }
+  .p-bar-sub { font-size: 14px; }
+  .p-help-btn { display: inline-flex; }
+
+  .p-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-top: clamp(10px, 1.6vh, 20px); }
+  .p-meta-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .p-links { font-size: clamp(15px, 1.2vw, 23px); }
+  .p-crumb { font-size: clamp(12px, .9vw, 17px); }
+  .p-ctl-col { align-items: flex-end; }
+  .p-ctl-row { flex-wrap: wrap; justify-content: flex-end; }
+
+  .p-hero { align-items: flex-end; justify-content: flex-start; gap: clamp(24px, 5.5vw, 110px); padding: clamp(16px, 3vh, 44px) 0 0; }
+  .p-stat { gap: 14px; }
+  .p-stat--reps { align-items: flex-start; text-align: left; }
+  .p-hero .lbl { font-size: 13px; letter-spacing: .2em; }
+  .p-stat-sub { font-size: clamp(13px, 1vw, 19px); }
+  [data-speed-cell] .p-big, [data-reps-val] { font-size: clamp(88px, min(12.3vw, 22vh), 236px); line-height: .84; }
+  .p-ring { display: flex; margin-left: auto; flex-direction: column; align-items: center; }
+  .p-ring svg { width: clamp(150px, min(15.6vw, 28vh), 300px); height: auto; }
+
+  .p-next { gap: 16px; padding: clamp(12px, 2.4vh, 36px) 0 clamp(10px, 2vh, 30px); }
+  .p-next-rule { width: 34px; }
+  .p-next-text { font-size: clamp(16px, 1.4vw, 27px); }
+
+  .p-wave-box { gap: 9px; }
+  .p-caps { display: flex; }
+  .p-wave { height: clamp(88px, 12vh, 160px); }
+  [data-patch-lane] { display: block; }
+  .p-midi, .p-notice { text-align: right; }
+
+  .p-foot { display: flex; gap: 12px; padding-top: clamp(14px, 2.4vh, 30px); }
+  .p-foot .chip { flex: 1; min-width: 0; height: clamp(104px, 17vh, 186px); min-height: 0; order: 0;
+    padding: clamp(10px, 1.2vw, 18px) clamp(10px, 1.2vw, 20px) clamp(12px, 1.4vw, 22px);
+    flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; border-radius: 4px; }
+  .p-foot .chip:hover { border-color: var(--accent-dim, #8A5C29); }
+  .p-foot .chip .chip__head { justify-content: space-between; }
+  .p-foot .chip .chip__label { font-size: clamp(13px, 1.1vw, 17px); text-align: left; color: var(--ink, #E8EEEB); }
+  .p-foot .chip .chip__corner { display: block; }
+  .p-foot .chip .chip__icon { flex: 1; }
+  .p-foot .chip .chip__icon svg { width: clamp(32px, min(4.6vw, 8vh), 88px); height: clamp(32px, min(4.6vw, 8vh), 88px); }
+
+  .status-bar { top: auto; bottom: 0; left: 0; right: 0; padding: 16px 24px; border: none;
+    border-top: 1px solid var(--hairline, #1C2523); border-radius: 0; opacity: 1;
+    transform: translateY(100%); transition: transform .28s ease; }
+  .status-bar.shown { transform: none; }
+  .status-text { font-size: 15px; }
+  .render-track { width: 260px; }
+
+  .p-help-box { padding: 32px 40px; }
+  .p-help-title { font-size: 22px; }
+
+  .p-sheet-back { align-items: center; justify-content: center; padding: 24px; }
+  .p-sheet { max-width: 34rem; border: 1px solid var(--line, #26302E); border-radius: 14px; padding-bottom: 0; }
+}

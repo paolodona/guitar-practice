@@ -105,6 +105,22 @@ export function prettyTuning(name) {
 }
 
 /**
+ * The recording's tuning as declared, or null when nobody declared one.
+ *
+ * The hosted server never sends a null tuning: hosted/domain.py fills in the
+ * placeholder "E standard" for a song added with no tuning and flags it
+ * `tuning_known: false`. Read through this, never `recording.tuning` directly,
+ * so a caption never names a tuning nobody chose.
+ *
+ * @param {{tuning?: string|null, tuning_known?: boolean}|null|undefined} recording
+ * @returns {string|null}
+ */
+export function knownRecordingTuning(recording) {
+  if (!recording || recording.tuning_known === false) return null;
+  return recording.tuning || null;
+}
+
+/**
  * The song page's transpose caption: what you will actually hear.
  *
  * At shift 0 that is the recording's own tuning. Otherwise it is the tuning
@@ -112,11 +128,17 @@ export function prettyTuning(name) {
  * shift itself, which is the honest thing to say and the one thing that is
  * always true.
  *
- * @param {string} recordingTuning
+ * With no known tuning (it is optional, docs/11 A) it names only the shift:
+ * "not transposed" / "transposed +2". It never names a tuning nobody declared.
+ *
+ * @param {string|null|undefined} recordingTuning
  * @param {number} shift
  * @returns {string}
  */
 export function playsInLabel(recordingTuning, shift) {
+  if (!recordingTuning) {
+    return shift ? `transposed ${shift > 0 ? '+' : ''}${shift}` : 'not transposed';
+  }
   if (!shift) return `plays in ${prettyTuning(recordingTuning)}`;
   const landed = shiftedTuning(recordingTuning, shift);
   if (landed !== null) return `plays in ${prettyTuning(landed)}`;

@@ -1,6 +1,25 @@
 /**
- * screens/song.js — the workbench: bar ruler, waveform, section lanes,
- * transport, inspector (design/SongPage.dc.html). D6's file.
+ * screens/song.js — the ONE song screen, every width (docs/11-ux-review.md, C).
+ *
+ * Mobile-first: the base is what used to be the phone-only screen, on every width:
+ *   - the shared top bar (‹ back · title + artist · ⋯), the ⋯ sheet holding Practice history and,
+ *     for the owner only, Delete song folded under Advanced;
+ *   - the Transpose stepper with its "plays in" caption, and under it "My settings in <setlist>"
+ *     (tempo % and volume dB, web/overrides.js) — folded behind a disclosure on a phone;
+ *   - the section LIST with Edit and Practice buttons, and "+ Add section", the three-step wizard
+ *     (Start here -> End here -> Name it) on EVERY width. The list, the edit form and the wizard
+ *     are drawn by screens/song-mobile.js, which is no longer a screen of its own.
+ * A wide screen (web/layout.js WIDE_QUERY, css/song.css) ADDS the editor panel below: bar ruler,
+ * waveform, section lanes (drag across empty lane space to make a section, drag a tile's edges
+ * to move it), the patch lane (only with a device that reports patches), and the preview
+ * transport. Its edit form sits inline beside the list, where the always-open inspector was; a
+ * phone opens the same form in a sheet. Selecting a section in the list selects it in the lanes
+ * and on the waveform, and the other way round: `selectedId` is the one piece of state.
+ * There is one mount() and nothing hands the screen to another implementation by viewport: the
+ * editor panel is always built and css/song.css only shows it on a wide screen, so turning a
+ * tablet round never needs a remount.
+ *
+ * What follows is the editor panel's own history (design/SongPage.dc.html, D6's file).
  *
  * mount(el, payload) — app.js's contract 1. *payload* is GET
  * /api/song/<slug>'s JSON body (see server.py's `_song`) plus
@@ -106,7 +125,8 @@
  * real transport position to feed it.
  *
  * Section selection is THIS screen's state and nothing else's: `selectedId`
- * drives the inspector panel, the waveform highlight box, and — since
+ * drives the edit panel (once the inspector), the list row marked
+ * aria-current (docs/11 C), the waveform highlight box, and — since
  * 2026-09-06 — the lane tile's own selected look, by being passed into
  * `renderSections(..., {selectedId, ...})`. Before that, sections.js kept
  * its own closure-local copy with no way in, so every server-round-trip
@@ -114,9 +134,11 @@
  * deselected the tile mid-edit while the inspector carried on showing it.
  * One piece of state, one owner.
  */
-import { capabilities, del, get, post, put } from '../app.js';
-import { withConfirm } from '../confirm.js';
+import { del, get, put } from '../app.js';
+import { confirmDialog, alertDialog } from '../confirm.js';
+import { deleteSong, deleteSongErrorText } from '../song-delete.js';
 import { overrideBody, sourceLabel } from '../overrides.js';
+import { barHtml, escapeHtml } from '../ui.js';
 import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { renderSections, attachCreateHandler, attachDragHandlers } from '../sections.js';
 import {
@@ -131,9 +153,12 @@ import { createEngine } from '../player.js';
 import { FOOT_ICONS } from './practice.js';
 import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange } from '../gx100.js';
 import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, listPatches, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
-import { playsInLabel } from '../tuning.js';
+import { knownRecordingTuning, playsInLabel } from '../tuning.js';
 import { newSectionKey } from '../ids.js';
-import { isPhone, mount as mountPhone } from './song-mobile.js';
+import {
+  isPhone, orderSections, sectionListHtml, editFormHtml, wireEditForm, songMenuHtml,
+  createOverlays, openWizard,
+} from './song-mobile.js';
 
 /**
  * #2's target: the currently selected section's own start, or 0 when
@@ -150,32 +175,6 @@ export function restartTargetS(sections, selectedId) {
   return sec ? sec.start_s : 0;
 }
 
-const STYLE_ID = 'song-screen-style';
-
-function ensureStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = `
-    .ws-song .mono { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace }
-    .ws-song .flbl { font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.16em;
-      text-transform:uppercase;color:var(--ink-3,#6A7873);margin-bottom:6px }
-    .ws-song .fld { background:var(--sunken,#0F1614);border:1px solid var(--line,#26302E);
-      border-radius:4px;padding:9px 11px;font-size:14px;color:var(--ink,#E8EEEB);width:100%;
-      box-sizing:border-box;font-family:inherit }
-    .ws-song textarea.fld { resize:none;line-height:1.5;font-size:13.5px;color:var(--ink-2,#9CAAA4) }
-    .ws-song .fld:focus { outline:1px solid var(--accent-dim,#8A5C29) }
-    .ws-song .rung { font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--ink-3,#6A7873);
-      padding:6px 9px;border-radius:3px;border:none;background:none;cursor:pointer }
-    .ws-song .rung.sel { background:var(--accent,#E0913F);color:var(--ground,#0C1211);font-weight:600 }
-    .ws-song .practise-btn { background:var(--accent,#E0913F);color:var(--ground,#0C1211);
-      border:none;border-radius:4px;padding:13px;text-align:center;font-size:16px;font-weight:600;
-      cursor:pointer;width:100% }
-    .ws-song .practise-btn:hover { background:var(--accent-hover,#EFA95C) }
-  `;
-  document.head.appendChild(style);
-}
-
 function secPerBeat(tempo) { return 60 / tempo.bpm; }
 function beatsPerBar(tempo) {
   const n = parseInt(String(tempo.time_signature).split('/')[0], 10);
@@ -185,63 +184,22 @@ function barOf(t, tempo) {
   const totalBeats = (t - tempo.grid_offset_s) / secPerBeat(tempo);
   return Math.floor(totalBeats / beatsPerBar(tempo)) + 1;
 }
-function beatOf(t, tempo) {
-  const totalBeats = (t - tempo.grid_offset_s) / secPerBeat(tempo);
-  const bpb = beatsPerBar(tempo);
-  return (((Math.floor(totalBeats) % bpb) + bpb) % bpb) + 1;
-}
-function barBeatLabel(t, tempo) { return `${barOf(t, tempo)}.${beatOf(t, tempo)}`; }
-// 3 decimals -- matches the inspector's own Start/End fields
+// 3 decimals -- matches the edit form's own Start/End seconds fields
 // (`sec.start_s.toFixed(3)`) exactly, so a number read off this live
 // counter can be typed straight into either without rounding it first.
 // Found live 2026-09-06, Paolo: "I need to see the precise moment a
 // section starts... so I can key into the start or end input boxes."
 function fmtPreciseS(s) { return `${s.toFixed(3)}s`; }
 
-/** order() mirrored client-side: (start_s, -duration), display order only —
- *  sections.py/server.py own containment (`lane`/`ancestors`), never
- *  recomputed here; this only decides which order lane tiles are handed
- *  to renderSections in (cosmetically stable across a redraw). */
-function orderSections(sections) {
-  return [...sections].sort((a, b) => a.start_s - b.start_s || (b.end_s - b.start_s) - (a.end_s - a.start_s));
-}
-
 function clampShift(v) { return Math.min(6, Math.max(-6, Math.round(v))); }
 
 /** "A millisecond nudge" (docs/00-spec.md) — 10ms per '['/']' press. */
 const NUDGE_S = 0.01;
 
-const OV_INPUT_STYLE = 'width:56px;text-align:right;background:var(--sunken,#0F1614);border:1px solid var(--line,#26302E);'
-  + 'border-radius:4px;padding:4px 7px;font:inherit;font-size:13px;color:var(--ink,#E8EEEB)';
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 const RUNGS = [50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 
-// Inspector dropdown option lists (Paolo, live 2026-09-06: "change the
-// start, target, step, reps to be dropdown (option) rather than free text
-// so I can select more quickly"). SPEED_OPTIONS backs both Start and Target
-// -- same percent domain, a wider floor than RUNGS above (which only backs
-// the preview transport's OWN speed dial, a separate control) since a
-// genuinely hard passage may start well under 50%. STEP_OPTIONS keeps every
-// value docs/02-data-model.md's own example already uses (2.5, 5) alongside
-// the coarser/finer steps a shorter or longer ladder might want.
-const SPEED_OPTIONS = Array.from({ length: 19 }, (_, i) => 10 + i * 5); // 10..100 by 5
-const STEP_OPTIONS = [1, 2, 2.5, 5, 10, 15, 20];
-const REPS_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-
-/** Builds `<option>`s for a fixed preset list, always including `current`
- *  even when it falls outside the preset (an older or hand-typed value) --
- *  a plain `<select>` silently shows its first option as "selected" when
- *  the bound value matches none of them, which would misreport what
- *  `song.yaml` actually holds rather than just failing to offer it as a
- *  future choice. */
-function selectOptions(presets, current, fmt = (v) => String(v)) {
-  const values = presets.includes(current) ? presets : [...presets, current].sort((a, b) => a - b);
-  return values.map((v) => `<option value="${v}"${v === current ? ' selected' : ''}>${fmt(v)}</option>`).join('');
-}
+/** The empty edit panel beside the list on a wide screen. */
+export const NO_SELECTION_HTML = '<div class="ui-sub" data-no-selection>No section selected. Pick one in the list, drag across the lanes, or use <b>+ Add section</b>.</div>';
 
 /**
  * @param {HTMLElement} el
@@ -249,9 +207,6 @@ function selectOptions(presets, current, fmt = (v) => String(v)) {
  * @returns {() => void} unmount
  */
 export function mount(el, payload) {
-  // A phone gets its own screen (a section list + an add-section wizard), not this editor.
-  if (isPhone()) return mountPhone(el, payload);
-  ensureStyle();
   const slug = payload.params.slug;
   let sections = orderSections(payload.sections);
   let selectedId = sections.length ? sections[0].id : null;
@@ -448,42 +403,40 @@ export function mount(el, payload) {
     }, 400);
   }
 
+  // One overlay at a time (a sheet or the wizard), and whether the edit form's Advanced is open:
+  // kept across the re-render a committed field triggers, so changing a ladder dropdown does not
+  // fold it away again.
+  const overlays = createOverlays();
+  let advancedOpen = false;
+  const phoneAtMount = isPhone();
+
+  const sub = [payload.artist, payload.album].filter(Boolean).join(' · ');
   const root = document.createElement('div');
-  root.className = 'ws-song s-root';
-  root.style.cssText = 'width:100%;min-height:900px;background:var(--ground,#0C1211);' +
-    'display:flex;flex-direction:column;padding:30px 44px 28px;color:var(--ink,#E8EEEB);' +
-    "font-family:Archivo,'Helvetica Neue',Arial,sans-serif;box-sizing:border-box";
+  root.className = 'ui-page ws-song s-root';
   root.innerHTML = `
-    <div class="s-top" style="display:flex;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--line,#26302E)">
-      <div data-back title="Back to dashboard" style="cursor:pointer;color:var(--ink-3,#6A7873);font-size:20px;line-height:1;padding:2px 6px">&#8249;</div>
-      <div style="font-size:26px;font-weight:600;letter-spacing:-.015em">${escapeHtml(payload.title)}</div>
-      <div style="font-size:16px;color:var(--ink-3,#6A7873)">${escapeHtml(payload.artist)}${payload.album ? ' &middot; ' + escapeHtml(payload.album) : ''}</div>
-      <a href="#/progress/${encodeURIComponent(payload.slug)}" title="Practice history for this song"
-         style="font-size:14px;color:var(--accent,#E0913F);text-decoration:none">Progress &rarr;</a>
-      <div class="s-top-right" style="margin-left:auto;display:flex;align-items:center;gap:12px">
-        <div class="mono s-record" style="font-size:13px;color:var(--ink-3,#6A7873);letter-spacing:.04em">RECORD IN ${escapeHtml(payload.recording.tuning).toUpperCase()}</div>
-        <div style="display:flex;align-items:center;gap:6px;border:1px solid var(--line,#26302E);border-radius:5px;padding:4px">
-          <button data-shift-minus style="width:28px;height:28px;border-radius:3px;border:none;background:var(--raised,#1B2422);display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--ink-2,#9CAAA4);cursor:pointer">&minus;</button>
-          <div class="mono num" data-shift-val style="font-size:17px;width:34px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums"></div>
-          <button data-shift-plus style="width:28px;height:28px;border-radius:3px;border:none;background:var(--raised,#1B2422);display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--ink-2,#9CAAA4);cursor:pointer">+</button>
-        </div>
-        <div data-tuning-caption style="font-size:14px;color:var(--ink-2,#9CAAA4)"></div>
-        <div data-delete-song title="Delete this song" style="${payload.owned === false ? 'display:none;' : ''}cursor:pointer;color:var(--ink-3,#6A7873);
-                    font-size:13px;letter-spacing:.03em;margin-left:8px;padding-left:12px;border-left:1px solid var(--line,#26302E)">Delete</div>
-      </div>
+    ${barHtml({ back: '#/', backLabel: 'Back to setlists', title: payload.title, sub, more: 'data-more', moreLabel: 'Song settings' })}
+
+    <div class="s-shift">
+      <span class="ui-lbl">Transpose</span>
+      <button type="button" class="s-step" data-shift-minus aria-label="Down a semitone">&minus;</button>
+      <span class="s-shift-val mono" data-shift-val></span>
+      <button type="button" class="s-step" data-shift-plus aria-label="Up a semitone">+</button>
+      <span class="s-shift-cap" data-tuning-caption></span>
     </div>
 
     ${payload.setlist ? `
-    <div data-overrides style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--hairline,#1C2523);font-size:13px;color:var(--ink-3,#6A7873)">
-      <div class="lbl" style="font-size:11px">Mine in ${escapeHtml(payload.setlist.name)}</div>
-      <div>Shift: <span data-shift-source></span></div>
-      <label>Tempo <input data-ov-field="tempo_pct" inputmode="decimal" aria-label="My tempo for this song, percent" style="${OV_INPUT_STYLE}"> %</label>
-      <label>Volume <input data-ov-field="gain_db" inputmode="decimal" aria-label="My volume for this song, decibels" style="${OV_INPUT_STYLE}"> dB</label>
-      <button data-ov-reset style="background:none;border:none;color:var(--ink-3,#6A7873);font:inherit;cursor:pointer;padding:0;text-decoration:underline">Back to the setlist's</button>
-      <div data-ov-note role="status" style="min-width:12em"></div>
-    </div>` : ''}
-    <div class="s-body" style="display:flex;gap:22px;flex-grow:1;padding-top:22px;min-height:0">
-      <div style="flex-grow:1;display:flex;flex-direction:column;gap:10px;min-width:0">
+    <details class="s-ov" data-overrides${phoneAtMount ? '' : ' open'}>
+      <summary><span class="ui-lbl">My settings in ${escapeHtml(payload.setlist.name)}</span></summary>
+      <div class="s-ov-body">
+        <div>Transpose: <span data-shift-source></span></div>
+        <label class="ui-numfld"><span>Tempo (%)</span><input class="ui-field mono" data-ov-field="tempo_pct" inputmode="decimal" aria-label="My tempo for this song, percent"></label>
+        <label class="ui-numfld"><span>Volume (dB)</span><input class="ui-field mono" data-ov-field="gain_db" inputmode="decimal" aria-label="My volume for this song, decibels"></label>
+        <button type="button" class="ui-btn ui-btn--ghost" data-ov-reset>Reset to band default</button>
+        <div class="ui-sub" data-ov-note role="status"></div>
+      </div>
+    </details>` : ''}
+
+    <section class="s-editor" aria-label="Waveform and section lanes">
         <div data-bar-ruler style="position:relative;height:16px"></div>
         <div data-wave-host style="position:relative;height:132px;background:var(--surface,#131B19);border-radius:3px;overflow:hidden">
           <canvas data-grid-canvas style="position:absolute;inset:0;width:100%;height:132px"></canvas>
@@ -501,24 +454,27 @@ export function mount(el, payload) {
 
         <div data-lane-root style="position:relative;height:88px;overflow:hidden"></div>
 
-        <div class="s-transport" style="margin-top:14px;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;
-                    padding:14px 18px;display:flex;align-items:center;gap:20px">
-          <div data-transport-restart title="Back to this section's start" style="width:42px;height:42px;border-radius:21px;background:var(--raised,#1B2422);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">
+        <div class="s-transport">
+          <div data-transport-restart title="Back to this section's start" class="s-tbtn">
             ${FOOT_ICONS.restart_section}
           </div>
-          <div data-transport-play style="width:42px;height:42px;border-radius:21px;background:var(--accent,#E0913F);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">
+          <div data-transport-play title="Play or pause the preview (Space)" class="s-tbtn s-tbtn--play">
             <svg width="14" height="16" viewBox="0 0 14 16"><path d="M1 1l12 7-12 7z" fill="var(--ground,#0C1211)"/></svg>
           </div>
-          <div style="width:1px;height:26px;background:var(--line,#26302E)"></div>
-          <div data-rungs style="display:flex;align-items:center;gap:2px"></div>
-          <div style="width:1px;height:26px;background:var(--line,#26302E)"></div>
-          <div class="mono s-preview-note" style="font-size:13px;color:var(--ink-2,#9CAAA4)">PREVIEW ONLY &middot; PRACTICE A SECTION TO LOOP IT</div>
-          <div data-transport-clock class="mono" style="margin-left:auto;font-size:14px;color:var(--ink-2,#9CAAA4);font-variant-numeric:tabular-nums">${fmtPreciseS(0)} / ${fmtPreciseS(durationS)}</div>
+          <div class="s-tsep"></div>
+          <div data-rungs class="s-rungs"></div>
+          <div class="s-tsep"></div>
+          <div class="s-preview-note">Preview only. Reps count on the Practice screen.</div>
+          <div data-transport-clock class="mono s-clock">${fmtPreciseS(0)} / ${fmtPreciseS(durationS)}</div>
         </div>
-      </div>
+    </section>
 
-      <div data-inspector class="s-inspector" style="width:326px;flex-shrink:0;background:var(--surface,#131B19);border:1px solid var(--hairline,#1C2523);border-radius:5px;
-                  padding:20px;display:flex;flex-direction:column;gap:16px"></div>
+    <div class="s-body">
+      <div class="s-list-col">
+        <div class="s-head"><span class="ui-lbl">Sections</span><button type="button" class="ui-btn s-add" data-add>+ Add section</button></div>
+        <div data-list></div>
+      </div>
+      <aside class="s-inspector"><div class="ui-card" data-inspector></div></aside>
     </div>
   `;
   el.appendChild(root);
@@ -530,45 +486,37 @@ export function mount(el, payload) {
   const playheadEl = root.querySelector('[data-playhead]');
   const laneRoot = root.querySelector('[data-lane-root]');
   const inspector = root.querySelector('[data-inspector]');
+  const listEl = root.querySelector('[data-list]');
   const barRuler = root.querySelector('[data-bar-ruler]');
   const rungsHost = root.querySelector('[data-rungs]');
   const transportPlayBtn = root.querySelector('[data-transport-play]');
   const transportRestartBtn = root.querySelector('[data-transport-restart]');
   const transportClockEl = root.querySelector('[data-transport-clock]');
+  const practiceHref = (id) => `#/practice/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
 
-  root.querySelector('[data-back]').addEventListener('click', () => { location.hash = '#/'; });
-
-  // Deliberately irreversible: this deletes the whole songs/<slug>/ tree on
-  // disk, real audio included (server.py's `_post_song_delete`), and drops
-  // the slug from every setlist that names it. It does NOT touch
-  // practice/reps.jsonl (CLAUDE.md invariant 5 -- the ledger never loses a
-  // line, even for a song that no longer exists). window.confirm() is the
-  // only guard against a misclick; there is no undo past this point.
-  root.querySelector('[data-delete-song]').addEventListener('click', async () => {
-    const ok = window.confirm(
-      `Delete "${payload.title}"?\n\nIt leaves your song list and every setlist you own. `
-      + 'Your practice history for it is kept.'
-    );
-    if (!ok) return;
-    try {
-      // Task 3.3: a song other people's setlists hold answers 409 {error:"confirm"}; the
-      // dialog says how many people lose it and resends with `confirm_affected`.
-      const out = await withConfirm(
-        (n) => (n === undefined
-          ? del(`/songs/${encodeURIComponent(slug)}`)
-          : del(`/songs/${encodeURIComponent(slug)}`, { confirm_affected: n })),
-        { lead: `deleting "${payload.title}"`, confirmLabel: 'Yes, delete it' },
-      );
-      if (out.cancelled) return;
-      location.hash = '#/';
-    } catch (err) {
-      // 409 in_shared_setlist: the older answer for the same situation, from a server that
-      // predates the confirm protocol for song deletion; kept so that case still reads well.
-      const shared = err && err.status === 409 && err.body && err.body.error === 'in_shared_setlist';
-      window.alert(shared
-        ? `"${payload.title}" is in a setlist other people belong to. Take it out of that setlist first.`
-        : `Could not delete "${payload.title}": ${err && err.message}`);
-    }
+  // The ⋯ sheet: practice history for everyone; Delete song, under Advanced, for the owner only.
+  //
+  // Deliberately irreversible: this deletes the song and its audio for everyone who could read
+  // it. It does NOT touch the reps ledger (CLAUDE.md -- the ledger never loses a line, even for a
+  // song that no longer exists). The one dialog (web/song-delete.js: asked exactly once, with the
+  // count of other people who lose it) is the only guard against a misclick; there is no undo.
+  root.querySelector('[data-more]').addEventListener('click', () => {
+    const sheet = overlays.openSheet('Song settings', songMenuHtml({ owned: payload.owned }));
+    sheet.querySelector('[data-history]').addEventListener('click', () => {
+      overlays.closeAny();
+      location.hash = `#/progress/${encodeURIComponent(slug)}`;
+    });
+    sheet.querySelector('[data-close]').addEventListener('click', () => overlays.closeAny());
+    sheet.querySelector('[data-del-song]')?.addEventListener('click', async () => {
+      try {
+        const out = await deleteSong({ songId: slug, title: payload.title, get, del });
+        if (out.cancelled) return;
+        overlays.closeAny();
+        location.hash = '#/';
+      } catch (err) {
+        await alertDialog({ title: 'Not deleted', body: deleteSongErrorText(err, payload.title) });
+      }
+    });
   });
 
   const shiftValEl = root.querySelector('[data-shift-val]');
@@ -616,7 +564,7 @@ export function mount(el, payload) {
     renderShiftSource();
     shiftValEl.textContent = `${shift > 0 ? '+' : ''}${shift}`;
     shiftValEl.style.color = shift === 0 ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
-    tuningCaptionEl.textContent = playsInLabel(payload.recording.tuning, shift);
+    tuningCaptionEl.textContent = playsInLabel(knownRecordingTuning(payload.recording), shift);
   }
   renderShift();
   function bumpShift(delta) {
@@ -651,7 +599,7 @@ export function mount(el, payload) {
       clearTimeout(shiftPersistTimer); // a stepper press still waiting would put its value straight back
       try {
         applyResolved(await put(overridesPath, { shift: null, tempo_pct: null, gain_db: null }));
-        overrideNote('Back to the setlist\'s settings.');
+        overrideNote('Back to the band default.');
       } catch (err) {
         overrideNote(`Could not reset: ${(err && err.message) || 'unknown error'}`);
       }
@@ -711,7 +659,12 @@ export function mount(el, payload) {
     }
   }
   transportPlayBtn.addEventListener('click', togglePreviewPlaying);
-  unsubs.push(on('play_pause', togglePreviewPlaying));
+  // Space (or a pedal) starts the preview only where its transport can be seen: a wide screen
+  // with no sheet or wizard over it (the wizard has its own Listen button and engine). Stopping a
+  // preview that is already playing is always allowed.
+  unsubs.push(on('play_pause', () => {
+    if (transportPlaying || (!isPhone() && !overlays.isOpen())) togglePreviewPlaying();
+  }));
 
   rungsHost.innerHTML = RUNGS.map((r) => `<button class="rung${r === previewSpeed ? ' sel' : ''}" data-rung="${r}">${r}</button>`).join('');
   rungsHost.querySelectorAll('[data-rung]').forEach((btn) => {
@@ -1041,15 +994,39 @@ export function mount(el, payload) {
   }
   transportRestartBtn.addEventListener('click', restartToSectionStart);
 
+  // ---- selection: one owner for the list, the lane tiles, the waveform box and the edit panel
+  /** Select a section everywhere at once (null for none). */
+  function selectSection(id) {
+    selectedId = id;
+    renderLanes();
+    renderSelectionHighlight();
+    renderWaveDrag();
+    renderInspector();
+    renderList();
+  }
+
+  // A new section needs a key: the client makes one (8 hex, what the old server did). Both ways of
+  // making one -- a drag across empty lane space, and the wizard -- end here.
+  async function createSection(body) {
+    const res = await put(`/songs/${encodeURIComponent(slug)}/sections/${newSectionKey()}`, {
+      target_speed: 100, counts_toward_readiness: true, ...body,
+    });
+    sections = orderSections(res.sections);
+    const created = res.sections.find((s) => s.start_s === body.start_s && s.end_s === body.end_s);
+    if (created) selectedId = created.id;
+    redrawAll();
+  }
+
   let detachCreateHandler = null;
   function renderLanes() {
     renderSections(laneRoot, sections, view(), grid, {
       // This screen owns the selection; sections.js only draws it. Passing
       // it back in is what keeps the tile you are editing selected across
-      // the redraw a committed inspector field triggers.
+      // the redraw a committed edit-form field triggers.
       selectedId,
-      onSelect: (id) => { selectedId = id; renderSelectionHighlight(); renderWaveDrag(); renderInspector(); },
+      onSelect: (id) => { selectedId = id; renderSelectionHighlight(); renderWaveDrag(); renderInspector(); renderList(); },
       onDragCommit: (patch) => { patchSection(patch.id, patch); },
+      onRename: (id) => openEdit(id), // double-click a tile's name: the edit form's Name field
     });
     // Detach the PREVIOUS call's listeners before attaching fresh ones --
     // renderLanes runs on every redrawAll, and attachCreateHandler's own
@@ -1061,15 +1038,7 @@ export function mount(el, payload) {
     detachCreateHandler?.();
     detachCreateHandler = attachCreateHandler(laneRoot, view(), {
       onCreateCommit: (body) => {
-        // A new section needs a key: the client makes one (8 hex, what the old server did).
-        put(`/songs/${encodeURIComponent(slug)}/sections/${newSectionKey()}`, {
-          target_speed: 100, counts_toward_readiness: true, ...body,
-        }).then((res) => {
-          sections = orderSections(res.sections);
-          const created = res.sections.find((s) => s.start_s === body.start_s && s.end_s === body.end_s);
-          if (created) selectedId = created.id;
-          redrawAll();
-        });
+        createSection(body).catch((err) => console.error('song.js: could not create the section', err));
       },
     });
   }
@@ -1083,7 +1052,7 @@ export function mount(el, payload) {
       start_speed: current.start_speed, ladder_step: current.ladder_step, reps_to_advance: current.reps_to_advance,
       notes: current.notes,
       counts_toward_readiness: current.counts_toward_readiness,
-      // Found live 2026-09-21: the inspector no longer exposes a "full
+      // Found live 2026-09-21: the edit form does not expose a "full
       // song" toggle (Paolo's ask -- it's under-the-hood now, true only
       // for the default "Whole song" entry), but this upsert is a full
       // replace server-side (server.py's POST /api/section defaults a
@@ -1098,9 +1067,9 @@ export function mount(el, payload) {
     sections = orderSections(res.sections);
     redrawAll();
     // Found live 2026-09-06, Paolo: dragging a boundary (or typing into the
-    // inspector's Start/End fields) of the section CURRENTLY PLAYING kept
+    // Start/End fields) of the section CURRENTLY PLAYING kept
     // looping the OLD bounds until the transport was stopped and restarted
-    // by hand. Every boundary-commit path (inspector fields, snap, nudge,
+    // by hand. Every boundary-commit path (edit form, wizard, snap, nudge,
     // the lane's own drag handles) funnels through here, so reloading once,
     // right here, covers all of them without each caller remembering to.
     // Only when the edited section IS the one playing right now -- editing
@@ -1110,107 +1079,95 @@ export function mount(el, payload) {
     }
   }
 
-  function renderInspector() {
-    const sec = sections.find((s) => s.id === selectedId);
-    if (!sec) {
-      inspector.innerHTML = '<div class="mono" style="color:var(--ink-3,#6A7873);font-size:13px">No section selected. Drag on empty lane space to create one.</div>';
-      return;
-    }
-    const parent = sec.ancestors && sec.ancestors.length
-      ? sections.find((s) => s.id === sec.ancestors[sec.ancestors.length - 1])
-      : null;
-    const ancestorNote = parent ? `INSIDE ${escapeHtml(parent.name).toUpperCase()}` : '';
-    inspector.innerHTML = `
-      <div>
-        <div class="flbl">Section</div>
-        <input class="fld" data-f="name" value="${escapeHtml(sec.name)}" style="font-size:16px;font-weight:500">
-        <div class="mono" style="font-size:11px;color:var(--ink-4,#5B6A64);margin-top:6px">${ancestorNote}</div>
-      </div>
-      <div style="display:flex;gap:10px">
-        <div style="flex:1"><div class="flbl">Start</div>
-          <input class="fld mono" data-f="start_s" value="${sec.start_s.toFixed(3)} s" style="font-size:13px">
-          <div class="mono" style="font-size:11px;color:var(--ink-4,#5B6A64);margin-top:5px">BAR ${barBeatLabel(sec.start_s, payload.tempo)}</div></div>
-        <div style="flex:1"><div class="flbl">End</div>
-          <input class="fld mono" data-f="end_s" value="${sec.end_s.toFixed(3)} s" style="font-size:13px">
-          <div class="mono" style="font-size:11px;color:var(--ink-4,#5B6A64);margin-top:5px">BAR ${barBeatLabel(sec.end_s, payload.tempo)}</div></div>
-      </div>
-      <div>
-        <div class="flbl">Snap</div>
-        <div style="display:flex;gap:6px" data-snap-group>
-          ${['free', 'beat', 'bar'].map((mode) => `
-            <button data-snap="${mode}" class="mono" style="flex:1;padding:6px 0;border-radius:3px;border:1px solid var(--line,#26302E);
-                        cursor:pointer;font-size:11px;letter-spacing:.08em;text-transform:uppercase;
-                        background:${sec.snapped === mode ? 'var(--accent,#E0913F)' : 'var(--sunken,#0F1614)'};
-                        color:${sec.snapped === mode ? 'var(--ground,#0C1211)' : 'var(--ink-2,#9CAAA4)'}">${mode}</button>
-          `).join('')}
-        </div>
-      </div>
-      <div style="display:flex;gap:6px">
-        <div style="flex:1;min-width:0"><div class="flbl">Start</div>
-          <select class="fld mono" data-f="start_speed" style="font-size:12px;padding:8px 4px">${
-            selectOptions(SPEED_OPTIONS, sec.start_speed ?? payload.practice.start_speed, (v) => `${v}%`)
-          }</select></div>
-        <div style="flex:1;min-width:0"><div class="flbl">Target</div>
-          <select class="fld mono" data-f="target_speed" style="font-size:12px;padding:8px 4px">${
-            selectOptions(SPEED_OPTIONS, sec.target_speed, (v) => `${v}%`)
-          }</select></div>
-        <div style="flex:1;min-width:0"><div class="flbl">Step</div>
-          <select class="fld mono" data-f="ladder_step" style="font-size:12px;padding:8px 4px">${
-            selectOptions(STEP_OPTIONS, sec.ladder_step ?? payload.practice.ladder_step, (v) => `${v}%`)
-          }</select></div>
-        <div style="flex:1;min-width:0"><div class="flbl">Reps</div>
-          <select class="fld mono" data-f="reps_to_advance" style="font-size:12px;padding:8px 4px">${
-            selectOptions(REPS_OPTIONS, sec.reps_to_advance ?? payload.practice.reps_to_advance)
-          }</select></div>
-      </div>
-      <div>
-        <div class="flbl">Notes</div>
-        <textarea class="fld" data-f="notes" style="height:94px">${escapeHtml(sec.notes ?? '')}</textarea>
-      </div>
-      <div style="margin-top:auto;display:flex;flex-direction:column;gap:12px">
-        <button class="practise-btn" data-practise>Practice this</button>
-        ${sec.full_song
-          ? '<div class="mono" style="font-size:11px;color:var(--ink-3,#6A7873);text-align:center;line-height:1.5">The whole-song entry can&rsquo;t be deleted &mdash; trim Start/End for a long intro or outro instead.</div>'
-          : '<button class="practise-btn" data-delete style="background:var(--warn-tint,#2A1D17);color:var(--warn,#C9805E)">Delete section</button>'}
-      </div>
-    `;
-    const numField = (name, parse, extract = (v) => v) => {
-      inspector.querySelector(`[data-f="${name}"]`).addEventListener('change', (e) => {
-        const v = parse(extract(e.target.value));
-        if (Number.isFinite(v)) patchSection(sec.id, { [name]: v });
-      });
+  // ---- the list, the edit form, the wizard (drawn by song-mobile.js) ----
+  function renderList() {
+    listEl.innerHTML = sectionListHtml(sections, payload.tempo, selectedId);
+  }
+  listEl.addEventListener('click', (e) => {
+    const practice = e.target.closest('[data-practice]');
+    if (practice) { location.hash = practiceHref(practice.dataset.practice); return; }
+    const edit = e.target.closest('[data-edit]');
+    if (edit) { openEdit(edit.dataset.edit); return; }
+    const pick = e.target.closest('[data-select]');
+    if (pick) selectSection(pick.dataset.select);
+  });
+
+  /** What the edit form does, wherever it is drawn. `close` is the sheet's, on a phone. */
+  function editHandlers(sec, close) {
+    return {
+      save: (partial) => patchSection(sec.id, partial),
+      remove: async () => { if (await deleteSection(sec.id)) close?.(); },
+      changeRange: () => openRangeWizard(sec.id),
+      practice: () => { overlays.closeAny(); location.hash = practiceHref(sec.id); },
+      close,
+      onAdvancedToggle: (open) => { advancedOpen = open; },
     };
-    inspector.querySelector('[data-f="name"]').addEventListener('change', (e) => patchSection(sec.id, { name: e.target.value }));
-    numField('start_s', parseFloat);
-    numField('end_s', parseFloat);
-    numField('start_speed', parseFloat);
-    numField('target_speed', parseFloat);
-    numField('ladder_step', parseFloat);
-    numField('reps_to_advance', (v) => parseInt(v, 10));
-    inspector.querySelector('[data-f="notes"]').addEventListener('change', (e) => patchSection(sec.id, { notes: e.target.value }));
-    inspector.querySelector('[data-practise]').addEventListener('click', () => {
-      location.hash = `#/practice/${encodeURIComponent(slug)}/${encodeURIComponent(sec.id)}`;
-    });
-    // Absent entirely for the full_song entry (the block above replaces it
-    // with an explanatory note) -- optional chaining, not a `?` in the
-    // selector, since deleteSection itself also refuses (server.py's
-    // ensure_deletable) and this is only the UI-side half of that.
-    inspector.querySelector('[data-delete]')?.addEventListener('click', () => deleteSection(sec.id));
-    inspector.querySelectorAll('[data-snap]').forEach((btn) => {
-      btn.addEventListener('click', () => patchSection(sec.id, { snapped: btn.dataset.snap }));
-    });
   }
 
-  // Found live 2026-09-06: the inspector had no way to remove a section at
+  /** Edit: a sheet on a phone; on a wide screen, select it and go to the form beside the list. */
+  function openEdit(id) {
+    const sec = sections.find((s) => s.id === id);
+    if (!sec) return;
+    if (!isPhone()) {
+      selectSection(id);
+      inspector.querySelector('[data-f="name"]')?.focus();
+      return;
+    }
+    const sheet = overlays.openSheet('Edit section', editFormHtml(sec, {
+      sections, practice: payload.practice, tempo: payload.tempo, mode: 'sheet', advancedOpen: false,
+    }));
+    wireEditForm(sheet, editHandlers(sec, () => overlays.closeAny()));
+  }
+
+  // On a wide screen the same form sits beside the list, for the selected section, in place of
+  // the old always-open inspector. Advanced keeps its open/closed state across the re-render.
+  function renderInspector() {
+    const sec = sections.find((s) => s.id === selectedId);
+    if (!sec) { inspector.innerHTML = NO_SELECTION_HTML; return; }
+    inspector.innerHTML = editFormHtml(sec, {
+      sections, practice: payload.practice, tempo: payload.tempo, mode: 'inline', advancedOpen,
+    });
+    wireEditForm(inspector, editHandlers(sec, null));
+  }
+
+  function wizardContext() {
+    return {
+      payload, slug, durationS, grid, overlays,
+      sections: () => sections,
+      peaks: () => peaks,
+      shift: () => shift,
+      save: async ({ editing, name, start_s, end_s, snapped }) => {
+        if (editing) await patchSection(editing.id, { name, start_s, end_s, snapped });
+        else await createSection({ name, start_s, end_s, snapped });
+      },
+    };
+  }
+  function openAddWizard() {
+    // One engine at a time: the wizard has its own Listen, so a running preview stops first.
+    if (transportPlaying) togglePreviewPlaying();
+    openWizard(wizardContext(), null);
+  }
+  function openRangeWizard(id) {
+    const sec = sections.find((s) => s.id === id);
+    if (!sec) return;
+    if (transportPlaying) togglePreviewPlaying();
+    openWizard(wizardContext(), sec);
+  }
+  root.querySelector('[data-add]').addEventListener('click', openAddWizard);
+
+  // Found live 2026-09-06: there was no way to remove a section at
   // all -- creation exists (drag on empty lane space, attachCreateHandler
-  // above), deletion never got a unit. window.confirm is synchronous and
-  // blocks the tab, same trade renderSections' own rename prompt makes.
+  // above), deletion never got a unit. Asked through the app's one dialog
+  // (web/confirm.js), never window.confirm. Resolves true once deleted.
   async function deleteSection(id) {
-    if (!window.confirm('Delete this section? This cannot be undone.')) return;
+    const sec = sections.find((s) => s.id === id);
+    const what = sec ? `"${sec.name}"` : 'this section';
+    if (!(await confirmDialog({ title: 'Delete this section', body: `Delete ${what}? This cannot be undone.`, confirmLabel: 'Delete section' }))) return false;
     const res = await del(`/songs/${encodeURIComponent(slug)}/sections/${encodeURIComponent(id)}`);
     sections = orderSections(res.sections);
     if (selectedId === id) selectedId = null;
     redrawAll();
+    return true;
   }
 
   // ---- #3: the GX-100 patch-change lane ------------------------------
@@ -1478,6 +1435,7 @@ export function mount(el, payload) {
   function redrawAll() {
     repaintView();
     renderInspector();
+    renderList();
   }
 
   redrawAll();
@@ -1486,17 +1444,23 @@ export function mount(el, payload) {
     .then((data) => { peaks = data; renderWave(); })
     .catch(() => { peaks = null; renderWave(); }); // 404 == not built yet, per wave.js's contract.
 
-  // Only the waveform (canvas-shaped: an SVG whose viewBox is stretched via
-  // preserveAspectRatio) needs a redraw on resize. The lane tiles and the
-  // selection box are already percentage left/width, so they track a
-  // container resize on their own — re-running renderSections here would
-  // additionally reset its internally-tracked selection (see its own
-  // module doc), which a mere window resize has no business doing.
-  const resizeObserver = new ResizeObserver(() => { renderWave(); });
+  // A width change repaints everything view-shaped, not just the waveform: the editor panel is
+  // display:none on a phone (css/song.css), so a tablet turned round, or a window widened past
+  // the breakpoint, takes it from 0px to its real width -- and the lanes' create/drag handlers
+  // measure pixels against the view they were attached with. Height-only changes do nothing.
+  // (The lanes keep their selection: renderSections is handed `selectedId` every time.)
+  let lastWaveWidth = waveHost.clientWidth;
+  const resizeObserver = new ResizeObserver(() => {
+    const width = waveHost.clientWidth;
+    if (width === lastWaveWidth) return;
+    lastWaveWidth = width;
+    repaintView();
+  });
   resizeObserver.observe(waveHost);
 
   return function unmount() {
     resizeObserver.disconnect();
+    overlays.closeAny();
     clearTimeout(shiftPersistTimer);
     clearTimeout(nudgeTimer);
     if (playheadRafId !== null) cancelAnimationFrame(playheadRafId);

@@ -310,17 +310,68 @@ export function matchRoute(hash = location.hash, caps = capabilities(), routes =
 /** The previous screen's unmount, or null if it returned none. Module-private. */
 let currentUnmount = null;
 
+function escapeText(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+/**
+ * The page the router draws when there is no screen to show (docs/11 A): a route that does not
+ * exist, or one whose payload or mount() threw. A plain message, the detail in small text, a
+ * Reload button (`reload`: only when trying again could help) and a way back to the setlists.
+ * Never a blank page that looks merely idle.
+ */
+export function routeErrorHtml({ title, detail, reload = false }) {
+  // Built from ui.css's shared components (docs/11 B): page, card, sub, buttons. The only inline
+  // style left is the centring, which no shared class does.
+  return `
+    <div class="ui-page" data-route-error style="display:flex;align-items:center;justify-content:center">
+      <div class="ui-card" style="width:min(28rem,100%)">
+        <div class="ui-title-name" style="white-space:normal">${escapeText(title)}</div>
+        ${detail ? `<div class="ui-sub mono" data-route-error-detail style="margin-top:8px;overflow-wrap:anywhere">${escapeText(detail)}</div>` : ''}
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:22px">
+          ${reload ? '<button type="button" class="ui-btn ui-btn--primary" data-route-reload>Reload</button>' : ''}
+          <a href="#/" class="ui-btn" data-route-home>Back to setlists</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+/** The small-print line under "Couldn't load this page". Every access denial is a 404 (CLAUDE.md,
+ * "every denial is a 404"), so a 404 says both things it can mean; anything else is its message. */
+export function routeErrorDetail(err) {
+  if (err && err.status === 404) return 'Not found: it may have been deleted, or it is not shared with you.';
+  return (err && err.message) || String(err);
+}
+
+function showRouteError(el, opts) {
+  el.innerHTML = routeErrorHtml(opts);
+  const reload = el.querySelector && el.querySelector('[data-route-reload]');
+  if (reload) reload.addEventListener('click', () => globalThis.location.reload());
+  // When the page that failed IS the setlists page, href="#/" changes nothing, so no hashchange
+  // fires and the link would do nothing: route again directly instead.
+  const home = el.querySelector && el.querySelector('[data-route-home]');
+  if (home) {
+    home.addEventListener('click', (ev) => {
+      const hash = globalThis.location.hash;
+      if (hash && hash !== '#/' && hash !== '#') return; // a real navigation: hashchange routes it
+      if (ev && ev.preventDefault) ev.preventDefault();
+      route();
+    });
+  }
+}
+
 /**
  * Run one navigation: unmount the current screen (if it returned an
  * unmount function), resolve the new route's module + payload, mount it
  * into `#${SCREEN_ROOT_ID}`.
  *
- * Deliberately does not catch a screen's mount() throwing, nor a failed
- * loadPayload() fetch — both propagate as a rejected promise. This is
- * "fail loud, not silent" per the Group D brief: a stub screen's
- * `not implemented` Error, or a 404 from a bad slug, belongs in the
- * console where it is impossible to miss, not swallowed into a blank
- * screen that looks merely idle.
+ * A screen's mount() throwing, or a failed loadPayload() fetch, is caught HERE and drawn as
+ * the router's error page (routeErrorHtml: "Couldn't load this page", the message, Reload and
+ * Back to setlists) -- and still console.error'd in full, so it stays "fail loud": loud in the
+ * console for whoever is debugging, and a page that says what happened for whoever is not.
+ * Before docs/11 A it was left to propagate, which on a phone was a blank screen.
  * @returns {Promise<void>}
  */
 export async function route() {
@@ -329,23 +380,29 @@ export async function route() {
     throw new Error(`app.js: index.html has no #${SCREEN_ROOT_ID} to mount into`);
   }
   if (currentUnmount) {
-    currentUnmount();
+    const unmount = currentUnmount;
     currentUnmount = null;
+    try { unmount(); } catch (err) { console.error('app.js: the previous screen failed to unmount', err); }
   }
   el.textContent = '';
 
   const matched = matchRoute();
   if (!matched) {
-    el.textContent = `No such page: ${location.hash || '#/'}`;
+    showRouteError(el, { title: 'No such page', detail: location.hash || '#/' });
     return;
   }
   const { route: matchedRoute, params } = matched;
-  const [payload, mod] = await Promise.all([
-    matchedRoute.loadPayload(params),
-    matchedRoute.loadModule(),
-  ]);
-  const result = mod.mount(el, { ...payload, params });
-  currentUnmount = typeof result === 'function' ? result : null;
+  try {
+    const [payload, mod] = await Promise.all([
+      matchedRoute.loadPayload(params),
+      matchedRoute.loadModule(),
+    ]);
+    const result = mod.mount(el, { ...payload, params });
+    currentUnmount = typeof result === 'function' ? result : null;
+  } catch (err) {
+    console.error(`app.js: could not load ${location.hash || '#/'}`, err);
+    showRouteError(el, { title: 'Couldn\u2019t load this page', detail: routeErrorDetail(err), reload: true });
+  }
 }
 
 /**

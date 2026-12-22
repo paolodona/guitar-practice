@@ -116,9 +116,14 @@ test('the old centred popover and its separate corner caption are gone', () => {
 test('exactly one status bar element exists, moved with a transform under a transition, never display:none', () => {
   const matches = src.match(/data-status-bar/g) ?? [];
   assert.ok(matches.length >= 2, 'expected at least a template declaration and a querySelector for data-status-bar');
-  assert.ok(src.includes('.status-bar'), 'the status bar needs its own CSS rule');
-  assert.ok(/transform:translateY\(100%\)/.test(src), 'off-screen state should be a transform, not display:none');
-  assert.ok(/transition:transform/.test(src), 'the slide must be an animated transform, not a hard swap');
+  // docs/11 D: the rules moved from an injected <style> in practice.js to css/practice.css. On a
+  // wide screen the bar still slides up with a transform; on a phone it fades (opacity). Either
+  // way it is one `.shown` class and never display:none.
+  const css = readFileSync(fileURLToPath(new URL('../css/practice.css', import.meta.url)), 'utf8');
+  assert.ok(css.includes('.status-bar'), 'the status bar needs its own CSS rule');
+  assert.ok(/transform: translateY\(100%\)/.test(css), 'off-screen state should be a transform, not display:none');
+  assert.ok(/transition: transform/.test(css), 'the slide must be an animated transform, not a hard swap');
+  assert.ok(src.includes("statusBarEl.classList.toggle('shown', !!text)"), 'one class drives both layouts');
 });
 
 test('data-midi-status is untouched and stays separate from the status bar (#6\'s resolved open question)', () => {

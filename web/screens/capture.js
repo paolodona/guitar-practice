@@ -59,6 +59,7 @@ import { currentSetlist, get, post } from '../app.js';
 import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { viewX, positionAt } from '../timeline.js';
 import { createEngine } from '../player.js';
+import { confirmDialog } from '../confirm.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
 
 const POLL_MS = 300;
@@ -898,12 +899,14 @@ async function mountSegmentReview(container, activeSetlistSlug, defaultTuning) {
     // DOM-independent half of U3's double-click contract).
     const guard = onceGuard();
 
-    discardBtn.addEventListener('click', () => {
-      if (discardDeletesRawRecording(pendingCount) && !window.confirm(
-        'This is the last pending segment from this recording -- discarding it '
-        + 'deletes the raw capture underneath it too, permanently. There will be '
-        + 'nothing left to recut from. Discard anyway?',
-      )) {
+    discardBtn.addEventListener('click', async () => {
+      if (discardDeletesRawRecording(pendingCount) && !(await confirmDialog({
+        title: 'Discard the last segment',
+        body: 'This is the last pending segment from this recording -- discarding it '
+          + 'deletes the raw capture underneath it too, permanently. There will be '
+          + 'nothing left to recut from. Discard anyway?',
+        confirmLabel: 'Discard',
+      }))) {
         return; // the guard is never consumed for a cancelled confirm
       }
       guard.run(async () => {

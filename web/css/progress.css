@@ -1,0 +1,83 @@
+/**
+ * css/progress.css — the progress screen's own pieces (screens/progress.js), mobile-first like
+ * web/ui.css: the base is the phone, and the wide media query (web/layout.js WIDE_QUERY) only adds.
+ * The page, the top bar, the cards and the range chips are ui.css's.
+ *
+ * The section list is ONE markup for both widths: each .pg-row holds the name, the sparkline and
+ * a <dl> of four labelled numbers. On a phone that is a card (name, then the four numbers with
+ * their own labels, then the sparkline); on a wide screen the labels hide and the row lines up
+ * under the single .pg-row--head as a six-column table.
+ */
+
+.ws-prog .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: -.035em; line-height: .84; font-weight: 700; }
+
+/* a block heading: a title and a quiet mono note, stacked on a phone */
+.pg-h { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.pg-h-title { font-size: 17px; font-weight: 500; }
+.pg-h-note { font-size: 12px; color: var(--ink-3); letter-spacing: .05em; }
+
+/* the up-to-speed chart */
+.pg-chart { padding: 16px 0 10px; }
+.pg-plot { position: relative; height: 150px; }
+.pg-plot svg { width: 100%; height: 150px; display: block; }
+.pg-tick { position: absolute; left: 0; font-size: 11px; color: var(--ink-4); }
+.pg-tick--top { top: -2px; }
+.pg-tick--mid { top: 67px; }
+.pg-latest { position: absolute; right: 0; top: 16px; font-size: 15px; font-weight: 600; color: var(--accent); }
+.pg-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--ink-4); }
+
+/* the section list and the side cards: stacked on a phone */
+.pg-cols { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; }
+.pg-main { min-width: 0; }
+.pg-side { display: flex; flex-direction: column; gap: 12px; }
+
+/* one section, as a card */
+.pg-row {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+  padding: 12px 0; border-bottom: 1px solid var(--hairline);
+}
+.pg-row--head { display: none; }
+.pg-name a { font-size: 15px; }
+.pg-name-sub { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+.pg-spark { order: 3; max-width: 100%; height: 26px; }
+.pg-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; margin: 0; align-items: end; }
+.pg-stat { min-width: 0; }
+.pg-k { font: 10px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-4); margin-bottom: 2px; }
+.pg-v { margin: 0; font-size: 14px; }
+.pg-v--dim { color: var(--ink-2); }
+.pg-v--faint { color: var(--ink-3); }
+.pg-v--good { color: var(--good); }
+
+/* "Getting rusty" and "This week" */
+.pg-cold-lbl { color: var(--warn); }
+.pg-cold-note { font-size: 13px; color: var(--ink-3); margin: 6px 0 12px; line-height: 1.5; }
+.pg-cold-none { font-size: 14px; color: var(--ink-3); }
+.pg-cold-row { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--hairline); font-size: 14px; }
+.pg-cold-days { font-size: 13px; color: var(--warn); }
+.pg-week-total { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.pg-week-hours { font-size: 38px; font-weight: 600; }
+.pg-week-word { font-size: 15px; color: var(--ink-2); }
+.pg-week-stats { display: flex; justify-content: space-between; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.pg-stat-val { font-size: 22px; font-weight: 600; }
+.pg-stat-val--accent { color: var(--accent); }
+.pg-stat-lbl { font-size: 11px; color: var(--ink-3); margin-top: 3px; }
+.pg-alltime { font-size: 11px; color: var(--ink-4); margin-top: 16px; }
+
+@media (min-width: 761px) and (min-height: 501px) {
+  .pg-h { flex-direction: row; align-items: baseline; gap: 14px; }
+  .pg-chart { padding: 22px 0 10px; }
+  .pg-cols { flex-direction: row; gap: 18px; }
+  .pg-main { flex: 1 1 auto; }
+  .pg-side { width: 308px; flex: none; }
+  .pg-side .pg-week { flex-grow: 1; }
+
+  /* the same rows, as a table: section | speed | reps best target last */
+  .pg-row { grid-template-columns: 290px 156px minmax(0, 1fr); align-items: center; gap: 20px; padding: 13px 10px; }
+  .pg-row--head { display: grid; padding-bottom: 8px; border-bottom-color: var(--line); }
+  .pg-row--head .ui-lbl { font-size: 10px; }
+  .pg-spark { order: 0; height: 40px; }
+  .pg-stats { grid-template-columns: 66px 74px 74px 96px; gap: 20px; align-items: center; }
+  .pg-k { display: none; }
+  .pg-v.mono { font-size: 14px; }
+  .pg-stat:last-child .pg-v { font-size: 13.5px; }
+}

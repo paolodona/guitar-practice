@@ -9,7 +9,7 @@ export const OVERRIDE_RANGES = {
   gain_db: { min: -24, max: 24, integer: false },
 };
 
-export const OVERRIDE_LABELS = { shift: 'Shift', tempo_pct: 'Tempo', gain_db: 'Volume' };
+export const OVERRIDE_LABELS = { shift: 'Transpose', tempo_pct: 'Tempo', gain_db: 'Volume' };
 
 /** Which layer supplied a value (`shift.source`): override > entry > derived. */
 export function sourceLabel(source) {

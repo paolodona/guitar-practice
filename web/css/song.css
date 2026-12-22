@@ -1,0 +1,167 @@
+/**
+ * css/song.css — the one song screen (screens/song.js + screens/song-mobile.js), docs/11 C.
+ *
+ * MOBILE-FIRST, like web/ui.css: the base rules are the phone screen (a transpose row, "My
+ * settings" folded, the section list, sheets, the full-screen add-section wizard). A wide screen
+ * only ADDS, under the one query that is web/layout.js WIDE_QUERY: the editor panel (ruler,
+ * waveform, lanes, transport), the edit form beside the list, the wizard as a centred panel.
+ * The root carries .ui-page .ws-song .s-root; the shared top bar, buttons, fields and sheets are
+ * web/ui.css's.
+ */
+
+.s-root .mono, .sm-wiz .mono, .s-sheet .mono { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
+
+/* ---------------------------------------------------------------- transpose */
+.s-shift {
+  display: flex; align-items: center; gap: 10px; padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.s-step {
+  flex: none; width: 44px; height: 44px; border-radius: 8px; border: none; background: var(--raised);
+  color: var(--ink-2); font-size: 22px; line-height: 1; cursor: pointer; touch-action: manipulation;
+}
+.s-step:hover { color: var(--ink); }
+.s-shift-val { min-width: 34px; text-align: center; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.s-shift-cap { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-2); text-align: right; }
+
+/* ---------------------------------------------------------------- my settings (a disclosure) */
+.s-ov { border-bottom: 1px solid var(--hairline); }
+.s-ov > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--ink-2); }
+.s-ov-body {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 4px 0 14px;
+  font-size: 13px; color: var(--ink-3);
+}
+.s-ov-body > div:first-child, .s-ov-body [data-ov-note] { flex: 1 1 100%; }
+
+/* ---------------------------------------------------------------- the section list */
+.s-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0 6px; }
+.s-add { border-color: var(--accent-dim); background: var(--accent-tint); color: var(--on-tint); font-weight: 600; }
+.s-add:hover { background: var(--accent-tint); color: var(--ink); }
+.s-row { flex-wrap: nowrap; }
+.s-row-main {
+  flex: 1 1 auto; min-width: 0; background: none; border: none; padding: 0; margin: 0;
+  color: inherit; text-align: left; cursor: pointer; font: inherit;
+}
+.s-row-main .ui-row-name { font-size: 17px; font-weight: 600; }
+.s-row-main .ui-row-sub { font-size: 11.5px; letter-spacing: .03em; }
+.s-empty { padding: 22px 4px; color: var(--ink-3); font-size: 15px; line-height: 1.5; }
+
+/* ---------------------------------------------------------------- the edit form (sheet or inline) */
+.s-form { display: flex; flex-direction: column; gap: 12px; }
+.s-fl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.s-form .ui-field, .sm-wiz .ui-field { width: 100%; }
+.s-form textarea.ui-field { resize: vertical; line-height: 1.5; }
+.s-range { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.s-range-text { display: flex; flex-direction: column; gap: 2px; }
+.s-range-text b { font-size: 16px; font-weight: 600; }
+.s-big { width: 100%; min-height: 52px; font-size: 17px; border-radius: 10px; }
+.s-adv { border: 1px solid var(--hairline); border-radius: 10px; padding: 0 12px; }
+.s-adv > summary { min-height: 46px; display: flex; align-items: center; color: var(--ink-2); font-size: 15px; cursor: pointer; }
+.s-adv > div { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 14px; }
+.s-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.s-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
+.s-grid4 .ui-field { padding: 0 4px; }
+.s-chips { display: flex; gap: 6px; margin-top: 6px; }
+.s-chips .sm-chip { flex: 1; }
+.s-sheet .ui-sheet-head .s-x { min-height: 36px; padding: 0 10px; font-size: 20px; }
+
+/* ---------------------------------------------------------------- the add-section wizard */
+.s-wiz-back { position: fixed; inset: 0; z-index: 100; background: var(--ground); display: flex; }
+.sm-wiz {
+  flex: 1; display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  background: var(--ground); color: var(--ink);
+  font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  padding: calc(8px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+}
+.sm-wiz * { box-sizing: border-box; }
+.sm-wiz button { font-family: inherit; touch-action: manipulation; cursor: pointer; }
+.sm-wiz-top { display: flex; align-items: center; justify-content: space-between; }
+.sm-wiz-top b { font-size: 16px; }
+.sm-prompt { font-size: 22px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; }
+.sm-hint { font-size: 13px; color: var(--ink-3); line-height: 1.4; margin-top: -4px; }
+.sm-wave {
+  position: relative; height: 150px; background: var(--surface); border-radius: 8px; overflow: hidden;
+  touch-action: none; user-select: none;
+}
+.sm-wave canvas, .sm-wave svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sm-band { position: absolute; top: 0; bottom: 0; background: rgba(224, 145, 63, .10); pointer-events: none; }
+.sm-band.exist { background: rgba(156, 170, 164, .10); top: auto; height: 14px; bottom: 0; border-top: 1px solid #4C635C; }
+.sm-mark { position: absolute; top: 0; bottom: 0; width: 2px; pointer-events: none; }
+.sm-mark.s { background: var(--good); }
+.sm-mark.e { background: var(--warn); }
+.sm-mark.p { background: var(--accent-hi, #F6C98A); }
+.sm-cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.sm-cursor::before {
+  content: ''; position: absolute; top: 0; left: -6px;
+  border: 6px solid transparent; border-top: 9px solid var(--accent);
+}
+.sm-read { display: flex; justify-content: space-between; align-items: baseline; }
+.sm-read b { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sm-read span { font-size: 12px; color: var(--ink-3); }
+.sm-row2 { display: flex; gap: 8px; }
+.sm-row2 > * { flex: 1; }
+.sm-chip {
+  min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--sunken);
+  color: var(--ink-2); font-size: 14px; font-family: inherit; cursor: pointer;
+}
+.sm-chip.on { background: var(--accent); border-color: var(--accent); color: var(--ground); font-weight: 700; }
+.sm-spacer { flex: 1; min-height: 4px; }
+
+/* ---------------------------------------------------------------- the editor panel: wide only */
+.s-editor, .s-inspector { display: none; }
+.s-root [data-wave-host] { touch-action: none; }
+.s-root .rung {
+  font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: var(--ink-3);
+  padding: 6px 9px; border-radius: 3px; border: none; background: none; cursor: pointer;
+}
+.s-root .rung.sel { background: var(--accent); color: var(--ground); font-weight: 600; }
+/* the patch popup's dropdown and buttons */
+.s-root .fld {
+  background: var(--sunken); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px;
+  font-size: 13px; color: var(--ink); font-family: inherit;
+}
+.s-root .stepper-btn {
+  border-radius: 3px; border: none; background: var(--raised); color: var(--ink-2); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.s-transport {
+  margin-top: 14px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 5px;
+  padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+}
+.s-tbtn {
+  width: 42px; height: 42px; border-radius: 21px; background: var(--raised); flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.s-tbtn--play { background: var(--accent); }
+.s-tsep { width: 1px; height: 26px; background: var(--line); }
+.s-rungs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.s-preview-note { font-size: 13px; color: var(--ink-2); }
+.s-clock { margin-left: auto; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- wide screens add */
+@media (min-width: 761px) and (min-height: 501px) {
+  .s-shift { gap: 12px; padding: 14px 0; }
+  .s-shift-cap { flex: none; text-align: left; font-size: 14px; }
+  .s-ov-body { align-items: center; }
+  .s-ov-body > div:first-child { flex: none; }
+
+  /* the editor: ruler, waveform, patch lane, section lanes, preview transport */
+  .s-editor { display: flex; flex-direction: column; gap: 10px; padding-top: 22px; }
+
+  /* the list, with the selected section's edit form beside it */
+  .s-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); gap: 22px; align-items: start; padding-top: 8px; }
+  .s-inspector { display: block; position: sticky; top: 12px; margin-top: 14px; }
+  .s-row[aria-current="true"] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+  .s-row[aria-current="true"] .s-row-main { padding-left: 10px; }
+  .s-row-main .ui-row-name { font-size: 15px; }
+  .s-big { min-height: 44px; font-size: 15px; }
+  .s-grid4 .ui-field { font-size: 13px; }
+
+  /* the wizard: a centred panel over the screen, not a takeover */
+  .s-wiz-back { background: rgba(12, 18, 17, .72); align-items: center; justify-content: center; padding: 24px; }
+  .sm-wiz {
+    flex: none; width: min(46rem, 100%); max-height: 100%;
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px 18px;
+  }
+  .sm-wave { height: 180px; }
+}

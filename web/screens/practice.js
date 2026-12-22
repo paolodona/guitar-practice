@@ -110,6 +110,8 @@
  */
 import { get, post, put, currentSetlist } from '../app.js';
 import { newRepId } from '../ids.js';
+import { isCompact } from '../layout.js';
+import { knownRecordingTuning } from '../tuning.js';
 import { onSetlistChanged } from '../live.js';
 import { practiceBanner } from '../changed-notice.js';
 import { drawWave, PRACTICE_WAVE_OPTS } from '../wave.js';
@@ -130,56 +132,25 @@ const KEY_LABELS = {
 };
 function keyLabel(k) { return KEY_LABELS[k] ?? k.toUpperCase(); }
 
-const STYLE_ID = 'practice-screen-style';
+// The screen's styles all live in web/css/practice.css (docs/11 D): one fluid, mobile-first
+// layout, the wide-screen rules under the WIDE_QUERY media query. Nothing is injected from here.
 
-function ensureStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = `
-    .ws-practice .mono { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace }
-    .ws-practice .num { font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
-      letter-spacing:-.035em;line-height:.84;font-weight:700 }
-    .ws-practice .lbl { font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
-      letter-spacing:.2em;text-transform:uppercase }
-    .ws-practice .stepper-btn { width:38px;height:38px;border-radius:3px;background:var(--raised,#1B2422);
-      display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--ink-2,#9CAAA4);
-      border:none;cursor:pointer }
-    .ws-practice .stepper-btn:hover { background:var(--accent-tint,#2A2118);color:var(--on-tint,#F0C48A) }
-    .ws-practice .chip { flex:1;height:186px;box-sizing:border-box;background:var(--surface,#131B19);
-      border:1px solid var(--hairline,#1C2523);border-radius:4px;padding:18px 20px 22px;
-      display:flex;flex-direction:column;gap:8px;cursor:pointer;text-align:left;font-family:inherit;color:inherit }
-    .ws-practice .chip:hover { border-color:var(--accent-dim,#8A5C29) }
-    .ws-practice .chip__head { display:flex;align-items:flex-start;justify-content:space-between;gap:10px }
-    .ws-practice .chip__icon { flex:1;min-height:0;display:flex;align-items:center;justify-content:center }
-    .ws-practice .chip__icon svg { width:88px;height:88px }
-    .ws-practice .pill { width:64px;height:6px;border-radius:3px }
-    .ws-practice .ws-song-link:hover { color:var(--ink,#E8EEEB);text-decoration:underline }
-    .ws-practice .render-track { width:260px;height:5px;border-radius:3px;overflow:hidden;
-      position:relative;background:var(--hairline,#1C2523) }
-    .ws-practice .render-bar { position:absolute;top:0;bottom:0;width:35%;border-radius:3px;
-      background:var(--accent,#E0913F);animation:ws-indeterminate 1.3s ease-in-out infinite }
-    @keyframes ws-indeterminate { 0% { left:-35% } 100% { left:100% } }
-    /* #6: a flat bar pinned to the bottom of the screen, ALWAYS in the DOM
-       (never display:none -- that cannot animate) and moved on/off screen
-       with a transform under a transition, the same convention this
-       codebase's own artifact-authoring guidance already prefers over a
-       hard display toggle for anything that needs to animate in and out. */
-    .ws-practice .status-bar { position:absolute;left:0;right:0;bottom:0;
-      display:flex;align-items:center;justify-content:center;gap:16px;
-      padding:16px 24px;background:var(--surface,#131B19);
-      border-top:1px solid var(--hairline,#1C2523);
-      transform:translateY(100%);transition:transform .28s ease;
-      pointer-events:none }
-  `;
-  document.head.appendChild(style);
-}
+/** True on a phone-sized viewport (portrait, or a landscape phone). The LAYOUT never asks this --
+ *  practice.css's media queries do that -- only the handful of words that get shorter on a phone
+ *  (renderDiscrete) and the screen wake lock. It is the app's one breakpoint, owned by
+ *  web/layout.js (re-exported here for existing importers). */
+export { isCompact };
 
-/** True on a phone-sized viewport (portrait, or a landscape phone): the practice screen then
- *  drops the fixed 1920x1080 artboard for the fluid layout in web/mobile.css. One predicate,
- *  shared by the scaling code here and (as the same media query) by the stylesheet. */
-export function isCompact(w = window.innerWidth, h = window.innerHeight) {
-  return w <= 900 || h <= 500;
+/**
+ * The small caption under the transpose stepper. The recording's tuning is optional (docs/11 A),
+ * so with none set this only says how far the audio is moved -- it used to call
+ * `.toUpperCase()` on it unconditionally, which would have thrown inside mount().
+ * @param {string|null|undefined} recordingTuning
+ * @param {number} shift
+ */
+export function tuningCaption(recordingTuning, shift) {
+  const moved = shift === 0 ? 'NOT TRANSPOSED' : `TRANSPOSED ${shift > 0 ? '+' : ''}${shift}`;
+  return recordingTuning ? `RECORDING IN ${String(recordingTuning).toUpperCase()} · ${moved}` : moved;
 }
 
 function secPerBeat(tempo) { return 60 / tempo.bpm; }
@@ -445,8 +416,20 @@ export function describeEngineError(error) {
  *   left to reach, and a bar that looked like a render in progress would
  *   say the wrong thing about what's actually happening.
  */
+/**
+ * What the status bar says when the browser refused to start audio on its own (docs/11 A,
+ * "Autoplay hint"): entering the screen tries to play, a browser without enough engagement
+ * history for this site keeps the AudioContext suspended, and mount() rolls back to paused.
+ * Without a line saying so that looked like a broken page. The words name the gesture that
+ * works on this layout: a tap on a phone, the Space key or a click on a desktop.
+ */
+export function autoplayHintText(compact) {
+  return compact ? 'Tap Play to start' : 'Press Space or click Play to start';
+}
+
 export function statusBarState({
   renderStage, detail, guitarBusy, demucsAvailable, engineKind, metronome, engineError, swapWaiting,
+  autoplayBlocked = false, compact = false,
 }) {
   const rendering = renderStage === 'separating' ? `Isolating the instrument…${detail} (first time only)`
     : renderStage === 'rendering' ? `Rendering${detail}…`
@@ -464,6 +447,7 @@ export function statusBarState({
   const text = rendering
     || (swapWaiting ? `Rendered${detail} — swaps at the next lap, or press Restart now` : '')
     || engineError
+    || (autoplayBlocked ? autoplayHintText(compact) : '')
     || metronomeText
     || (guitarBusy ? 'separating…' : '')
     || (engineKind === 'realtime' ? 'live stretch — no render cache' : '');
@@ -530,48 +514,25 @@ const RING_CIRC = 854; // 2*pi*136 rounded, per the design system's own arithmet
  * @returns {() => void} unmount
  */
 export function mount(el, payload) {
-  ensureStyle();
-
   const section = payload.sections.find((s) => s.id === payload.params.sectionId);
 
-  // Desktop gets the artboard (phones get web/mobile.css, see isCompact()); it is a
-  // fixed 1920x1080 design and the real viewport rarely matches that
-  // exactly once browser chrome/taskbar are subtracted, so a naive
-  // min-height:1080px overflowed and scrolled on any shorter window --
-  // found live 2026-09-06. `stage` fills the actual viewport and clips;
-  // `root` stays a fixed 1920x1080 box, scaled and centered inside it, so
-  // every pixel value elsewhere in this file (the 236px hero numbers, the
-  // ring, the gaps) stays exactly proportional to the artboard rather than
-  // needing a rewrite into viewport units.
+  // One fluid page on every width (docs/11 D). Until then a desktop got a fixed 1920x1080
+  // artboard scaled with a transform, and a phone got the same markup overridden back into a
+  // fluid page; web/css/practice.css is now mobile-first and a wide screen only adds room.
+  // `stage` holds the page and everything that floats over it (the live banner, the sheets);
+  // `root` is the page itself, whose markup is written once below.
   const stage = document.createElement('div');
   stage.className = 'ws-practice-stage';
-  stage.style.cssText = 'position:relative;width:100vw;height:100vh;overflow:hidden;background:var(--ground,#0C1211)';
   el.appendChild(stage);
 
   const root = document.createElement('div');
   root.className = 'ws-practice';
-  root.style.cssText = 'width:1920px;height:1080px;background:var(--ground,#0C1211);position:absolute;top:50%;left:50%;' +
-    "overflow:hidden;color:var(--ink,#E8EEEB);font-family:Archivo,'Helvetica Neue',Arial,sans-serif;box-sizing:border-box";
   stage.appendChild(root);
 
-  function applyScale() {
-    if (isCompact()) {
-      // Phone: a real, fluid, scrolling page -- no artboard, no transform (mobile.css).
-      stage.classList.add('compact');
-      root.style.transform = 'none';
-      return;
-    }
-    stage.classList.remove('compact');
-    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-    root.style.transform = `translate(-50%,-50%) scale(${s})`;
-  }
-  applyScale();
-  window.addEventListener('resize', applyScale);
-
   if (!section) {
-    root.innerHTML = `<div style="padding:80px;font-size:24px;color:var(--warn,#C9805E)">
+    root.innerHTML = `<div class="p-missing">
       No section ${escapeHtml(payload.params.sectionId ?? '')} on ${escapeHtml(payload.slug)}.</div>`;
-    return function unmount() { window.removeEventListener('resize', applyScale); };
+    return function unmount() {};
   }
 
   // Task 3.5: while I practise, another member's change to this setlist (the owner removed
@@ -581,8 +542,8 @@ export function mount(el, payload) {
   // not in `root`, because root's markup is rewritten below and the banner must outlive that.
   const liveBanner = document.createElement('div');
   liveBanner.setAttribute('role', 'status');
-  liveBanner.style.cssText = 'position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:30;'
-    + 'max-width:70vw;gap:14px;align-items:center;padding:10px 16px;border-radius:5px;'
+  liveBanner.style.cssText = 'position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:60;'
+    + 'width:max-content;max-width:min(94vw,720px);gap:14px;align-items:center;padding:10px 16px;border-radius:5px;'
     + 'background:var(--surface,#131B19);border:1px solid var(--accent-dim,#8A5C29);'
     + "color:var(--ink,#E8EEEB);font:15px Archivo,'Helvetica Neue',Arial,sans-serif";
   const liveBannerText = document.createElement('span');
@@ -692,6 +653,12 @@ export function mount(el, payload) {
   // longer true, the same discipline renderStage/renderSpeedPct already
   // follow below.
   let engineError = null;
+  // True from the moment mount()'s own autoplay attempt is rolled back (the
+  // browser kept the AudioContext suspended) until the next play_pause()
+  // press: the status bar says "Tap Play to start" for exactly that window
+  // (autoplayHintText). Declared up here with the rest of the state that
+  // renderStatusBar() reads -- see test_mount_tdz.mjs.
+  let autoplayBlocked = false;
   // Which (speed, shift) renderStage is actually waiting on -- carried on
   // the SAME 'rendering' event (BufferEngine's own detail: {stage,
   // speedPct, semitones, polls}), not re-read from `speedPct`/`shift`
@@ -932,7 +899,7 @@ export function mount(el, payload) {
     renderStatusBar();
   }
 
-  /** "at 75% speed, +2 shift" -- the (speedPct, semitones) a render/
+  /** "at 75% speed, transpose +2" -- the (speedPct, semitones) a render/
    *  separation wait is actually FOR. Mirrors the shift-sign formatting
    *  already inlined at the tuning caption and the shift stepper's own
    *  display, below. Empty string with nothing to report (renderSpeedPct/
@@ -941,10 +908,10 @@ export function mount(el, payload) {
   function renderDetailSuffix() {
     if (renderSpeedPct == null || renderSemitones == null) return '';
     const shiftText = `${renderSemitones > 0 ? '+' : ''}${renderSemitones}`;
-    return ` at ${renderSpeedPct}% speed, ${shiftText} shift`;
+    return ` at ${renderSpeedPct}% speed, transpose ${shiftText}`;
   }
 
-  /** Same "at 75% speed, +2 shift" formatting as renderDetailSuffix, but for
+  /** Same "at 75% speed, transpose +2" formatting as renderDetailSuffix, but for
    *  the swap-waiting status (below) rather than an active render wait --
    *  `renderSpeedPct`/`renderSemitones` are cleared back to nothing the
    *  moment the wait ITSELF ends (BufferEngine's `_endWait` fires the null
@@ -960,7 +927,7 @@ export function mount(el, payload) {
     const semi = engine.targetSemitones;
     if (spd == null || semi == null) return '';
     const shiftText = `${semi > 0 ? '+' : ''}${semi}`;
-    return ` at ${spd}% speed, ${shiftText} shift`;
+    return ` at ${spd}% speed, transpose ${shiftText}`;
   }
 
   /** What the small status line says when it has nothing more urgent: which
@@ -1012,11 +979,14 @@ export function mount(el, payload) {
       metronome: metronomeState,
       engineError,
       swapWaiting,
+      autoplayBlocked,
+      compact: isCompact(),
     });
     if (statusTextEl) statusTextEl.textContent = text;
     if (statusTrackEl) statusTrackEl.style.display = showProgress ? 'block' : 'none';
-    statusBarEl.style.transform = text ? 'translateY(0)' : 'translateY(100%)';
-    statusBarEl.classList.toggle('shown', !!text); // the phone layout fades it instead (mobile.css)
+    // One class, both layouts: css/practice.css fades the pill in on a phone and slides the bar
+    // up from the bottom (a transform under a transition) on a wide screen.
+    statusBarEl.classList.toggle('shown', !!text);
   }
 
   function renderEngineKind() {
@@ -1263,126 +1233,116 @@ export function mount(el, payload) {
   }
 
   root.innerHTML = `
-    <div data-main class="p-main" style="width:100%;height:100%;display:flex;flex-direction:column;padding:68px 80px 60px;box-sizing:border-box">
+    <div data-main class="p-main">
       <div class="p-bar">
-        <a class="p-bar-back" href="#/song/${encodeURIComponent(payload.slug)}" aria-label="Back to the song">&#8249;</a>
+        <a class="p-bar-back" href="#/song/${encodeURIComponent(payload.slug)}" aria-label="Back to the song" title="Back to the song">&#8249;</a>
         <button type="button" class="p-bar-title" data-pick aria-label="Choose a section or song">
           <span class="p-bar-name">${escapeHtml(section.name)} <i>&#9662;</i></span>
           <span class="p-bar-sub">${escapeHtml(payload.title)} &middot; <b data-bar-state></b></span>
         </button>
-        <button type="button" class="p-bar-more" data-settings aria-label="Settings">&#8943;</button>
+        <button type="button" class="p-help-btn mono" data-help-btn aria-label="Keyboard and pedal shortcuts"
+                >? Shortcuts</button>
+        <button type="button" class="p-bar-more" data-settings aria-label="Settings" title="Settings">&#8943;</button>
       </div>
-      <div class="p-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:48px">
-        <div style="display:flex;flex-direction:column;gap:8px">
-          <div class="lbl" data-eyebrow style="font-size:13px"></div>
-          <div style="display:flex;align-items:baseline;gap:10px">
-            ${payload.setlist ? `<a class="ws-song-link" href="#/"
-               title="Back to ${escapeHtml(payload.setlist.name)}"
-               style="font-size:23px;color:var(--accent,#E0913F);text-decoration:none"
-               >${escapeHtml(payload.setlist.name)}</a>
-             <span style="font-size:23px;color:var(--ink-4,#5B6A64)">&middot;</span>` : ''}
-            <a class="ws-song-link" href="#/song/${encodeURIComponent(payload.slug)}" style="font-size:23px;color:var(--ink-2,#9CAAA4);letter-spacing:.01em;text-decoration:none">${escapeHtml(payload.title)} &middot; ${escapeHtml(payload.artist)}</a>
+      <div class="p-meta">
+        <div class="p-meta-main">
+          <div class="p-links">
+            ${payload.setlist ? `<a class="p-setlist-link" href="#/" title="Back to ${escapeHtml(payload.setlist.name)}"
+               >${escapeHtml(payload.setlist.name)}</a><span class="p-dot">&middot;</span>` : ''}
+            <a class="p-song-link" href="#/song/${encodeURIComponent(payload.slug)}">${escapeHtml(payload.title)} &middot; ${escapeHtml(payload.artist)}</a>
           </div>
-          <div class="p-title" style="font-size:68px;font-weight:600;letter-spacing:-.025em;line-height:1.04;margin-top:2px">${escapeHtml(section.name)}</div>
-          <div class="mono p-crumb" style="font-size:17px;color:var(--ink-3,#6A7873);letter-spacing:.05em;margin-top:4px" data-breadcrumb></div>
+          <div class="mono p-crumb" data-breadcrumb></div>
         </div>
-        <div class="p-ctl-col" style="display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding-top:6px">
-          <div class="p-ctl-row" style="display:flex;gap:20px;align-items:flex-start">
-            <div data-metronome-control style="display:flex;gap:12px;align-items:center">
-              <div class="lbl" style="font-size:12px">Metronome</div>
-              <div style="display:flex;align-items:center;border:1px solid var(--line,#26302E);border-radius:5px;padding:5px">
-                <button class="stepper-btn" data-metronome-toggle aria-pressed="false"
-                        title="Metronome (m)" style="min-width:44px;display:flex;align-items:center;justify-content:center;gap:3px"
-                        >${METRONOME_ICON}<span data-metronome-label class="mono" style="font-size:11px"></span></button>
+        <div class="p-ctl-col">
+          <div class="p-ctl-row">
+            <div class="p-ctl" data-metronome-control>
+              <div class="lbl p-ctl-lbl">Metronome</div>
+              <div class="p-ctl-box">
+                <button class="stepper-btn p-toggle" data-metronome-toggle aria-pressed="false" title="Metronome (m)"
+                        >${METRONOME_ICON}<span data-metronome-label class="mono p-toggle-label"></span></button>
               </div>
             </div>
-            <div style="display:${demucsAvailable ? 'flex' : 'none'};flex-direction:column;align-items:flex-end;gap:4px">
-              <div style="display:flex;gap:12px;align-items:center">
-                <div class="lbl" style="font-size:12px">Instrument only</div>
-                <div style="display:flex;align-items:center;border:1px solid var(--good,#5FA88F);border-radius:5px;padding:5px">
-                  <button class="stepper-btn" data-guitar-toggle aria-pressed="false" style="min-width:44px"></button>
-                </div>
+            <div class="p-ctl" style="display:${demucsAvailable ? 'flex' : 'none'}">
+              <div class="lbl p-ctl-lbl">Instrument only</div>
+              <div class="p-ctl-box p-ctl-box--good">
+                <button class="stepper-btn p-toggle" data-guitar-toggle aria-pressed="false"></button>
               </div>
             </div>
-            <div style="display:flex;gap:12px;align-items:center">
-              <div class="lbl" style="font-size:12px">Shift</div>
-              <div style="display:flex;align-items:center;gap:8px;border:1px solid var(--line,#26302E);border-radius:5px;padding:5px">
-                <button class="stepper-btn" data-shift-minus>&minus;</button>
-                <div class="mono num" data-shift-val style="font-size:28px;color:var(--accent,#E0913F);width:56px;text-align:center;font-weight:600"></div>
-                <button class="stepper-btn" data-shift-plus>+</button>
+            <div class="p-ctl">
+              <div class="lbl p-ctl-lbl">Transpose</div>
+              <div class="p-ctl-box">
+                <button class="stepper-btn" data-shift-minus aria-label="Transpose down">&minus;</button>
+                <div class="mono num p-shift-val" data-shift-val></div>
+                <button class="stepper-btn" data-shift-plus aria-label="Transpose up">+</button>
               </div>
             </div>
           </div>
-          <div class="mono" style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.03em" data-tuning-caption></div>
+          <div class="mono p-tuning" data-tuning-caption></div>
         </div>
       </div>
 
-      <div class="p-hero" style="display:flex;align-items:flex-end;gap:110px;flex-grow:1;padding-top:44px">
-        <div style="display:flex;flex-direction:column;gap:14px">
-          <div class="lbl" style="font-size:13px">Speed</div>
+      <div class="p-hero">
+        <div class="p-stat p-stat--speed">
+          <div class="lbl">Speed</div>
           <div data-speed-cell></div>
-          <div class="mono" data-speed-sub style="font-size:19px;color:var(--ink-2,#9CAAA4);letter-spacing:.02em"></div>
+          <div class="mono p-stat-sub" data-speed-sub></div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:14px">
-          <div class="lbl" style="font-size:13px">Reps</div>
-          <div class="num p-big" data-reps-val style="font-size:236px;color:var(--ink,#E8EEEB);font-weight:600"></div>
-          <div class="mono" data-reps-sub style="font-size:19px;color:var(--ink-2,#9CAAA4);letter-spacing:.02em"></div>
+        <div class="p-stat p-stat--reps">
+          <div class="lbl">Reps</div>
+          <div class="num p-big" data-reps-val></div>
+          <div class="mono p-stat-sub" data-reps-sub></div>
         </div>
-        <div class="p-ring" style="margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:16px">
+        <div class="p-ring">
           <svg width="300" height="300" viewBox="0 0 300 300" aria-label="Loop progress">
             <circle cx="150" cy="150" r="${RING_R}" fill="none" stroke="var(--hairline,#1C2523)" stroke-width="9"></circle>
             <circle data-ring-arc cx="150" cy="150" r="${RING_R}" fill="none" stroke="var(--accent,#E0913F)" stroke-width="9"
                     stroke-linecap="round" stroke-dasharray="${RING_CIRC}" transform="rotate(-90 150 150)"></circle>
             <text x="150" y="143" text-anchor="middle" fill="var(--ink-3,#6A7873)"
-                  font-family="'IBM Plex Mono',monospace" font-size="15" letter-spacing="3.5">PASS</text>
+                  font-family="'IBM Plex Mono',monospace" font-size="15" letter-spacing="3.5">LOOP</text>
             <text data-ring-pct x="150" y="186" text-anchor="middle" fill="var(--ink,#E8EEEB)"
                   font-family="Archivo,sans-serif" font-size="46" font-weight="600"></text>
           </svg>
         </div>
       </div>
 
-      <div data-next-rung class="p-next" style="display:flex;align-items:center;gap:16px;padding:36px 0 30px"></div>
+      <div data-next-rung class="p-next"></div>
 
-      <div class="p-wave-box" style="display:flex;flex-direction:column;gap:9px">
-        <div class="p-caps" style="display:flex;justify-content:space-between;align-items:baseline">
-          <div class="mono" data-cap-start style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
-          <div class="mono" data-cap-mid style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
-          <div class="mono" data-cap-end style="font-size:14px;color:var(--ink-3,#6A7873);letter-spacing:.06em"></div>
+      <div class="p-wave-box">
+        <div class="p-caps">
+          <div class="mono p-cap" data-cap-start></div>
+          <div class="mono p-cap" data-cap-mid></div>
+          <div class="mono p-cap" data-cap-end></div>
         </div>
-        <div data-wave-host class="p-wave" style="position:relative;height:104px;background:var(--surface,#131B19);border-radius:3px;overflow:hidden">
-          <canvas data-grid-canvas style="position:absolute;inset:0;width:100%;height:104px"></canvas>
-          <svg data-wave-svg preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:104px"></svg>
-          <div data-playhead style="position:absolute;top:0;bottom:0;width:2px;background:var(--accent-hi,#F6C98A)"></div>
-          <div data-playhead-cap style="position:absolute;top:0;width:0;height:0;margin-left:-6px;
-                      border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid var(--accent-hi,#F6C98A)"></div>
+        <div data-wave-host class="p-wave">
+          <canvas data-grid-canvas></canvas>
+          <svg data-wave-svg preserveAspectRatio="none"></svg>
+          <div class="p-playhead" data-playhead></div>
+          <div class="p-playhead-cap" data-playhead-cap></div>
         </div>
-        <div data-patch-lane style="position:relative;height:14px"></div>
+        <div data-patch-lane></div>
       </div>
 
-      <div data-foot class="p-foot" style="display:flex;gap:12px;padding-top:30px"></div>
-      <div class="mono" data-midi-status style="font-size:12px;color:var(--ink-3,#6A7873);letter-spacing:.03em;padding-top:8px;text-align:right"></div>
-      <div data-device-notice role="status" style="font-size:13px;color:var(--warn,#C9805E);padding-top:6px;text-align:right;display:none"></div>
+      <div data-foot class="p-foot"></div>
+      <div class="mono p-midi" data-midi-status></div>
+      <div class="p-notice" data-device-notice role="status" style="display:none"></div>
     </div>
 
     <div class="status-bar" data-status-bar>
-      <div class="mono" data-status-text style="font-size:15px;color:var(--ink,#E8EEEB);letter-spacing:.03em"></div>
+      <div class="mono status-text" data-status-text></div>
       <div class="render-track" data-status-track style="display:none"><div class="render-bar"></div></div>
     </div>
 
-    <div data-help-overlay style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;
-                background:rgba(12,18,17,.82)">
-      <div style="background:var(--surface,#131B19);border:1px solid var(--line,#26302E);border-radius:8px;
-                  padding:32px 40px;min-width:420px;max-width:560px;max-height:80vh;overflow:auto">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px">
-          <div style="font-size:22px;font-weight:600">Shortcuts</div>
-          <div class="mono lbl" style="font-size:11px;color:var(--ink-3,#6A7873)">? to close</div>
+    <div class="p-help" data-help-overlay>
+      <div class="p-help-box" role="dialog" aria-label="Shortcuts">
+        <div class="p-help-head">
+          <div class="p-help-title">Shortcuts</div>
+          <div class="mono lbl p-help-close">? to close</div>
         </div>
-        <div data-help-body style="display:flex;flex-direction:column;gap:2px"></div>
+        <div class="p-help-body" data-help-body></div>
       </div>
     </div>
   `;
 
-  const eyebrowEl = root.querySelector('[data-eyebrow]');
   const barStateEl = root.querySelector('[data-bar-state]');
   const breadcrumbEl = root.querySelector('[data-breadcrumb]');
   const shiftValEl = root.querySelector('[data-shift-val]');
@@ -1426,9 +1386,9 @@ export function mount(el, payload) {
       const keys = (keysForAction[name] ?? []).map(keyLabel).join(' / ');
       const cc = spec.cc != null ? `CC ${spec.cc}` : '';
       return `
-        <div style="display:flex;justify-content:space-between;gap:24px;padding:7px 0;border-bottom:1px solid var(--hairline,#1C2523)">
-          <div style="font-size:14px;color:var(--ink,#E8EEEB)">${escapeHtml(spec.label ?? name)}</div>
-          <div class="mono" style="font-size:13px;color:var(--ink-3,#6A7873);white-space:nowrap">${escapeHtml([keys, cc].filter(Boolean).join('  ·  ') || '—')}</div>
+        <div class="p-help-row">
+          <div class="p-help-name">${escapeHtml(spec.label ?? name)}</div>
+          <div class="mono p-help-keys">${escapeHtml([keys, cc].filter(Boolean).join('  ·  ') || '—')}</div>
         </div>`;
     }).join('');
   }
@@ -1439,8 +1399,8 @@ export function mount(el, payload) {
   }
   helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) toggleHelp(); });
 
-  // ---- phone chrome: the title opens a Sections / Songs picker, the ⋯ opens the settings ----
-  // Both only exist in mobile.css's layout (.p-bar is display:none on the artboard). Sections are
+  // ---- the bar: the title opens a Sections / Songs picker, the ⋯ opens the settings ----
+  // On every width (docs/11 D; they used to exist on a phone only). Sections are
   // the ones already in the payload; the setlist's songs are fetched on first use. Choosing one
   // just changes the hash, exactly like prev/next_section does. The settings sheet MOVES the
   // header's own control cluster (metronome, instrument-only, transpose) into itself and back on
@@ -1489,7 +1449,7 @@ export function mount(el, payload) {
       <button type="button" class="p-row${r.slug === payload.slug ? ' p-row--on' : ''}" data-go="#/song/${encodeURIComponent(r.slug)}">
         <span>${escapeHtml(r.title)}<br><small>${escapeHtml(r.artist ?? '')}</small></span>
         <span class="mono">${r.readiness == null ? '' : Math.round(r.readiness * 100) + '%'}</span>
-      </button>`).join('') : '<div style="padding:18px;color:var(--ink-3,#6A7873)">No setlist open.</div>';
+      </button>`).join('') : '<div class="p-empty">No setlist open.</div>';
   async function openPicker(tab = 'sections') {
     const songs = tab === 'songs' ? await loadSetlistSongs() : [];
     const tabs = `<div class="p-tabs">
@@ -1503,10 +1463,15 @@ export function mount(el, payload) {
   const ctlCol = root.querySelector('.p-ctl-col');
   const ctlHome = ctlCol.parentNode;
   root.querySelector('[data-settings]').addEventListener('click', () => {
-    openSheet('<div class="lbl" style="font-size:12px">Settings</div>', '', {
+    const body = openSheet('<div class="lbl p-ctl-lbl">Settings</div>', '', {
       adopt: ctlCol,
       onClose: () => ctlHome.appendChild(ctlCol),
     });
+    // The shortcuts list on every width (a phone has no "? Shortcuts" button, but may have a
+    // pedal): the same 'help' action the ? key, the bar button and a pedal reach.
+    body.insertAdjacentHTML('beforeend',
+      '<button type="button" class="p-row" data-sheet-help><span>Keyboard and pedal shortcuts</span><span class="mono">?</span></button>');
+    body.querySelector('[data-sheet-help]').addEventListener('click', () => { closeSheet(); dispatch('help', 'ui'); });
   });
 
   // A phone in a kitchen: keep the screen on while the loop runs (Wake Lock, where it exists).
@@ -1540,10 +1505,10 @@ export function mount(el, payload) {
   footEl.innerHTML = footActions.map(([name, spec]) => {
     const corner = cornerLabel(name, spec);
     return `
-    <button class="chip" data-chip="${name}">
+    <button type="button" class="chip" data-chip="${name}">
       <div class="chip__head">
-        <div style="font-size:17px;font-weight:500">${escapeHtml(spec.label)}</div>
-        <div class="mono" data-chip-corner="${name}" style="font-size:12px;color:var(--accent-dim,#8A5C29);letter-spacing:.14em">${escapeHtml(corner)}</div>
+        <div class="chip__label">${escapeHtml(spec.label)}</div>
+        <div class="mono chip__corner" data-chip-corner="${name}">${escapeHtml(corner)}</div>
       </div>
       <div class="chip__icon" data-chip-icon="${name}">${FOOT_ICONS[name] ?? ''}</div>
     </button>`;
@@ -1604,6 +1569,10 @@ export function mount(el, payload) {
   const releaseInput = claimInput();
 
   // ---- transpose stepper ----
+  // The visible way into the shortcuts list (docs/11 A): the same 'help' action the ? key and
+  // a pedal reach, never a private toggle. Wide screens only -- css/practice.css hides it on a
+  // phone, where there is no keyboard; the ⋯ settings sheet lists the shortcuts there instead.
+  root.querySelector('[data-help-btn]').addEventListener('click', () => dispatch('help', 'ui'));
   root.querySelector('[data-shift-minus]').addEventListener('click', () => dispatch('transpose_down', 'ui'));
   root.querySelector('[data-shift-plus]').addEventListener('click', () => dispatch('transpose_up', 'ui'));
 
@@ -1622,10 +1591,7 @@ export function mount(el, payload) {
   renderMetronomeToggle();
 
   function tuningNote() {
-    const rec = payload.recording.tuning;
-    return shift === 0
-      ? `RECORD IN ${rec.toUpperCase()} · PLAYING IN ${rec.toUpperCase()}`
-      : `RECORD IN ${rec.toUpperCase()} · SHIFTED ${shift > 0 ? '+' : ''}${shift}`;
+    return tuningCaption(knownRecordingTuning(payload.recording), shift);
   }
 
   // ---- one canonical playback-progress fraction, per the design system's
@@ -1689,9 +1655,11 @@ export function mount(el, payload) {
     // Per-frame, not in renderDiscrete: it flips the instant the lead-in
     // ends. #5 removed the count-in overlay, not the lead-in audio itself.
     const { leadIn } = progressAt(sourcePos(), section);
-    eyebrowEl.textContent = advancing ? 'Ladder advanced' : (leadIn ? 'Lead-in' : 'Practising');
-    barStateEl.textContent = eyebrowEl.textContent;
-    eyebrowEl.style.color = advancing ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
+    // The bar's state word, on every width (it was also a separate eyebrow over the old
+    // desktop title, which said the same thing twice).
+    const state = advancing ? 'Faster now' : (leadIn ? 'Lead-in' : 'Practising');
+    if (barStateEl.textContent !== state) barStateEl.textContent = state;
+    barStateEl.classList.toggle('p-state--good', advancing);
   }
 
   /** Everything that changes only on a discrete event (speed/shift/rep/
@@ -1721,22 +1689,21 @@ export function mount(el, payload) {
     speedSubEl.textContent = speedPending
       ? `playing ${audiblePct}% · ${currentBpm} bpm`
       : (isCompact() ? `${currentBpm} bpm` : `${currentBpm} bpm · ${payload.tempo.bpm.toFixed(1)} at full speed`);
-    const speedNumStyle = speedPending
-      ? 'font-size:236px;color:transparent;-webkit-text-stroke:2px var(--accent-dim,#8A5C29)'
-      : 'font-size:236px;color:var(--accent,#E0913F)';
+    // Sizes live in css/practice.css (clamp()ed on a wide screen); only the state is a class here.
+    const speedNumClass = speedPending ? 'num p-big p-big--pending' : 'num p-big';
 
     if (advancing && advanceInfo) {
       speedCellEl.innerHTML = `
-        <div style="display:flex;align-items:baseline;gap:14px">
-          <div class="mono num" style="font-size:15px;color:var(--ink-3,#6A7873);text-decoration:line-through;font-weight:400">${advanceInfo.oldSpeed}%</div>
-          <div class="mono" style="font-size:15px;color:var(--good,#5FA88F);letter-spacing:.02em">+${(advanceInfo.newSpeed - advanceInfo.oldSpeed).toFixed(advanceInfo.newSpeed % 1 === 0 && advanceInfo.oldSpeed % 1 === 0 ? 0 : 1)}</div>
+        <div class="p-adv">
+          <div class="mono num p-adv-old">${advanceInfo.oldSpeed}%</div>
+          <div class="mono p-adv-delta">+${(advanceInfo.newSpeed - advanceInfo.oldSpeed).toFixed(advanceInfo.newSpeed % 1 === 0 && advanceInfo.oldSpeed % 1 === 0 ? 0 : 1)}</div>
         </div>
-        <div class="num p-big" style="${speedPending ? speedNumStyle : 'font-size:236px;color:var(--accent,#E0913F);text-shadow:0 0 90px rgba(224,145,63,.34)'}">${speedPct}%</div>`;
+        <div class="${speedPending ? speedNumClass : 'num p-big p-big--glow'}">${speedPct}%</div>`;
       repsValEl.textContent = '0';
       repsValEl.style.color = 'var(--recessive,#4C635C)';
-      repsSubEl.textContent = 'counter reset at the new rung';
+      repsSubEl.textContent = 'count starts again at the new speed';
     } else {
-      speedCellEl.innerHTML = `<div class="num p-big" style="${speedNumStyle}">${speedPct}%</div>`;
+      speedCellEl.innerHTML = `<div class="${speedNumClass}">${speedPct}%</div>`;
       repsValEl.textContent = String(repCount);
       repsValEl.style.color = 'var(--ink,#E8EEEB)';
       const remaining = ladder.remaining;
@@ -1751,18 +1718,19 @@ export function mount(el, payload) {
       const hh = String(t.getHours()).padStart(2, '0');
       const mm = String(t.getMinutes()).padStart(2, '0');
       nextRungEl.innerHTML = `
-        <div style="width:34px;height:1px;background:var(--good,#5FA88F)"></div>
-        <div style="font-size:27px;color:var(--ink-2,#9CAAA4)">Three clean reps at
-          <span class="mono" style="color:var(--ink,#E8EEEB)">${advanceInfo.oldSpeed}%</span> &middot; earned at ${hh}:${mm}
-          ${nxt != null ? `&middot; <span>next rung</span> <span style="color:var(--accent,#E0913F);font-weight:600">${nxt}%</span>` : ''}
+        <div class="p-next-rule p-next-rule--good"></div>
+        <div class="p-next-text">${cfg.repsToAdvance} clean rep${cfg.repsToAdvance === 1 ? '' : 's'} at
+          <span class="mono p-strong">${advanceInfo.oldSpeed}%</span> &middot; earned at ${hh}:${mm}
+          ${nxt != null ? `&middot; <span>next</span> <span class="p-accent">${nxt}%</span>` : ''}
         </div>`;
     } else {
       const remaining = ladder.remaining;
       const text = nxt != null
-        ? `Next rung <span style="color:var(--accent,#E0913F);font-weight:600">${nxt}%</span> after ${remaining} more clean rep${remaining === 1 ? '' : 's'}`
+        ? `Next speed <span class="p-accent">${nxt}%</span> after ${remaining} more clean rep${remaining === 1 ? '' : 's'}`
         : (isCompact() ? '' : 'Already at target speed');
-      nextRungEl.innerHTML = `<div style="width:34px;height:1px;background:var(--accent-dim,#8A5C29)"></div>
-        <div style="font-size:27px;color:var(--ink-2,#9CAAA4)">${text}</div>`;
+      // No whitespace inside .p-next-text when it is empty: css/practice.css hides the line
+      // with :empty on a phone, where "at target" is already said under the reps.
+      nextRungEl.innerHTML = `<div class="p-next-rule"></div><div class="p-next-text">${text}</div>`;
     }
 
     const loopS = loopDurationPlayback();
@@ -2074,6 +2042,8 @@ export function mount(el, payload) {
   const handlers = {
     play_pause() {
       playing = !playing;
+      // Any press answers the autoplay hint: it was only ever "press Play".
+      if (autoplayBlocked) { autoplayBlocked = false; renderStatusBar(); }
       renderCheap();
       renderFootIcon(); // Q1: the chip's icon swaps live on the ACTUAL playing state
       if (playing) {
@@ -2223,6 +2193,10 @@ export function mount(el, payload) {
       if (engineReady) { try { engine.pause(); } catch { /* never got a node */ } }
       renderCheap();
       renderFootIcon();
+      // Say so, rather than fail silently (docs/11 A): the browser wants a
+      // real gesture first, and the status bar names the one that works.
+      autoplayBlocked = true;
+      renderStatusBar();
     }
   });
 
@@ -2232,13 +2206,26 @@ export function mount(el, payload) {
   const resizeObserver = new ResizeObserver(() => renderWave());
   resizeObserver.observe(waveHost);
 
+  // The LAYOUT follows the window by itself (css/practice.css's media queries); only the few
+  // words that are shorter on a phone (renderDiscrete, the autoplay hint) need redrawing when a
+  // resize or a rotation crosses the breakpoint.
+  let layoutCompact = isCompact();
+  function onLayoutChange() {
+    const now = isCompact();
+    if (now === layoutCompact) return;
+    layoutCompact = now;
+    renderDiscrete();
+    renderStatusBar();
+  }
+  window.addEventListener('resize', onLayoutChange);
+
   return function unmount() {
     unmounted = true;
     cancelAnimationFrame(rafId);
     clearTimeout(advanceTimer);
     clearTimeout(shiftPersistTimer);
     resizeObserver.disconnect();
-    window.removeEventListener('resize', applyScale);
+    window.removeEventListener('resize', onLayoutChange);
     closeSheet();
     document.removeEventListener('visibilitychange', holdScreen);
     if (wakeLock) { try { wakeLock.release(); } catch { /* already released */ } wakeLock = null; }

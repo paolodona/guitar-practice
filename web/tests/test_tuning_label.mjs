@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { KNOWN_TUNINGS, playsInLabel, shiftedTuning } from '../tuning.js';
+import { KNOWN_TUNINGS, knownRecordingTuning, playsInLabel, shiftedTuning } from '../tuning.js';
 
 function test(name, fn) {
   try {
@@ -103,6 +103,35 @@ test('KNOWN_TUNINGS names exactly what tuning.py names (this file is a mirror '
   const names = [...py.matchAll(/^\s{4}"([^"]+)":/gm)].map((m) => m[1]);
   assert.ok(names.length >= 8, `parsed too few tuning names out of tuning.py: ${names}`);
   assert.deepEqual([...KNOWN_TUNINGS].sort(), [...new Set(names)].sort());
+});
+
+// ---- an undeclared tuning is never named (docs/11 A: the tuning is optional) ----
+
+test('knownRecordingTuning: the server placeholder flagged tuning_known:false reads as no tuning', () => {
+  assert.equal(knownRecordingTuning({ tuning: 'E standard', tuning_known: false }), null);
+  assert.equal(knownRecordingTuning({ tuning: 'E standard', tuning_known: true }), 'E standard');
+  assert.equal(knownRecordingTuning({ tuning: 'Drop D' }), 'Drop D'); // local app: no flag
+  assert.equal(knownRecordingTuning({ tuning: '' }), null);
+  assert.equal(knownRecordingTuning(null), null);
+  assert.equal(knownRecordingTuning(undefined), null);
+});
+
+test('playsInLabel with no known tuning names only the shift', () => {
+  assert.equal(playsInLabel(null, 0), 'not transposed');
+  assert.equal(playsInLabel(null, 2), 'transposed +2');
+  assert.equal(playsInLabel(undefined, -1), 'transposed -1');
+  const placeholder = { tuning: 'E standard', tuning_known: false };
+  assert.equal(playsInLabel(knownRecordingTuning(placeholder), 0), 'not transposed');
+  assert.ok(!/E standard/.test(playsInLabel(knownRecordingTuning(placeholder), 2)));
+});
+
+test('practice.js and song.js read the tuning through knownRecordingTuning', () => {
+  const practiceSrc = readFileSync(
+    fileURLToPath(new URL('../screens/practice.js', import.meta.url)), 'utf8');
+  assert.ok(/tuningCaption\(knownRecordingTuning\(payload\.recording\)/.test(practiceSrc));
+  const songSrc = readFileSync(
+    fileURLToPath(new URL('../screens/song.js', import.meta.url)), 'utf8');
+  assert.ok(/playsInLabel\(knownRecordingTuning\(payload\.recording\)/.test(songSrc));
 });
 
 // ---- the caption is re-rendered, not baked into innerHTML ----

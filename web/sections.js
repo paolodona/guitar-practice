@@ -109,6 +109,9 @@ function pct(sourceS, view) {
  *   the excluding.
  */
 
+/** What an empty lane strip says (docs/11 C): the gesture, and the button that does the same. */
+export const EMPTY_LANES_HINT = 'Drag across the lanes, or use + Add section';
+
 /**
  * Render *sectionsData* (the `sections` array from GET /api/song/<slug>)
  * into *laneRoot*. Each span is positioned with PERCENTAGE left/width
@@ -140,7 +143,8 @@ function pct(sourceS, view) {
  * @param {import('./timeline.js').View} view
  * @param {import('./timeline.js').Grid} [grid]
  * @param {{selectedId?: string | null, onSelect?: (id: string) => void,
- *          onDragCommit?: (patch: object) => void}} [options] - the caller's
+ *          onDragCommit?: (patch: object) => void,
+ *          onRename?: (id: string) => void}} [options] - the caller's
  *   selection plus its callbacks. Named `handlers` internally for the
  *   callbacks it still mostly is.
  */
@@ -251,23 +255,13 @@ export function renderSections(laneRoot, sectionsData, view, grid = { bars: [], 
       e.stopPropagation();
       select(section.id);
     });
-    // Double-click the name to rename. window.prompt is synchronous and
-    // blocks the tab, which is the same trade the rest of this tool makes
-    // elsewhere for a single-user, no-framework front end — not worth a
-    // custom inline-edit widget for one text field.
+    // Double-click the name to rename: the caller's own edit form, which already has a Name
+    // field (docs/11 A, one dialog everywhere -- this used to be a window.prompt). Selecting
+    // first keeps the tile and the form in step; the caller focuses the field.
     nm.addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      const next = window.prompt('Section name', section.name);
-      if (next != null && next.trim() && next.trim() !== section.name) {
-        // Spread `section` so fields this gesture didn't touch (target_
-        // speed, notes, counts_toward_readiness, ...) survive the round
-        // trip — _post_section defaults an OMITTED name to the section's
-        // id, so a patch that only sent {id, name} would be safe, but one
-        // that only sent {id, start_s, end_s} silently renaming to the id
-        // is exactly the bug spreading the full section avoids everywhere
-        // in this file.
-        handlers.onDragCommit?.({ ...section, name: next.trim() });
-      }
+      select(section.id);
+      handlers.onRename?.(section.id);
     });
 
     return el;
@@ -303,6 +297,18 @@ export function renderSections(laneRoot, sectionsData, view, grid = { bars: [], 
       if (section.id === selectedId) {
         detachDrag = attachDragHandlers(el, section, view, grid, handlers);
       }
+    }
+    // docs/11 C: an empty lane strip says its gesture out loud instead of
+    // leaving it to a crosshair cursor nobody notices. pointer-events:none,
+    // so the press still lands on laneRoot itself, which is what
+    // attachCreateHandler's own `target !== laneRoot` guard looks for.
+    if (!sectionsData.length) {
+      const hint = document.createElement('div');
+      hint.dataset.lanesHint = '';
+      hint.textContent = EMPTY_LANES_HINT;
+      hint.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;'
+        + 'pointer-events:none;font-size:13px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      laneRoot.appendChild(hint);
     }
   }
 

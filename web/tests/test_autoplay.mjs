@@ -49,3 +49,41 @@ test('a blocked autoplay (AudioContext stuck suspended) is verified and rolled b
   assert.ok(/engine\.ctx\.state/.test(nearby), 'the autoplay attempt must check engine.ctx.state before trusting `playing`');
   assert.ok(/playing = false/.test(nearby), 'a still-suspended context must roll `playing` back to false');
 });
+
+// ---- docs/11 A, "Autoplay hint": a refused autoplay says so ---------------------------------
+// The rollback above used to be silent: the screen sat paused with nothing saying why, which
+// read as a broken page. Now the status bar names the gesture that works on this layout, until
+// the next play_pause() press.
+
+const { statusBarState, autoplayHintText } = await import('../screens/practice.js');
+const QUIET = { renderStage: null, detail: '', guitarBusy: false, demucsAvailable: false, engineKind: 'buffer' };
+
+test('the hint names the gesture that works: a tap on a phone, Space or a click on a desktop', () => {
+  assert.equal(autoplayHintText(true), 'Tap Play to start');
+  assert.equal(autoplayHintText(false), 'Press Space or click Play to start');
+});
+
+test('a blocked autoplay shows the hint in the status bar, with no progress bar', () => {
+  assert.deepEqual(statusBarState({ ...QUIET, autoplayBlocked: true, compact: true }),
+    { text: 'Tap Play to start', showProgress: false });
+  assert.equal(statusBarState({ ...QUIET, autoplayBlocked: true, compact: false }).text,
+    'Press Space or click Play to start');
+  assert.equal(statusBarState({ ...QUIET }).text, '', 'nothing blocked, nothing said');
+});
+
+test('a render wait or an engine error outranks the hint; the hint outranks the quiet notes', () => {
+  assert.match(statusBarState({ ...QUIET, autoplayBlocked: true, renderStage: 'rendering' }).text, /^Rendering/);
+  assert.equal(statusBarState({ ...QUIET, autoplayBlocked: true, engineError: 'Could not load' }).text, 'Could not load');
+  assert.equal(statusBarState({ ...QUIET, autoplayBlocked: true, engineKind: 'realtime' }).text,
+    'Press Space or click Play to start');
+});
+
+test('the rollback raises the hint and a play_pause() press clears it', () => {
+  const rollback = src.slice(src.indexOf('handlers.play_pause();'), src.indexOf('handlers.play_pause();') + 1400);
+  assert.ok(/autoplayBlocked = true;\s*renderStatusBar\(\)/.test(rollback),
+    'the rolled-back autoplay must set autoplayBlocked and redraw the status bar');
+  const handler = src.slice(src.indexOf('play_pause() {'), src.indexOf('play_pause() {') + 400);
+  assert.ok(/if \(autoplayBlocked\) \{ autoplayBlocked = false; renderStatusBar\(\); \}/.test(handler),
+    'pressing Play (any source: tap, Space, pedal) must clear the hint');
+  assert.ok(/autoplayBlocked,\s*compact: isCompact\(\)/.test(src), 'renderStatusBar passes the hint state and the layout');
+});

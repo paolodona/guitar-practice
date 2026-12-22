@@ -1,0 +1,236 @@
+/**
+ * ui.css — the app's shared components (docs/11 B), built from web/tokens.css.
+ *
+ * MOBILE-FIRST: every base rule below is the phone look (lifted from the phone layout that
+ * already existed: mobile.css's "one look" block and song-mobile.js's .sm-* classes, so a phone
+ * sees no change). Wide screens only ADD to it, under one media query that is the exact
+ * complement of web/layout.js PHONE_QUERY:
+ *     (min-width: 761px) and (min-height: 501px)
+ * There is no phone media query in this file, no !important and no position-based selector:
+ * a screen built from these classes needs no overrides.
+ *
+ * Components: page (.ui-page, .ui-col, .ui-section), top bar (.ui-bar, .ui-back, .ui-title,
+ * .ui-more, .ui-bar-end), text (.ui-lbl, .ui-sub, .ui-err, .ui-badge, .ui-prose, .ui-note),
+ * card (.ui-card), list rows (.ui-row), buttons (.ui-btn and its --primary/--danger/--ghost/
+ * --block variants), chips (.ui-chip, .ui-chips), fields (.ui-field, .ui-numfld, .ui-check),
+ * layout helpers (.ui-inline, .ui-actions, .ui-stack), command and code boxes (.ui-cmd,
+ * .ui-code), status dot (.ui-dot), sheets (.ui-sheet-back, .ui-sheet, .ui-sheet-head,
+ * .ui-sheet-body) and the ⋯ menu (.ui-menu-wrap, .ui-menu, .ui-menu-item, .ui-menu-sep).
+ * web/ui.js draws the top bar (barHtml).
+ */
+
+/* ---------------------------------------------------------------- page */
+.ui-page {
+  min-height: 100vh; min-height: 100dvh; box-sizing: border-box;
+  background: var(--ground); color: var(--ink);
+  font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  /* 12px on a phone, growing with the window to 44px; never under a notch */
+  --ui-gutter: clamp(12px, 3.2vw, 44px);
+  padding: calc(8px + env(safe-area-inset-top)) max(var(--ui-gutter), env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) max(var(--ui-gutter), env(safe-area-inset-left));
+  max-width: 100vw; overflow-x: hidden;
+}
+.ui-page *, .ui-sheet *, .ui-menu * { box-sizing: border-box; }
+.ui-page .mono { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
+.ui-page a { text-decoration: none; } /* colour: index.html's a / a:hover, or the component's own */
+.ui-page button { font-family: inherit; }
+/* a readable column for forms and prose; lists and charts use the full width */
+.ui-col { max-width: 46rem; }
+.ui-section { margin-top: 18px; }
+.ui-section > .ui-lbl + * { margin-top: 10px; }
+
+/* ---------------------------------------------------------------- top bar: ‹ back · title · ⋯ */
+.ui-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line);
+}
+.ui-back, .ui-more {
+  flex: none; width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--line);
+  background: none; color: var(--ink-2); font-size: 24px; line-height: 1;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  text-decoration: none; cursor: pointer; touch-action: manipulation;
+}
+.ui-more { font-size: 22px; }
+.ui-back:hover, .ui-more:hover { color: var(--ink); border-color: var(--ink-3); }
+.ui-more[aria-expanded="true"] { background: var(--raised); color: var(--ink); }
+.ui-title { flex: 1; min-width: 0; }
+.ui-title-name {
+  font-size: 19px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ui-title-sub {
+  font-size: 13px; color: var(--ink-3); line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* extra controls in the bar (range chips): their own full-width line on a phone, after the ⋯ */
+.ui-bar-end { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; order: 1; }
+
+/* ---------------------------------------------------------------- text */
+.ui-lbl {
+  font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3);
+}
+.ui-sub { font-size: 13px; color: var(--ink-3); line-height: 1.45; }
+.ui-err { font-size: 13px; color: var(--warn); min-height: 1em; margin-top: 8px; }
+.ui-badge {
+  font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11px;
+  letter-spacing: .12em; text-transform: uppercase; padding: 3px 8px; border-radius: 3px;
+  background: var(--raised); color: var(--ink-2); white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- card */
+.ui-card {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 10px; padding: 14px;
+}
+
+/* ---------------------------------------------------------------- list rows */
+.ui-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 44px;
+  padding: 10px 0; border-bottom: 1px solid var(--hairline);
+}
+.ui-row:last-child { border-bottom: none; }
+.ui-row-main { flex: 1 1 12rem; min-width: 0; }
+.ui-row-name {
+  display: block; font-size: 16px; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ui-row-sub { display: block; font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+
+/* ---------------------------------------------------------------- buttons */
+.ui-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--raised); color: var(--ink);
+  font: 500 15px 'Archivo', 'Helvetica Neue', Arial, sans-serif; text-decoration: none;
+  cursor: pointer; touch-action: manipulation; white-space: nowrap;
+}
+.ui-btn:hover { background: #222D2A; color: var(--ink); }
+.ui-btn[disabled] { opacity: .35; cursor: default; }
+.ui-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--ground); font-weight: 700; }
+.ui-btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--ground); }
+.ui-btn--danger { background: var(--warn-tint); border-color: var(--warn); color: var(--warn); }
+.ui-btn--danger:hover { background: var(--warn-tint); color: var(--ink); }
+.ui-btn--ghost { background: none; color: var(--ink-2); }
+.ui-btn--ghost:hover { background: var(--raised); color: var(--ink); }
+/* full width on a phone, its own width on a wide screen */
+.ui-btn--block { width: 100%; }
+
+/* segmented chips (a range picker) */
+.ui-chips { display: flex; gap: 4px; }
+.ui-chip {
+  flex: 1; min-height: 44px; padding: 0 14px; border-radius: 8px; border: none; background: none;
+  color: var(--ink-2); font: 500 15px 'Archivo', 'Helvetica Neue', Arial, sans-serif; cursor: pointer;
+}
+.ui-chip[aria-pressed="true"] { background: var(--raised); color: var(--ink); }
+
+/* ---------------------------------------------------------------- fields */
+.ui-field {
+  min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--sunken);
+  color: var(--ink); font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif; font-size: 16px; padding: 0 12px;
+  width: 100%; min-width: 0;
+}
+textarea.ui-field { padding: 10px 12px; min-height: 84px; }
+.ui-field.mono { font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
+/* a short labelled number (transpose, tempo, volume): label over the box on a phone, a row of
+   them sharing the width; label beside a narrow box on a wide screen */
+.ui-numfld { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-3); }
+.ui-numfld .ui-field { text-align: left; }
+
+/* ---------------------------------------------------------------- layout helpers */
+/* things side by side on every width (a field and its button) */
+.ui-inline { display: flex; align-items: center; gap: 8px; }
+.ui-inline > .ui-field { flex: 1; }
+/* inside a list row, a group of fields takes its own line on a phone */
+.ui-row > .ui-inline { flex: 1 1 100%; }
+/* blocks stacked with an even gap (a card's paragraphs, a form, a list) */
+.ui-stack { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+/* a small note under a card */
+.ui-note { margin-top: 12px; }
+/* a checkbox with its words: the whole line is the 44px target */
+.ui-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; cursor: pointer; }
+.ui-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+/* a row of controls: each takes the full width on a phone, its own width on a wide screen */
+.ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ui-actions > * { flex: 1 1 100%; }
+/* a paragraph worth reading, not a caption */
+.ui-prose { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+
+/* a command to type somewhere else, and a short code to read out */
+.ui-cmd {
+  display: block; max-width: 100%; overflow-x: auto; white-space: nowrap;
+  background: var(--sunken); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 400 14px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; color: var(--ink);
+}
+.ui-code { font: 500 30px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; letter-spacing: .18em; margin: 8px 0; }
+.ui-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--ink-4); }
+.ui-dot--on { background: var(--good); }
+
+/* ---------------------------------------------------------------- sheets */
+.ui-sheet-back {
+  position: fixed; inset: 0; z-index: 90; background: rgba(12, 18, 17, .72);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.ui-sheet {
+  width: 100%; max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column;
+  background: var(--surface); color: var(--ink); border-top: 1px solid var(--line);
+  border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom);
+  font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+}
+.ui-sheet-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 14px; border-bottom: 1px solid var(--hairline);
+  font-size: 17px; font-weight: 600;
+}
+.ui-sheet-body {
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 16px;
+}
+
+/* ---------------------------------------------------------------- the ⋯ menu */
+.ui-menu-wrap { position: relative; flex: none; }
+.ui-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 70;
+  min-width: min(260px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+}
+/* `hidden` means hidden, whatever display a class gives the element. The browser's own
+   [hidden] rule loses to any author rule, so a `.ui-btn` (inline-flex) toggled with
+   `.hidden = true` stayed on screen -- the add-section wizard's Back on step 1.
+   [class][hidden] (0,2,0) outranks every single-class display rule in every sheet. */
+[class][hidden] { display: none; }
+.ui-menu-item {
+  display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 6px;
+  border: none; background: none; color: var(--ink); text-align: left; text-decoration: none;
+  font: 500 15px 'Archivo', 'Helvetica Neue', Arial, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.ui-menu-item:hover, .ui-menu-item:focus-visible { background: var(--raised); color: var(--ink); }
+.ui-menu-item--danger { color: var(--warn); }
+.ui-menu-sep { height: 1px; margin: 4px 6px; background: var(--hairline); }
+
+/* ---------------------------------------------------------------- wide screens add */
+@media (min-width: 761px) and (min-height: 501px) {
+  .ui-page { padding-top: calc(28px + env(safe-area-inset-top)); padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+  .ui-section { margin-top: 28px; }
+  .ui-bar { flex-wrap: nowrap; gap: 14px; padding-bottom: 18px; }
+  .ui-title { display: flex; align-items: baseline; gap: 14px; }
+  .ui-title-name { font-size: 26px; letter-spacing: -.015em; flex: none; max-width: 70%; }
+  .ui-title-sub { font-size: 15px; }
+  .ui-bar-end { flex: none; margin-left: auto; order: 0; }
+  .ui-lbl { font-size: 11px; letter-spacing: .2em; }
+  .ui-card { padding: 16px 20px; }
+  .ui-btn { font-size: 14px; }
+  .ui-btn--block { width: auto; }
+  .ui-chip { flex: none; font-size: 14px; }
+  .ui-field { font-size: 14px; width: auto; }
+  .ui-inline > .ui-field { width: auto; }
+  .ui-row > .ui-inline { flex: none; }
+  .ui-actions > * { flex: none; }
+  .ui-actions > .ui-row-main { flex: 1 1 auto; }
+  .ui-numfld { flex: none; flex-direction: row; align-items: center; gap: 6px; }
+  .ui-numfld .ui-field { width: 72px; text-align: right; }
+  .ui-code { font-size: 34px; }
+  /* a sheet becomes a centred dialog */
+  .ui-sheet-back { align-items: center; padding: 24px; }
+  .ui-sheet { width: min(34rem, 100%); max-height: 80vh; border: 1px solid var(--line); border-radius: 12px; padding-bottom: 0; }
+}

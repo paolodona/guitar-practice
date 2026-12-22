@@ -1052,6 +1052,9 @@ practice.rambass.com, and a snapshot appears the next morning.
 8. **Members start with no sections** except `full_song`. Should an owner be able to publish
    their sections as a template that members copy once and then own? It would be opt-in,
    and would not change D10.
+   **Decided: no** (Paolo, 2026-12-22). Sections stay private to each user and there is no
+   way to copy or share them between users: each person marks their own. See
+   `docs/11-ux-review.md`.
 9. **Open sign-up needs the Google consent screen set to "In production"**, which requires a
    homepage and a privacy page. Who writes the privacy page, and is "testing mode, add test
    users" acceptable for the beta, as discorso did it?
