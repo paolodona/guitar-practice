@@ -134,7 +134,7 @@
  * deselected the tile mid-edit while the inspector carried on showing it.
  * One piece of state, one owner.
  */
-import { del, get, patch, put, route } from '../app.js';
+import { del, get, patch, post, put, route, currentSetlist } from '../app.js';
 import { confirmDialog, alertDialog } from '../confirm.js';
 import { deleteSong, deleteSongErrorText } from '../song-delete.js';
 import { overrideBody, sourceLabel } from '../overrides.js';
@@ -154,10 +154,10 @@ import { FOOT_ICONS } from './practice.js';
 import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange } from '../gx100.js';
 import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, listPatches, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 import { knownRecordingTuning, playsInLabel } from '../tuning.js';
-import { newSectionKey } from '../ids.js';
+import { newSectionKey, newRepId } from '../ids.js';
 import { go } from '../nav.js';
 import {
-  isPhone, orderSections, sectionListHtml, listTapAction, editFormHtml, wireEditForm, songMenuHtml,
+  isPhone, orderSections, sectionListHtml, listTapAction, editFormHtml, wireEditForm, songMenuHtml, goBack,
   createOverlays, openWizard,
 } from './song-mobile.js';
 
@@ -1111,6 +1111,11 @@ export function mount(el, payload) {
       remove: async () => { if (await deleteSection(sec.id)) close?.(); },
       changeRange: () => openRangeWizard(sec.id),
       practice: () => { overlays.closeAny(); go(practiceHref(sec.id)); },
+      // Where the section resumes and its progress bar are the server's answer: re-read the page.
+      goBack: (speed) => goBack(
+        { speed, song: slug, section: sec.id, setlist: currentSetlist() || undefined },
+        { ask: confirmDialog, post, newId: newRepId },
+      ).then((done) => { if (done) route(); }),
       close,
     };
   }

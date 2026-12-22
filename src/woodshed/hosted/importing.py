@@ -76,6 +76,7 @@ class ImportRep(BaseModel):
     source: str = "ui"
     retracted: bool = False
     retracts: str | None = None
+    rewind_to: float | None = None
 
 
 def _aware(t: str) -> bool:
@@ -348,7 +349,7 @@ def import_reps(
             speed=r.speed, semitones=r.semitones, pass_=int(r.passed), clean=int(r.clean),
             loop_s=r.loop_s, setlist_id=setlist_for.get(r.setlist) if r.setlist else None,
             source=r.source, retracted=int(r.retracted),
-            retracts=r.retracts if r.retracted else None))
+            retracts=r.retracts if r.retracted else None, rewind_to=r.rewind_to))
         inserted += 1
     db.commit()
     return {"received": len(reps), "inserted": inserted, "duplicates": duplicates,

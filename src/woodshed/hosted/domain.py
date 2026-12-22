@@ -175,6 +175,7 @@ def rep_from_row(row: models.Rep) -> Rep:
         source=row.source or "ui",  # type: ignore[arg-type]
         retracted=bool(row.retracted),
         retracts=row.retracts,
+        rewind_to=row.rewind_to,
     )
 
 
@@ -195,4 +196,5 @@ def rep_to_row(rep: Rep, *, user_id: str) -> models.Rep:
         source=rep.source,
         retracted=int(rep.retracted),
         retracts=rep.retracts,
+        rewind_to=rep.rewind_to,
     )

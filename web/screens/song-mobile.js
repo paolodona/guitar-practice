@@ -30,6 +30,7 @@ import { drawGrid, sizeCanvas, viewX, positionAt, slicePeaksToWindow, snapToGrid
 import { createEngine } from '../player.js';
 import { escapeHtml, relativeLabel } from '../ui.js';
 import { KNOWN_TUNINGS, prettyTuning } from '../tuning.js';
+import { rungs } from '../ladder.js';
 
 // The app's one breakpoint (web/layout.js), re-exported for song.js and the tests.
 export { PHONE_QUERY, isPhone } from '../layout.js';
@@ -192,12 +193,53 @@ export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'shee
       ${practiceButton ? '<button type="button" class="ui-btn ui-btn--primary s-big" data-go>&#9654; Practice this</button>' : ''}
       <div class="s-ladder"><div class="ui-lbl">Practice ladder</div>${ladder}
       </div>
+      ${sec.full_song ? '' : `<div class="s-goback">
+        <label class="s-lrow s-goback-row"><span class="s-lrow-text"><b>Go back to</b><small>Clean reps at this speed and above stop counting. Your history keeps them.</small></span><select class="ui-field mono s-lrow-select" data-rewind-speed>${goBackOptions(sec, practice).map((v) => `<option value="${v}">${v}%</option>`).join('')}</select></label>
+        <div class="s-goback-act"><button type="button" class="ui-btn" data-rewind>Go back&hellip;</button></div>
+      </div>`}
       <div class="ui-err" data-err role="status"></div>
       ${sec.full_song
         ? '<div class="ui-sub">The whole-song entry can&rsquo;t be deleted &mdash; change its start/end to trim a long intro or outro.</div>'
         : '<button type="button" class="ui-btn ui-btn--danger s-big" data-delete>Delete section&hellip;</button>'}
       ${mode === 'sheet' ? '<button type="button" class="ui-btn s-big" data-close>Done</button>' : ''}
     </div>`;
+}
+
+/**
+ * "Go back to" (2026-12-22): the speeds a section can go back to -- its own ladder, Start to
+ * Target, with the defaults the ladder uses for an unset Start or Step.
+ * @returns {number[]}
+ */
+export function goBackOptions(sec, practice) {
+  return rungs({
+    startSpeed: sec.start_speed ?? sec.default_start_speed ?? practice.start_speed,
+    ladderStep: sec.ladder_step ?? practice.ladder_step,
+    targetSpeed: sec.target_speed,
+  });
+}
+
+/**
+ * Go back to `speed` on one section: ask, then append ONE mark to my ledger -- not a rep (no
+ * pass, no clean rep, no time), just "from here on, my earlier clean reps at this speed and
+ * above stop counting" (ledger.py `latest_rewind`). Nothing is deleted. The caller re-reads
+ * where the section resumes; that is the server's answer, never worked out here.
+ * @param {{speed: number, song: string, section: string, setlist?: string}} what
+ * @param {{ask: Function, post: Function, newId: () => string}} deps  `ask` is web/confirm.js confirmDialog
+ * @returns {Promise<boolean>} whether it was written
+ */
+export async function goBack({ speed, song, section, setlist }, { ask, post, newId }) {
+  const ok = await ask({
+    title: `Go back to ${speed}%`,
+    body: `Your clean reps at ${speed}% and above stop counting toward this section's speed, and `
+      + `practice picks up from ${speed}%. Your practice history keeps every rep.`,
+    confirmLabel: 'Go back',
+  });
+  if (!ok) return false;
+  await post('/reps', {
+    id: newId(), song, section, speed, rewind_to: speed, semitones: 0,
+    pass: false, clean: false, loop_s: 0, source: 'ui', ...(setlist ? { setlist } : {}),
+  });
+  return true;
 }
 
 /** Fields the edit form commits as numbers, and how each is read. */
@@ -240,7 +282,8 @@ export function editChangesPlayback(partial) {
  * Wire an edit form drawn by editFormHtml inside `scope`.
  * @param {HTMLElement} scope
  * @param {{save: (partial: object) => Promise<any>, remove?: () => Promise<any>,
- *          changeRange: () => void, practice: () => void, close?: () => void}} h
+ *          changeRange: () => void, practice: () => void, close?: () => void,
+ *          goBack?: (speed: number) => Promise<any>}} h
  */
 export function wireEditForm(scope, h) {
   const errEl = scope.querySelector('[data-err]');
@@ -259,6 +302,10 @@ export function wireEditForm(scope, h) {
   scope.querySelector('[data-range]')?.addEventListener('click', () => h.changeRange());
   scope.querySelector('[data-close]')?.addEventListener('click', () => h.close?.());
   scope.querySelector('[data-delete]')?.addEventListener('click', () => { if (h.remove) run(() => h.remove(), 'delete'); });
+  scope.querySelector('[data-rewind]')?.addEventListener('click', () => {
+    const speed = parseFloat(scope.querySelector('[data-rewind-speed]')?.value ?? '');
+    if (h.goBack && Number.isFinite(speed)) run(() => h.goBack(speed), 'go back');
+  });
 }
 
 /**

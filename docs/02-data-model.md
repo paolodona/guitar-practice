@@ -324,12 +324,13 @@ append-only is what makes it survive a crash mid-session.
 | `loop_s` | wall-clock length of the pass; makes "minutes practised" free |
 | `source` | `midi` / `keyboard` / `ui` / `auto` — which input filed it |
 | `retracted` | present and `true` on a line that undoes the previous rep. **A retraction is an appended line, not a deletion** |
+| `rewind_to` | present only on a "go back to" mark (2026-12-22): not a rep (`pass`/`clean` false, `loop_s` 0, `speed` equal to it). From then on, earlier clean reps of that section at this speed and above stop counting toward its ladder, and practice resumes at this speed; only the newest mark applies. Counts, minutes and *last practised* never see it (`ledger.latest_rewind`) |
 
 Everything on the dashboard is an aggregate of this file:
 
 * *"practised 25 times at 55 %"* = `count(pass) where speed == 55`.
 * *best sustained speed* = the highest `speed` with at least `reps_to_advance`
-  clean reps.
+  clean reps (after the newest `rewind_to` mark, if any).
 * *last practised* = `max(t)`.
 * *cold* = `now - max(t) > 14 days` and `reached > 0.8`.
 

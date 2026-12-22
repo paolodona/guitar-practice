@@ -331,3 +331,60 @@ def test_module_never_opens_ledger_in_write_or_read_write_mode():
             continue
         # otherwise it must not declare any writing mode at all
         assert "'w'" not in call and '"w"' not in call
+
+
+# --- "Go back to" (2026-12-22): a rewind line, append-only --------------------------------
+# Paolo: a solo practised from 50% to 100%, wrongly marked done at 100%; "go back to 70% and
+# restart from there". One appended line says "ignore my earlier clean reps at 70% and above";
+# nothing is deleted and the history keeps every rep and minute.
+
+
+def _rw(speed: float, t: str) -> ledger.Rep:
+    return make_rep(t=t, speed=speed, passed=False, clean=False, loop_s=0.0, rewind_to=speed)
+
+
+def _cleans(speed: float, t: str, n: int = 3) -> list[ledger.Rep]:
+    return [make_rep(t=t, speed=speed) for _ in range(n)]
+
+
+def test_a_rewind_drops_earlier_cleans_at_or_above_its_speed_and_keeps_the_ones_below():
+    reps = [*_cleans(50, "2026-12-01T10:00:00Z"), *_cleans(65, "2026-12-01T10:05:00Z"),
+            *_cleans(70, "2026-12-01T10:10:00Z"), *_cleans(100, "2026-12-01T10:15:00Z"),
+            _rw(70, "2026-12-02T10:00:00Z")]
+    assert ledger.clean_by_speed(reps, "can-t-stop", "solo") == {50: 3, 65: 3}
+    assert ledger.best_sustained_speed(reps, "can-t-stop", "solo", 3) == 65
+    later = [*reps, *_cleans(70, "2026-12-02T10:05:00Z", 2)]
+    assert ledger.clean_by_speed(later, "can-t-stop", "solo") == {50: 3, 65: 3, 70: 2}
+
+
+def test_the_latest_rewind_wins_so_going_back_less_far_restores_what_it_no_longer_covers():
+    reps = [*_cleans(80, "2026-12-01T10:00:00Z"), *_cleans(100, "2026-12-01T10:05:00Z"),
+            _rw(70, "2026-12-02T10:00:00Z"), _rw(90, "2026-12-02T10:01:00Z")]
+    assert ledger.clean_by_speed(reps, "can-t-stop", "solo") == {80: 3}
+    assert ledger.latest_rewind(reps, "can-t-stop", "solo").rewind_to == 90
+
+
+def test_a_rewind_is_scoped_to_its_section_and_song():
+    reps = [*_cleans(100, "2026-12-01T10:00:00Z"), _rw(70, "2026-12-02T10:00:00Z")]
+    other = [make_rep(t="2026-12-01T10:00:00Z", speed=100, section="intro") for _ in range(3)]
+    assert ledger.clean_by_speed([*reps, *other], "can-t-stop", "intro") == {100: 3}
+    assert ledger.latest_rewind(reps, "can-t-stop", "intro") is None
+
+
+def test_a_rewind_line_is_not_a_rep_totals_last_practised_and_last_speed_ignore_it():
+    reps = [*_cleans(100, "2026-12-01T10:00:00Z"), _rw(70, "2026-12-09T10:00:00Z")]
+    assert ledger.totals(reps, "can-t-stop", "solo") == ledger.Totals(passes=3, cleans=3,
+                                                                     minutes=3 * 31.2 / 60)
+    assert ledger.last_practised(reps, "can-t-stop", "solo").day == 1
+    assert ledger.last_speed(reps, "can-t-stop", "solo") == 100
+    assert all(r.rewind_to is None for r in ledger.resolve(reps))
+
+
+def test_a_rewind_line_round_trips_and_an_ordinary_rep_carries_no_rewind_key(ledger_repo):
+    ledger.append(ledger_repo, make_rep())
+    ledger.append(ledger_repo, _rw(70, "2026-12-02T10:00:00Z"))
+    lines = [json.loads(x) for x in read_lines(ledger_repo.ledger_path())]
+    assert "rewind_to" not in lines[0]
+    assert lines[1]["rewind_to"] == 70 and lines[1]["pass"] is False
+    back = list(ledger.read(ledger_repo))
+    assert back[1].rewind_to == 70 and back[0].rewind_to is None

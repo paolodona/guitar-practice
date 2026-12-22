@@ -397,3 +397,82 @@ def test_progress_ignores_other_songs_and_other_users(world, monkeypatch) -> Non
     assert world["ada"].post("/api/v1/reps", json=rep(other_id, id="o1")).status_code == 201
     body = world["ada"].get(f"/api/v1/songs/{world['song']}/progress?weeks=4").json()
     assert body["totals"]["passes"] == 10
+
+
+# "go back to" (2026-12-22) -------------------------------------------------------------------
+
+
+def _go_back(world, speed, *, id="rw1", t="2026-12-11T10:00:00Z", **extra):
+    body = rep(world["song"], id=id, t=t, speed=speed, rewind_to=speed,
+               **{"pass": False, "clean": False, "loop_s": 0.0, **extra})
+    return world["ada"].post("/api/v1/reps", json=body)
+
+
+def _solo(world):
+    sections = world["ada"].get(f"/api/v1/songs/{world['song']}").json()["sections"]
+    return next(s for s in sections if s["id"] == "solo")
+
+
+def test_go_back_is_one_appended_row_that_the_ladder_honours(world) -> None:
+    """A solo climbed 50% -> 100%, wrongly marked done; go back to 70%. Earned 50-65% stay
+    earned, so it resumes at 70%; up to speed drops to 65%; nothing is deleted."""
+    ada, n = world["ada"], iter(range(100))
+    for speed in (50.0, 55.0, 60.0, 65.0, 70.0, 80.0, 90.0, 100.0):
+        for _ in range(3):
+            ada.post("/api/v1/reps", json=rep(world["song"], id=f"r{next(n)}", speed=speed))
+    assert _solo(world)["reached"] == 1.0
+    r = _go_back(world, 70.0)
+    assert r.status_code == 201, r.text
+    rows = _rows(world["engine"])
+    assert len(rows) == 25
+    [mark] = [x for x in rows if x.id == "rw1"]
+    assert (mark.rewind_to, mark.speed, mark.pass_, mark.clean, mark.loop_s) == (
+        70.0, 70.0, 0, 0, 0.0)
+    solo = _solo(world)
+    assert (solo["reached"], solo["starting_speed_pct"], solo["clean_at_speed"]) == (0.65, 70.0, 0)
+    reps = [domain.rep_from_row(x) for x in rows]
+    assert ledger.totals(reps, world["song"], "solo").passes == 24, "history keeps every rep"
+
+
+def test_go_back_lands_on_the_chosen_speed_even_over_unearned_speeds_below_it(world) -> None:
+    ada = world["ada"]
+    for i in range(3):
+        ada.post("/api/v1/reps", json=rep(world["song"], id=f"r{i}", speed=100.0))
+    _go_back(world, 75.0)
+    solo = _solo(world)
+    assert (solo["starting_speed_pct"], solo["reached"]) == (75.0, 0.0)
+
+
+def test_go_back_with_auto_speed_up_off_resumes_at_the_chosen_speed(world) -> None:
+    ada = world["ada"]
+    defaults = ada.get("/api/v1/me/settings").json()["defaults"]
+    ada.put("/api/v1/me/settings", json={"defaults": {**defaults, "auto_advance": False}})
+    for i in range(3):
+        ada.post("/api/v1/reps", json=rep(world["song"], id=f"r{i}", speed=100.0))
+    _go_back(world, 70.0)
+    assert (_solo(world)["starting_speed_pct"], _solo(world)["clean_at_speed"]) == (70.0, 0)
+    ada.post("/api/v1/reps", json=rep(world["song"], id="later", t="2026-12-12T10:00:00Z",
+                                       speed=75.0, clean=False))
+    assert _solo(world)["starting_speed_pct"] == 75.0, "then wherever I last played"
+
+
+def test_go_back_must_not_also_be_a_pass_a_clean_rep_or_a_retraction(world) -> None:
+    as_rep = ({"pass": True}, {"clean": True}, {"retracted": True, "retracts": "x"})
+    for i, extra in enumerate(as_rep):
+        assert _go_back(world, 70.0, id=f"bad{i}", **extra).status_code == 400, extra
+    body = rep(world["song"], id="bad9", speed=60.0, rewind_to=70.0,
+               **{"pass": False, "clean": False, "loop_s": 0.0})
+    assert world["ada"].post("/api/v1/reps", json=body).status_code == 400, "speed is the mark"
+    assert _rows(world["engine"]) == []
+
+
+def test_go_back_is_exported_in_the_ledger_format(world) -> None:
+    _go_back(world, 70.0)
+    files = world["ada"].get("/api/v1/export")
+    assert files.status_code == 200
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(files.content)) as z:
+        name = next(n for n in z.namelist() if n.endswith("practice/reps.jsonl"))
+        line = z.read(name).decode().strip()
+    assert '"rewind_to":70.0' in line and '"pass":false' in line

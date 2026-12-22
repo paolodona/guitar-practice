@@ -233,13 +233,23 @@ def _resume(reps: list, song: DomainSong, section: DomainSection,
     (a test pins the two together). A `full_song` section has no rung: it resumes at the speed
     of the last pass, else its Start (`manifest.effective_start_speed`), and reports 0 clean.
 
+    After a "go back to" mark the ladder ignores my earlier clean reps at its speed and above
+    (`ledger.clean_by_speed`), and I resume at least at that speed.
+
     With auto speed-up off (my `defaults.auto_advance`), nothing moves the speed but me, so a
     section resumes where I last played it, its clean reps there banked up to the count that
     makes it "ready" (never one rung higher, which would be the ladder advancing by itself).
     """
     practice_cfg = song.practice
+    # "Go back to" (2026-12-22): the newest mark sets where I land -- not one rung above the
+    # highest speed still earned below it, which could be well under the speed I chose.
+    rewind = None if section.full_song else ledger.latest_rewind(reps, song.slug, section.id)
     if not auto_advance and not section.full_song:
         last = ledger.last_speed(reps, song.slug, section.id)
+        if rewind is not None:
+            last_t = ledger.last_practised(reps, song.slug, section.id)
+            if last_t is None or last_t <= datetime.fromisoformat(rewind.t.replace("Z", "+00:00")):
+                last = rewind.rewind_to  # nothing played since I went back
         if last is not None:
             last = min(last, section.target_speed)
             reps_to_advance = (section.reps_to_advance if section.reps_to_advance is not None
@@ -261,6 +271,8 @@ def _resume(reps: list, song: DomainSong, section: DomainSection,
     )
     counts = ledger.clean_by_speed(reps, song.slug, section.id)
     rung = starting_speed(counts, cfg)
+    if rewind is not None:
+        rung = min(max(rung, rewind.rewind_to), section.target_speed)
     return rung, min(counts.get(rung, 0), max(0, cfg.reps_to_advance - 1))
 
 

@@ -60,6 +60,8 @@ class RepBody(BaseModel):
     source: str = "ui"
     retracted: bool = False
     retracts: str | None = None
+    # "Go back to" (2026-12-22): a mark, not a rep -- see `ledger.Rep.rewind_to`.
+    rewind_to: float | None = None
 
 
 def _utc_stamp() -> str:
@@ -91,6 +93,10 @@ def _validate(body: RepBody) -> str:
         raise ApiError(400, f"source must be one of {', '.join(SOURCES)}")
     if body.retracted and not body.retracts:
         raise ApiError(400, "a retraction needs 'retracts': the id of the rep it undoes")
+    is_a_rep = body.passed or body.clean or body.retracted or body.loop_s
+    if body.rewind_to is not None and (is_a_rep or body.speed != body.rewind_to):
+        raise ApiError(400, "a 'go back to' mark is not a rep: pass, clean and retracted false, "
+                            "loop_s 0, and speed equal to rewind_to")
     return _checked_t(body.t)
 
 
@@ -126,6 +132,7 @@ def post_rep(body: RepBody, response: Response, db: Db, user: CurrentUser) -> di
             loop_s=body.loop_s, setlist=_live_setlist_id(db, user, body.setlist),
             source=body.source,  # type: ignore[arg-type]
             retracted=body.retracted, retracts=body.retracts if body.retracted else None,
+            rewind_to=body.rewind_to,
         ),
         user_id=user.id,
     )

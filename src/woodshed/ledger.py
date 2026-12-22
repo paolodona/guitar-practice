@@ -65,6 +65,11 @@ class Rep:
     source: Source
     retracted: bool = False
     retracts: str | None = None
+    # A "go back to" line (2026-12-22): not a rep but a mark -- from here on, my earlier clean
+    # reps of this section at ``rewind_to`` and above no longer count toward the ladder. Written
+    # with passed=False, clean=False, loop_s=0 and speed=rewind_to; ``resolve`` leaves it out,
+    # so totals, minutes and last-practised never see it. Only the newest one applies.
+    rewind_to: float | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +111,8 @@ def _rep_to_dict(rep: Rep) -> dict:
     if rep.retracted:
         d["retracted"] = True
         d["retracts"] = rep.retracts
+    if rep.rewind_to is not None:
+        d["rewind_to"] = rep.rewind_to
     return d
 
 
@@ -126,6 +133,7 @@ def _rep_from_dict(d: dict) -> Rep:
         source=d["source"],
         retracted=d.get("retracted", False),
         retracts=d.get("retracts"),
+        rewind_to=d.get("rewind_to"),
     )
 
 
@@ -177,7 +185,8 @@ def resolve(reps: Iterable[Rep]) -> list[Rep]:
     """
     reps = list(reps)
     retracted_ids = {r.retracts for r in reps if r.retracted and r.retracts}
-    return [r for r in reps if not r.retracted and r.id not in retracted_ids]
+    return [r for r in reps
+            if not r.retracted and r.rewind_to is None and r.id not in retracted_ids]
 
 
 def _matching(reps: Iterable[Rep], song: str, section: str | None) -> list[Rep]:
@@ -188,12 +197,30 @@ def _matching(reps: Iterable[Rep], song: str, section: str | None) -> list[Rep]:
     ]
 
 
+def latest_rewind(reps: Iterable[Rep], song: str, section: str) -> Rep | None:
+    """The newest "go back to" line for one song/section, or None. Newest by ``t``, file order
+    breaking a tie; an older one is superseded, not combined."""
+    found = None
+    for r in reps:
+        if r.rewind_to is not None and r.song == song and r.section == section:
+            if found is None or _parse_t(r.t) >= _parse_t(found.t):
+                found = r
+    return found
+
+
 def clean_by_speed(reps: Iterable[Rep], song: str, section: str) -> dict[float, int]:
-    """Count of clean, resolved reps at each speed for one song/section."""
+    """Count of clean, resolved reps at each speed for one song/section -- minus the clean
+    reps the newest "go back to" line disowns (earlier ones at or above its speed)."""
+    reps = list(reps)
+    rewind = latest_rewind(reps, song, section)
+    cut = _parse_t(rewind.t) if rewind is not None else None
     counts: dict[float, int] = {}
     for r in _matching(reps, song, section):
-        if r.clean:
-            counts[r.speed] = counts.get(r.speed, 0) + 1
+        if not r.clean:
+            continue
+        if cut is not None and r.speed >= rewind.rewind_to and _parse_t(r.t) <= cut:
+            continue
+        counts[r.speed] = counts.get(r.speed, 0) + 1
     return counts
 
 

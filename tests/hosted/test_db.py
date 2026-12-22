@@ -169,8 +169,43 @@ def test_upgrade_head_is_idempotent_on_a_file(tmp_path) -> None:
     raw = sqlite3.connect(path)
     try:
         assert raw.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            ("0001_initial",)]
+            ("0002_rep_rewind_to",)]
         n = raw.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0]
         assert n == 4
+    finally:
+        raw.close()
+
+
+def test_0002_keeps_every_existing_rep_and_the_append_only_triggers(tmp_path) -> None:
+    """Production's first schema change touches the one irreplaceable table: upgrading a 0001
+    database with reps in it must leave each row as it was (rewind_to NULL) and the triggers
+    still refusing UPDATE and DELETE."""
+    from alembic import command
+    from alembic.config import Config
+
+    from woodshed.hosted.db.session import MIGRATIONS_DIR
+
+    path = tmp_path / "practice.db"
+    eng = make_engine(path)
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with eng.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0001_initial")
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO users (id, google_sub, email) VALUES ('u1', 'g1', 'a@x')"))
+        c.execute(text("INSERT INTO songs (id, owner_id, title) VALUES ('s1', 'u1', 'Song')"))
+        c.execute(text("INSERT INTO reps (id, user_id, song_id, section_key, t, speed, clean, "
+                       "loop_s) VALUES ('r1', 'u1', 's1', 'solo', '2026-12-01T10:00:00Z', 65, 1, "
+                       "12.5)"))
+    migrate(eng)
+    raw = sqlite3.connect(path)
+    try:
+        row = raw.execute("SELECT id, speed, pass, clean, loop_s, retracted, rewind_to "
+                          "FROM reps").fetchall()
+        assert row == [("r1", 65.0, 1, 1, 12.5, 0, None)]
+        for sql in ("UPDATE reps SET speed = 1", "DELETE FROM reps"):
+            with pytest.raises(sqlite3.DatabaseError):
+                raw.execute(sql)
     finally:
         raw.close()

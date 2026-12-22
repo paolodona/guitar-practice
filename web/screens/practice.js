@@ -112,7 +112,7 @@
  */
 import { get, post, put, del, route, currentSetlist } from '../app.js';
 import { confirmDialog } from '../confirm.js';
-import { createOverlays, editFormHtml, wireEditForm, openWizard, editChangesPlayback } from './song-mobile.js';
+import { createOverlays, editFormHtml, wireEditForm, openWizard, editChangesPlayback, goBack } from './song-mobile.js';
 import { newRepId } from '../ids.js';
 import { go } from '../nav.js';
 import { isCompact } from '../layout.js';
@@ -1564,6 +1564,14 @@ export function mount(el, payload) {
     body.querySelector('[data-sheet-help]').addEventListener('click', () => { closeSheet(); dispatch('help', 'ui'); });
     wireEditForm(body.querySelector('[data-section-form]'), {
       save: saveSection,
+      // "Go back to": one mark in my ledger, then the screen re-reads where it resumes (on close).
+      goBack: async (speed) => {
+        const what = { speed, song: payload.slug, section: section.id, setlist: payload.setlist ? payload.setlist.id : undefined };
+        if (await goBack(what, { ask: confirmDialog, post, newId: newRepId })) {
+          playbackEdited = true;
+          closeSheet();
+        }
+      },
       remove: async () => {
         if (!(await confirmDialog({ title: 'Delete this section', body: `Delete "${editing.name}"? This cannot be undone.`, confirmLabel: 'Delete section' }))) return;
         await del(`/songs/${encodeURIComponent(payload.slug)}/sections/${encodeURIComponent(section.id)}`);

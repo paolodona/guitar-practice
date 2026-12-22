@@ -8,14 +8,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   fmtTime, barBeat, sectionListHtml, editFormHtml, editFieldPatch, songMenuHtml, EMPTY_LIST_HTML,
-  orderSections, editChangesPlayback, durationLabel, listTapAction,
+  orderSections, editChangesPlayback, durationLabel, listTapAction, goBackOptions, goBack,
 } from '../screens/song-mobile.js';
 import { NO_SELECTION_HTML } from '../screens/song.js';
 import { EMPTY_LANES_HINT } from '../sections.js';
 
 let failures = 0;
+const pending = [];
 function test(name, fn) {
-  try { fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
+  const fail = (err) => { failures += 1; console.error(`FAIL - ${name}`); console.error(err); };
+  try {
+    const r = fn();
+    if (r && typeof r.then === 'function') pending.push(r.then(() => console.log(`ok - ${name}`), fail));
+    else console.log(`ok - ${name}`);
+  } catch (err) { fail(err); }
 }
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*/gm, '');
@@ -285,4 +291,52 @@ test('css/song.css is mobile-first: the editor and inline form are added on wide
   assert.ok(!/createElement\('style'\)|ensureStyle/.test(song + mobile), 'styles live in css/song.css');
 });
 
+
+test('go back to: the section\'s own speeds, Start to Target, in its own row (2026-12-22)', () => {
+  const sec = { id: 'solo', name: 'Solo', start_s: 60, end_s: 90, ancestors: [], target_speed: 100,
+    start_speed: 50, ladder_step: 10, starting_speed_pct: 100 };
+  assert.deepEqual(goBackOptions(sec, practice), [50, 60, 70, 80, 90, 100]);
+  assert.deepEqual(goBackOptions({ ...sec, start_speed: null, default_start_speed: 60, ladder_step: null }, practice),
+    [60, 65, 70, 75, 80, 85, 90, 95, 100], 'unset Start and Step: the defaults the ladder uses');
+  const html = editFormHtml(sec, { sections: SECTIONS, practice, tempo });
+  const row = html.match(/<div class="s-goback">[\s\S]*?<\/div>\s*<\/div>/);
+  assert.ok(row, 'a Go back row');
+  assert.match(row[0], /<select[^>]*data-rewind-speed/);
+  assert.ok(!/<select[^>]*data-f=/.test(row[0]), 'choosing a speed saves nothing by itself');
+  assert.match(row[0], /<option value="70">70%<\/option>/);
+  assert.match(row[0], /data-rewind>Go back&hellip;<\/button>/);
+  assert.ok(!/s-goback/.test(editFormHtml({ ...sec, full_song: true }, { sections: SECTIONS, practice, tempo })),
+    'the whole song has no ladder to go back on');
+});
+
+test('go back to: asks first, then appends one mark (not a rep) with the speed', async () => {
+  const posted = [];
+  let asked = null;
+  const deps = {
+    ask: async (o) => { asked = o; return true; },
+    post: async (path, body) => { posted.push([path, body]); },
+    newId: () => 'id1',
+  };
+  assert.equal(await goBack({ speed: 70, song: 's1', section: 'solo', setlist: 'set1' }, deps), true);
+  assert.match(asked.title, /Go back to 70%/);
+  assert.match(asked.body, /70% and above/);
+  assert.match(asked.body, /history/);
+  assert.deepEqual(posted, [['/reps', {
+    id: 'id1', song: 's1', section: 'solo', speed: 70, rewind_to: 70, semitones: 0,
+    pass: false, clean: false, loop_s: 0, source: 'ui', setlist: 'set1',
+  }]]);
+  posted.length = 0;
+  assert.equal(await goBack({ speed: 70, song: 's1', section: 'solo' }, { ...deps, ask: async () => false }), false);
+  assert.deepEqual(posted, [], 'cancelled: nothing written');
+});
+
+test('go back to: both places that draw the form wire it, and the practice screen re-reads after', () => {
+  assert.match(strip(mobile), /querySelector\('\[data-rewind\]'\)/);
+  assert.match(strip(song), /goBack: \(speed\) => goBack\(/);
+  const practiceSrc = strip(read('../screens/practice.js'));
+  assert.match(practiceSrc, /goBack: async \(speed\) => \{/);
+  assert.match(practiceSrc, /if \(await goBack\([^)]*\)[^)]*\) \{\s*playbackEdited = true;\s*closeSheet\(\);/);
+});
+
+await Promise.all(pending);
 process.exitCode = failures ? 1 : 0;

@@ -299,6 +299,7 @@ class Rep(SQLModel, table=True):
     source: str | None = None
     retracted: int = 0
     retracts: str | None = None
+    rewind_to: float | None = None  # a "go back to" mark, not a rep (migration 0002)
 
 
 # devices (Phase 5) ----------------------------------------------------------
