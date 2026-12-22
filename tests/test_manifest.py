@@ -31,7 +31,9 @@ from woodshed.manifest import (
     Song,
     Tempo,
     check_binding,
+    default_start_speed,
     effective_pre_roll_beats,
+    effective_start_speed,
     ensure_deletable,
     hash_file,
     load_setlist,
@@ -647,3 +649,25 @@ def test_check_binding_reports_hash_mismatch(tmp_path: Path) -> None:
     result = check_binding(song, repo)
     assert result is not None
     assert "cant-stop" in result
+
+
+# --- the ladder's Start when nobody has set one (Paolo, 2026-12-22) ---------------------------
+
+
+def _sec(**kw) -> Section:
+    base = dict(id="s", name="S", start_s=0.0, end_s=10.0, snapped="free", target_speed=100.0)
+    return Section(**{**base, **kw})
+
+
+def test_an_unset_start_is_85_for_the_whole_song_and_60_for_any_other_section() -> None:
+    """Paolo, 2026-12-22: "a default rung for the whole song at 85%, and for any new sections
+    ... 60%". A default, not a stored value: only a section nobody has given a Start uses it."""
+    assert default_start_speed(_sec(full_song=True)) == 85.0
+    assert default_start_speed(_sec()) == 60.0
+    assert effective_start_speed(_sec(full_song=True)) == 85.0
+    assert effective_start_speed(_sec()) == 60.0
+
+
+def test_a_start_someone_set_always_wins_over_the_default() -> None:
+    assert effective_start_speed(_sec(start_speed=45.0)) == 45.0
+    assert effective_start_speed(_sec(start_speed=100.0, full_song=True)) == 100.0

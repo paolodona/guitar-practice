@@ -154,8 +154,11 @@ class Section(BaseModel):
     end_s: float
     snapped: Literal["beat", "bar", "free"]
     target_speed: float
-    # Per-section override of the song default, same shape as ladder_step/
-    # reps_to_advance below -- None means "use song.practice.start_speed".
+    # The ladder's Start for THIS section -- None means "nobody set one", and
+    # `effective_start_speed` below then answers with the default (85 for the
+    # whole song, 60 for any other section; Paolo, 2026-12-22). Not the song's
+    # `practice.start_speed` any more: that is 50 on every song migrate-local
+    # imported, written by a tool default, never by a person.
     # Added live 2026-09-06, Paolo: docs/02-data-model.md's own solo-tapping
     # example already said "Start at 45%" in a *note* with nowhere real to
     # put the number -- server.py's _section_starting_speed resolved every
@@ -204,6 +207,26 @@ class Section(BaseModel):
                 f"than start_s ({self.start_s})"
             )
         return self
+
+
+#: The ladder's Start when nobody has set one (Paolo, 2026-12-22): "a default rung for the whole
+#: song at 85%, and for any new sections ... 60%". Defaults, never stored: a section keeps
+#: `start_speed: None` until a person picks a Start, so changing these numbers moves every
+#: section nobody has customised, and none that somebody has.
+WHOLE_SONG_START_SPEED = 85.0
+SECTION_START_SPEED = 60.0
+
+
+def default_start_speed(section: Section) -> float:
+    """What an unset Start means for this section: the whole song plays nearer full speed."""
+    return WHOLE_SONG_START_SPEED if section.full_song else SECTION_START_SPEED
+
+
+def effective_start_speed(section: Section) -> float:
+    """The ladder's Start: the one the person set, else the default. The ONE place this
+    precedence is resolved -- the hosted payload, the render rungs, the local server and the CLI
+    all ask here, so no two of them can disagree about where a section starts."""
+    return section.start_speed if section.start_speed is not None else default_start_speed(section)
 
 
 def whole_song_section(duration_s: float) -> Section:

@@ -1087,8 +1087,6 @@ export function mount(el, payload) {
   listEl.addEventListener('click', (e) => {
     const practice = e.target.closest('[data-practice]');
     if (practice) { go(practiceHref(practice.dataset.practice)); return; }
-    const edit = e.target.closest('[data-edit]');
-    if (edit) { openEdit(edit.dataset.edit); return; }
     const pick = e.target.closest('[data-select]');
     if (pick) selectSection(pick.dataset.select);
   });
@@ -1105,19 +1103,13 @@ export function mount(el, payload) {
     };
   }
 
-  /** Edit: a sheet on a phone; on a wide screen, select it and go to the form beside the list. */
+  /** A lane tile's rename (wide screens, the only place the lanes are): select it and go to the
+   *  form beside the list. The list itself has no Edit button any more (2026-12-22): a section is
+   *  edited from the practice screen's gear, where you find out it needs editing. */
   function openEdit(id) {
-    const sec = sections.find((s) => s.id === id);
-    if (!sec) return;
-    if (!isPhone()) {
-      selectSection(id);
-      inspector.querySelector('[data-f="name"]')?.focus();
-      return;
-    }
-    const sheet = overlays.openSheet('Edit section', editFormHtml(sec, {
-      sections, practice: payload.practice, tempo: payload.tempo, mode: 'sheet', advancedOpen: false,
-    }));
-    wireEditForm(sheet, editHandlers(sec, () => overlays.closeAny()));
+    if (!sections.some((s) => s.id === id)) return;
+    selectSection(id);
+    inspector.querySelector('[data-f="name"]')?.focus();
   }
 
   // On a wide screen the same form sits beside the list, for the selected section, in place of

@@ -97,6 +97,8 @@ def sections_payload(rows: list[models.Section]) -> dict:
                 **s.model_dump(mode="json"),
                 "lane": lanes[s.id],
                 "ancestors": [a.id for a in sections.ancestors(spans, s.id)],
+                # What an unset Start means, so a form shows it without a number of its own.
+                "default_start_speed": manifest.default_start_speed(s),
             }
             for s in sections.order(spans)
         ]

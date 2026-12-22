@@ -1111,12 +1111,13 @@ def test_render_ladder_renders_every_rung_up_to_the_target(
     repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     slug = _renderable_song(repo, monkeypatch, tmp_path)
-    cli.main(["section", slug, "update", "solo", "--target-speed", "60"])
+    # The ladder starts at the section default (manifest.SECTION_START_SPEED, 60).
+    cli.main(["section", slug, "update", "solo", "--target-speed", "70"])
     rc = cli.main(["render", slug, "solo", "--ladder"])
     assert rc == 0
     names = sorted(p.name.split("@")[1].split("x")[0]
                    for p in repo.cache_dir(slug).glob("solo@*.flac"))
-    assert names == ["50", "55", "60"]
+    assert names == ["60", "65", "70"]
 
 
 def test_render_all_sections_when_none_is_named(

@@ -359,7 +359,7 @@ def _domain_view(engine, user: str, sid: str):
 
 def test_starting_speed_and_clean_at_speed_match_the_old_handler(world) -> None:
     sid = add_song(world.engine, world.ada)
-    add_section(world.engine, world.ada, sid, "solo", 10, 30)
+    add_section(world.engine, world.ada, sid, "solo", 10, 30, start_speed=50.0)
     add_section(world.engine, world.ada, sid, "full", 0, DURATION, full_song=1)
     for speed in (50, 50, 50, 55, 55):  # 3 clean at 50 earns 55; 2 banked at 55
         add_rep(world.engine, world.ada, sid, "solo", speed)
@@ -393,7 +393,8 @@ def test_readiness_equals_practice_song_readiness_and_honours_retractions(world)
         add_rep(world.engine, world.ada, sid, "solo", 100, retracts=r.id)
     after = world.client.get(f"{API}/{sid}").json()
     assert after["readiness"]["ratio"] == 0.0
-    assert [s for s in after["sections"] if s["id"] == "solo"][0]["starting_speed_pct"] == 50.0
+    # Back to the floor: nobody set this section's Start, so the section default (60).
+    assert [s for s in after["sections"] if s["id"] == "solo"][0]["starting_speed_pct"] == 60.0
 
 
 def test_other_users_reps_never_count(world) -> None:
@@ -405,7 +406,45 @@ def test_other_users_reps_never_count(world) -> None:
         add_rep(world.engine, world.ada, sid, "solo", 50)
     world.as_("bo@example.com")
     [s] = world.client.get(f"{API}/{sid}").json()["sections"]
-    assert s["starting_speed_pct"] == 50.0 and s["clean_at_speed"] == 0
+    assert s["starting_speed_pct"] == 60.0 and s["clean_at_speed"] == 0
+
+
+def test_an_unset_start_is_the_default_85_whole_song_60_section_and_never_stored(world) -> None:
+    """Paolo, 2026-12-22: the whole song starts at 85% and any other section at 60% unless the
+    person practising has set a Start. The song-level `practice.start_speed` that migrate-local
+    copied in (50 on every imported song, a tool default nobody chose) no longer outranks it."""
+    sid = add_song(world.engine, world.ada)
+    with Session(world.engine) as db:
+        db.add(models.UserSongSettings(user_id=world.ada, song_id=sid,
+                                       practice_json='{"start_speed": 50}'))
+        db.commit()
+    add_section(world.engine, world.ada, sid, "full", 0, DURATION, full_song=1)
+    add_section(world.engine, world.ada, sid, "riff", 10, 20)
+    add_section(world.engine, world.ada, sid, "lick", 12, 14, start_speed=75.0)
+    by = {s["id"]: s for s in world.client.get(f"{API}/{sid}").json()["sections"]}
+    assert by["full"]["starting_speed_pct"] == 85.0 and by["full"]["start_speed"] is None
+    assert by["riff"]["starting_speed_pct"] == 60.0 and by["riff"]["start_speed"] is None
+    assert by["lick"]["starting_speed_pct"] == 75.0, "a Start someone set wins"
+    # The forms show the default for an unset Start, from the server, not a number of their own.
+    assert (by["full"]["default_start_speed"], by["riff"]["default_start_speed"]) == (85.0, 60.0)
+    put = world.client.put(f"{API}/{sid}/sections/riff", json={
+        "name": "Riff", "start_s": 10, "end_s": 20, "target_speed": 100})
+    assert put.status_code == 200
+    [riff] = [s for s in put.json()["sections"] if s["id"] == "riff"]
+    assert riff["start_speed"] is None and riff["default_start_speed"] == 60.0
+
+
+def test_ladder_settings_are_each_persons_own(world) -> None:
+    """Marzio's Start and Reps are his: the same song in a shared setlist, each with their own."""
+    sid = add_song(world.engine, world.ada)
+    add_setlist(world.engine, world.ada, sid, members=[world.bo])
+    add_section(world.engine, world.ada, sid, "solo", 10, 30, start_speed=50.0, reps_to_advance=3)
+    add_section(world.engine, world.bo, sid, "solo", 10, 30, start_speed=80.0, reps_to_advance=1)
+    [mine] = world.client.get(f"{API}/{sid}").json()["sections"]
+    world.as_("bo@example.com")
+    [his] = world.client.get(f"{API}/{sid}").json()["sections"]
+    assert (mine["starting_speed_pct"], mine["reps_to_advance"]) == (50.0, 3)
+    assert (his["starting_speed_pct"], his["reps_to_advance"]) == (80.0, 1)
 
 
 def test_my_tempo_override_and_cues_shape_the_payload(world) -> None:

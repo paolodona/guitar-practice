@@ -210,6 +210,10 @@
 .p-sheet .stepper-btn { width: 48px; height: 48px; font-size: 24px; border-radius: 8px; }
 .p-sheet .p-ctl-box { border-radius: 10px; }
 .p-sheet .p-tuning { font-size: 12.5px; text-align: left; }
+/* ...and the section's own form below it (song-mobile.js's editFormHtml): one gear, one sheet */
+.p-sheet-lbl { padding: 14px 14px 0; }
+.p-sheet-form { padding: 14px 14px 18px; border-top: 1px solid var(--hairline, #1C2523); }
+.p-bar-more svg { width: 22px; height: 22px; vertical-align: middle; }
 
 /* ---------------------------------------------------------------- a landscape phone
  * numbers and the waveform left, the controls right */

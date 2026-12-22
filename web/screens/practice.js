@@ -94,8 +94,9 @@
  *    nudge_end still have no represented control on this artboard and are
  *    left unsubscribed rather than given invented behaviour (nudge_start/
  *    nudge_end DO have a control now, but it lives on song.js's inspector —
- *    this screen has no section-boundary editing at all, see the design's
- *    own division of labour between the two screens).
+ *    this screen has no drag-to-edit boundaries; its gear sheet (2026-12-22)
+ *    draws song-mobile.js's own form and wizard, so the edit itself still
+ *    has exactly one implementation).
  *
  * 5. Phase 1, G1: the wave-host's grid lines are real
  *    (`timeline.computeGrid`), replacing the fixed-pixel CSS gradient
@@ -108,7 +109,9 @@
  * had survived alongside it, creating a competing, never-resumed
  * AudioContext on every mount. Removed; see the comment where it was.
  */
-import { get, post, put, currentSetlist } from '../app.js';
+import { get, post, put, del, route, currentSetlist } from '../app.js';
+import { confirmDialog } from '../confirm.js';
+import { createOverlays, editFormHtml, wireEditForm, openWizard, editChangesPlayback } from './song-mobile.js';
 import { newRepId } from '../ids.js';
 import { go } from '../nav.js';
 import { isCompact } from '../layout.js';
@@ -238,6 +241,12 @@ const PAUSE_ICON = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden=
  * off-centre, and the weight on it. Deliberately not a musical note (that
  * reads as "audio") and not a stopwatch (that reads as "timer").
  */
+/** The top bar's gear: this section's settings, playback and the section itself in one sheet. */
+const GEAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">'
+  + '<circle cx="12" cy="12" r="3.2"/>'
+  + '<path d="M10.3 2.8h3.4l.5 2.6 1.6.9 2.5-.9 1.7 2.9-2 1.8v1.8l2 1.8-1.7 2.9-2.5-.9-1.6.9-.5 2.6h-3.4l-.5-2.6-1.6-.9-2.5.9-1.7-2.9 2-1.8v-1.8l-2-1.8 1.7-2.9 2.5.9 1.6-.9z"/>'
+  + '</svg>';
+
 const METRONOME_ICON = '<svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true">'
   + '<path d="M8.4 3h5.2l3.1 16H5.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
   + '<path d="M11 4.4 8.3 15.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'
@@ -581,7 +590,9 @@ export function mount(el, payload) {
     // section set its own `start_speed` (found live 2026-09-26 alongside
     // the "whole song" full_song fix: same override, same miss, just the
     // ladder-config copy of it rather than the full_song fallback).
-    startSpeed: section.start_speed ?? payload.practice.start_speed,
+    // An unset Start is the server's default (`default_start_speed`: 85 whole song, 60 any other
+    // section, manifest.effective_start_speed); the song-level number is only an old payload's.
+    startSpeed: section.start_speed ?? section.default_start_speed ?? payload.practice.start_speed,
     ladderStep: section.ladder_step ?? payload.practice.ladder_step,
     repsToAdvance: section.reps_to_advance ?? payload.practice.reps_to_advance,
     targetSpeed: section.target_speed,
@@ -1243,7 +1254,7 @@ export function mount(el, payload) {
         </button>
         <button type="button" class="p-help-btn mono" data-help-btn aria-label="Keyboard and pedal shortcuts"
                 >? Shortcuts</button>
-        <button type="button" class="p-bar-more" data-settings aria-label="Settings" title="Settings">&#8943;</button>
+        <button type="button" class="p-bar-more" data-settings aria-label="Section settings" title="Section settings">${GEAR_ICON}</button>
       </div>
       <div class="p-meta">
         <div class="p-meta-main">
@@ -1400,7 +1411,7 @@ export function mount(el, payload) {
   }
   helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) toggleHelp(); });
 
-  // ---- the bar: the title opens a Sections / Songs picker, the ⋯ opens the settings ----
+  // ---- the bar: the title opens a Sections / Songs picker, the gear opens the settings ----
   // On every width (docs/11 D; they used to exist on a phone only). Sections are
   // the ones already in the payload; the setlist's songs are fetched on first use. Choosing one
   // just changes the hash, exactly like prev/next_section does. The settings sheet MOVES the
@@ -1463,17 +1474,95 @@ export function mount(el, payload) {
   root.querySelector('[data-pick]').addEventListener('click', () => openPicker('sections'));
   const ctlCol = root.querySelector('.p-ctl-col');
   const ctlHome = ctlCol.parentNode;
-  root.querySelector('[data-settings]').addEventListener('click', () => {
-    const body = openSheet('<div class="lbl p-ctl-lbl">Settings</div>', '', {
-      adopt: ctlCol,
-      onClose: () => ctlHome.appendChild(ctlCol),
+  root.querySelector('[data-settings]').addEventListener('click', openSettings);
+
+  // ---- the gear: ONE sheet for everything about this section (Paolo, 2026-12-22) ----
+  // Playback (metronome, instrument only, transpose: the header's own controls, moved in and back
+  // so there is one set of buttons) and the section itself (name, start/end, the practice ladder,
+  // and under Advanced the exact seconds, snap and Delete). It used to be two places -- this
+  // sheet, and an Edit button back on the song page's list -- and a riff that kept resuming at
+  // 50% needed its ladder Start raised without leaving the loop.
+  //
+  // The section form is song-mobile.js's, not a copy, and writes through the song page's one PUT.
+  // A rename applies in place; anything that changes how the section plays (its span, its snap,
+  // its ladder) re-reads the screen once the sheet closes, because the speed it resumes at is the
+  // server's answer (songs.py `_resume`, from the ledger and the ladder), never recomputed here.
+  const overlays = createOverlays(); // the start/end wizard's overlay slot
+  let editing = { ...section };
+  let playbackEdited = false;
+  async function saveSection(partial) {
+    const current = editing;
+    const body = {
+      name: current.name, start_s: current.start_s, end_s: current.end_s, snapped: current.snapped,
+      target_speed: current.target_speed, start_speed: current.start_speed,
+      ladder_step: current.ladder_step, reps_to_advance: current.reps_to_advance,
+      notes: current.notes, counts_toward_readiness: current.counts_toward_readiness,
+      // A full replace server-side: full_song must be echoed or the first edit strips it.
+      lead_in_beats: current.lead_in_beats, full_song: current.full_song,
+      ...partial,
+    };
+    const res = await put(`/songs/${encodeURIComponent(payload.slug)}/sections/${encodeURIComponent(section.id)}`, body);
+    editing = { ...editing, ...(res.sections.find((s) => s.id === section.id) ?? body) };
+    if (editChangesPlayback(partial)) playbackEdited = true;
+    if ('name' in partial) {
+      section.name = editing.name;
+      const nameEl = root.querySelector('.p-bar-name');
+      if (nameEl) nameEl.innerHTML = `${escapeHtml(section.name)} <i>&#9662;</i>`;
+    }
+  }
+  function afterEdit() {
+    if (unmounted) return;
+    if (playbackEdited) route();
+  }
+  function openSettings() {
+    editing = { ...section };
+    playbackEdited = false;
+    let handedToWizard = false;
+    // Whichever way the sheet closes (Done, a tap outside), the header's controls go home and what
+    // was saved is applied -- unless "Change start / end" took over, which applies on ITS close.
+    const body = openSheet('<div class="lbl p-ctl-lbl">Settings</div>', `
+      <div class="lbl p-sheet-lbl">Playback</div>
+      <div data-ctl-slot></div>
+      <div class="p-sheet-form" data-section-form>${editFormHtml(editing, {
+        sections: payload.sections, practice: payload.practice, tempo: payload.tempo,
+        mode: 'inline', advancedOpen: false, practiceButton: false, ladderUp: true,
+      })}</div>
+      <button type="button" class="p-row" data-sheet-help><span>Keyboard and pedal shortcuts</span><span class="mono">?</span></button>`, {
+      onClose: () => { ctlHome.appendChild(ctlCol); if (!handedToWizard) afterEdit(); },
     });
+    body.querySelector('[data-ctl-slot]').appendChild(ctlCol);
     // The shortcuts list on every width (a phone has no "? Shortcuts" button, but may have a
     // pedal): the same 'help' action the ? key, the bar button and a pedal reach.
-    body.insertAdjacentHTML('beforeend',
-      '<button type="button" class="p-row" data-sheet-help><span>Keyboard and pedal shortcuts</span><span class="mono">?</span></button>');
     body.querySelector('[data-sheet-help]').addEventListener('click', () => { closeSheet(); dispatch('help', 'ui'); });
-  });
+    wireEditForm(body.querySelector('[data-section-form]'), {
+      save: saveSection,
+      remove: async () => {
+        if (!(await confirmDialog({ title: 'Delete this section', body: `Delete "${editing.name}"? This cannot be undone.`, confirmLabel: 'Delete section' }))) return;
+        await del(`/songs/${encodeURIComponent(payload.slug)}/sections/${encodeURIComponent(section.id)}`);
+        playbackEdited = false;
+        closeSheet();
+        go(`#/song/${encodeURIComponent(payload.slug)}`);
+      },
+      changeRange: () => {
+        // One engine at a time: the wizard has its own Listen.
+        if (playing) dispatch('play_pause', 'ui');
+        handedToWizard = true;
+        closeSheet();
+        // The wizard holds the one overlay slot itself; wrap its closer so what it (or the sheet
+        // before it) saved is applied when it goes, by Cancel, Save or Escape alike.
+        const wizardOverlays = { ...overlays, hold: (close) => overlays.hold(() => { close(); afterEdit(); }) };
+        openWizard({
+          payload, slug: payload.slug, durationS, grid, overlays: wizardOverlays,
+          sections: () => payload.sections,
+          peaks: () => peaks,
+          shift: () => shift,
+          save: ({ name, start_s, end_s, snapped }) => saveSection({ name, start_s, end_s, snapped }),
+        }, editing);
+      },
+      practice: closeSheet,
+      close: closeSheet,
+    });
+  }
 
   // A phone in a kitchen: keep the screen on while the loop runs (Wake Lock, where it exists).
   let wakeLock = null;
@@ -1572,7 +1661,7 @@ export function mount(el, payload) {
   // ---- transpose stepper ----
   // The visible way into the shortcuts list (docs/11 A): the same 'help' action the ? key and
   // a pedal reach, never a private toggle. Wide screens only -- css/practice.css hides it on a
-  // phone, where there is no keyboard; the ⋯ settings sheet lists the shortcuts there instead.
+  // phone, where there is no keyboard; the gear's settings sheet lists the shortcuts there instead.
   root.querySelector('[data-help-btn]').addEventListener('click', () => dispatch('help', 'ui'));
   root.querySelector('[data-shift-minus]').addEventListener('click', () => dispatch('transpose_down', 'ui'));
   root.querySelector('[data-shift-plus]').addEventListener('click', () => dispatch('transpose_up', 'ui'));
@@ -2228,6 +2317,7 @@ export function mount(el, payload) {
     resizeObserver.disconnect();
     window.removeEventListener('resize', onLayoutChange);
     closeSheet();
+    overlays.closeAny();
     document.removeEventListener('visibilitychange', holdScreen);
     if (wakeLock) { try { wakeLock.release(); } catch { /* already released */ } wakeLock = null; }
     unsubMidi();

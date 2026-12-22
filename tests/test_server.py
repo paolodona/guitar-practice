@@ -406,11 +406,17 @@ def test_api_song_starting_speed_pct_is_the_earned_ladder_rung(served):
 
     _, data = _get_json(base, f"/api/song/{slug}")
     by_id = {s["id"]: s for s in data["sections"]}
-    # song.practice.start_speed=50, ladder_step=5 -- 3 clean reps at 55 earns
-    # the rung above it, 60, not 55 itself (re-earning would be punitive).
-    assert by_id["solo-full"]["starting_speed_pct"] == 60.0
-    # solo-part has no reps at all -- falls back to the song's start_speed.
-    assert by_id["solo-part"]["starting_speed_pct"] == 50.0
+    # solo-full sets no Start, so the section default (60), ladder_step=5 --
+    # 3 clean reps at 65 earn the rung above it, 70, not 65 itself
+    # (re-earning would be punitive).
+    for _ in range(3):
+        _post(base, "/api/rep", {**payload, "speed": 65.0})
+    _, data = _get_json(base, f"/api/song/{slug}")
+    by_id = {s["id"]: s for s in data["sections"]}
+    assert by_id["solo-full"]["starting_speed_pct"] == 70.0
+    # solo-part has no reps at all -- falls back to the section default
+    # (manifest.SECTION_START_SPEED, 60; was the song's flat 50 before 2026-12-22).
+    assert by_id["solo-part"]["starting_speed_pct"] == 60.0
 
 
 def test_api_song_starting_speed_pct_honours_a_per_section_start_speed_override(served):
@@ -433,8 +439,8 @@ def test_api_song_starting_speed_pct_honours_a_per_section_start_speed_override(
     _, data = _get_json(base, f"/api/song/{slug}")
     by_id = {s["id"]: s for s in data["sections"]}
     assert by_id["solo-part"]["starting_speed_pct"] == 70.0
-    # solo-full still falls back to the song default, unaffected.
-    assert by_id["solo-full"]["starting_speed_pct"] == 50.0
+    # solo-full still falls back to the section default, unaffected.
+    assert by_id["solo-full"]["starting_speed_pct"] == 60.0
 
 
 def test_api_song_starting_speed_pct_is_last_practiced_for_full_song(served):
@@ -452,10 +458,10 @@ def test_api_song_starting_speed_pct_is_last_practiced_for_full_song(served):
     )
     save_song(song, song_path)
 
-    # Never practiced yet -- falls back to the song's flat start_speed.
+    # Never practiced yet -- falls back to the whole-song default (85, 2026-12-22).
     _, data = _get_json(base, f"/api/song/{slug}")
     by_id = {s["id"]: s for s in data["sections"]}
-    assert by_id["whole-song"]["starting_speed_pct"] == 50.0
+    assert by_id["whole-song"]["starting_speed_pct"] == 85.0
 
     _post(base, "/api/rep", {
         "song": slug, "section": "whole-song", "speed": 92.0, "semitones": 0,
@@ -2420,12 +2426,12 @@ def test_song_payload_carries_progress_toward_the_next_rung(served):
     base, _repo, slug = served
     for _ in range(2):
         _post(base, "/api/rep", {
-            "song": slug, "section": "solo-full", "speed": 50.0, "semitones": 0,
+            "song": slug, "section": "solo-full", "speed": 60.0, "semitones": 0,
             "pass": True, "clean": True, "loop_s": 30.0, "source": "ui",
         })
     _status, data = _get_json(base, f"/api/song/{slug}")
     row = next(s for s in data["sections"] if s["id"] == "solo-full")
-    assert row["starting_speed_pct"] == 50.0
+    assert row["starting_speed_pct"] == 60.0
     assert row["clean_at_speed"] == 2
 
 
@@ -2436,12 +2442,12 @@ def test_progress_within_a_rung_resets_when_the_rung_is_earned(served):
     base, _repo, slug = served
     for _ in range(3):
         _post(base, "/api/rep", {
-            "song": slug, "section": "solo-full", "speed": 50.0, "semitones": 0,
+            "song": slug, "section": "solo-full", "speed": 60.0, "semitones": 0,
             "pass": True, "clean": True, "loop_s": 30.0, "source": "ui",
         })
     _status, data = _get_json(base, f"/api/song/{slug}")
     row = next(s for s in data["sections"] if s["id"] == "solo-full")
-    assert row["starting_speed_pct"] == 55.0
+    assert row["starting_speed_pct"] == 65.0
     assert row["clean_at_speed"] == 0
 
 

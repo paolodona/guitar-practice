@@ -37,7 +37,7 @@ from woodshed.errors import WoodshedError
 from woodshed.ladder import LadderConfig, starting_speed
 from woodshed.manifest import Section as DomainSection
 from woodshed.manifest import Song as DomainSong
-from woodshed.manifest import whole_song_section
+from woodshed.manifest import default_start_speed, effective_start_speed, whole_song_section
 from woodshed.setlist import resolve
 
 from .. import access, confirm, domain, media, setlist_ops
@@ -228,18 +228,16 @@ def _resume(reps: list, song: DomainSong, section: DomainSection) -> tuple[float
 
     The same arithmetic as `server.py`'s `_section_starting_speed` / `_section_clean_at_speed`
     (a test pins the two together). A `full_song` section has no rung: it resumes at the speed
-    of the last pass, else its own `start_speed`, else the song default, and reports 0 clean.
+    of the last pass, else its Start (`manifest.effective_start_speed`), and reports 0 clean.
     """
     practice_cfg = song.practice
     if section.full_song:
         last = ledger.last_speed(reps, song.slug, section.id)
         if last is not None:
             return last, 0
-        start = section.start_speed if section.start_speed is not None else practice_cfg.start_speed
-        return start, 0
+        return effective_start_speed(section), 0
     cfg = LadderConfig(
-        start_speed=(section.start_speed if section.start_speed is not None
-                     else practice_cfg.start_speed),
+        start_speed=effective_start_speed(section),
         ladder_step=(section.ladder_step if section.ladder_step is not None
                      else practice_cfg.ladder_step),
         reps_to_advance=(section.reps_to_advance if section.reps_to_advance is not None
@@ -337,6 +335,7 @@ def song_payload(db: Session, user: User, song: Song, setlist_id: str | None = N
             "ancestors": [a.id for a in sections.ancestors(spans, section.id)],
             "starting_speed_pct": speed,
             "clean_at_speed": banked,
+            "default_start_speed": default_start_speed(section),
         })
 
     sha = song.blob_sha256

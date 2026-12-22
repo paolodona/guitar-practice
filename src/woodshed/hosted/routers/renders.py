@@ -42,7 +42,7 @@ from woodshed import render as render_module
 from woodshed.clock import pre_roll_seconds
 from woodshed.errors import WoodshedError
 from woodshed.ladder import LadderConfig
-from woodshed.manifest import effective_pre_roll_beats
+from woodshed.manifest import effective_pre_roll_beats, effective_start_speed
 from woodshed.render import RenderSpec, render_key
 from woodshed.tools import locate_tool
 
@@ -154,8 +154,7 @@ class _Target:
     def next_rung(self, speed_pct: float) -> float | None:
         practice, section = self.song.practice, self.section
         cfg = LadderConfig(
-            start_speed=(section.start_speed if section.start_speed is not None
-                         else practice.start_speed),
+            start_speed=effective_start_speed(section),
             ladder_step=(section.ladder_step if section.ladder_step is not None
                          else practice.ladder_step),
             reps_to_advance=(section.reps_to_advance if section.reps_to_advance is not None

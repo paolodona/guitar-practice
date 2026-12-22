@@ -151,6 +151,7 @@ from woodshed.manifest import (
     Section,
     Setlist,
     effective_pre_roll_beats,
+    effective_start_speed,
     ensure_deletable,
     load_song,
     save_song,
@@ -466,7 +467,8 @@ class WoodshedHandler(BaseHTTPRequestHandler):
         there is no rung to have earned. Before ever being practiced, it
         falls back to its own `start_speed` override if set (a "whole song"
         entry meant to always play at 100%, say), and only then to the
-        song's flat `practice.start_speed`. Every other section resumes at
+        default (`manifest.effective_start_speed`: 85 for the whole song, 60
+        for any other section, 2026-12-22). Every other section resumes at
         the highest rung with `reps_to_advance` clean reps already banked
         (`ladder.starting_speed`, unchanged, just wired in here for the
         first time) -- exploring a speed without banking the clean reps to
@@ -476,15 +478,9 @@ class WoodshedHandler(BaseHTTPRequestHandler):
             last = ledger.last_speed(reps, song.slug, section.id)
             if last is not None:
                 return last
-            return (
-                section.start_speed if section.start_speed is not None
-                else song.practice.start_speed
-            )
+            return effective_start_speed(section)
         cfg = LadderConfig(
-            start_speed=(
-                section.start_speed if section.start_speed is not None
-                else song.practice.start_speed
-            ),
+            start_speed=effective_start_speed(section),
             ladder_step=(
                 section.ladder_step if section.ladder_step is not None
                 else song.practice.ladder_step
@@ -1214,10 +1210,7 @@ class WoodshedHandler(BaseHTTPRequestHandler):
             else:
                 self._send_file(dest, "audio/flac")
             cfg = LadderConfig(
-                start_speed=(
-                    section.start_speed if section.start_speed is not None
-                    else song.practice.start_speed
-                ),
+                start_speed=effective_start_speed(section),
                 ladder_step=(
                     section.ladder_step if section.ladder_step is not None
                     else song.practice.ladder_step

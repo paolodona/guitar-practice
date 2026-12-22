@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   fmtTime, barBeat, sectionListHtml, editFormHtml, editFieldPatch, songMenuHtml, EMPTY_LIST_HTML,
-  orderSections,
+  orderSections, editChangesPlayback,
 } from '../screens/song-mobile.js';
 import { NO_SELECTION_HTML } from '../screens/song.js';
 import { EMPTY_LANES_HINT } from '../sections.js';
@@ -53,14 +53,14 @@ test('a tap on the phone wizard never creates anything by itself: song-mobile.js
   assert.ok(/attachCreateHandler\(laneRoot, view\(\)/.test(song));
 });
 
-test('section list: a row per section, indented by depth, with Edit and Practice, selection marked', () => {
+test('section list: a row per section, indented by depth, with Practice only, selection marked', () => {
   const html = sectionListHtml(SECTIONS, tempo, 'solo');
   assert.equal((html.match(/data-row=/g) || []).length, 3);
   assert.match(html, /data-row="solo" aria-current="true" style="padding-left:14px"/);
   assert.match(html, /data-row="lick" aria-current="false" style="padding-left:28px"/);
   assert.match(html, /data-row="whole" aria-current="false">/);
   assert.match(html, /data-select="solo"/);
-  assert.match(html, /data-edit="solo">Edit</);
+  assert.ok(!/data-edit/.test(html), 'no Edit button: a section is edited from the practice screen\'s gear (2026-12-22)');
   assert.match(html, /data-practice="solo">&#9654; Practice</);
   assert.match(html, /Solo &lt;fast&gt;/, 'names are escaped');
   assert.match(html, /bars 31\.1&ndash;46\.1 · 1:00&ndash;1:30/);
@@ -80,14 +80,20 @@ test('edit form: name, change start/end, Practice this; the rest folded under Ad
     assert.ok(at > 0 && at < adv, `${before} sits above Advanced`);
   }
   for (const inside of ['data-f="start_s"', 'data-f="end_s"', 'data-snap="bar"', 'data-f="start_speed"',
-    'data-f="target_speed"', 'data-f="ladder_step"', 'data-f="reps_to_advance"', 'data-f="notes"', 'data-delete']) {
+    'data-f="target_speed"', 'data-f="ladder_step"', 'data-f="reps_to_advance"', 'data-delete']) {
     assert.ok(html.indexOf(inside) > adv, `${inside} is under Advanced`);
   }
+  assert.ok(!/data-f="notes"|Notes/.test(html), 'no notes field (Paolo, 2026-12-22)');
   assert.match(html, /<details class="s-adv" data-advanced>/, 'folded by default');
   assert.match(html, /value="60\.000 s"/, 'exact seconds, as the old inspector showed them');
   assert.match(html, /Inside &ldquo;Whole song&rdquo;/);
   assert.match(html, /data-snap="bar" aria-pressed="true"/);
   assert.match(html, /<option value="60" selected>60%<\/option>/, 'start speed falls back to the song practice default');
+  // The server's default for an unset Start outranks the song-level number (2026-12-22).
+  assert.match(editFormHtml({ ...sec, default_start_speed: 85 }, { sections: SECTIONS, practice, tempo }),
+    /<option value="85" selected>85%<\/option>/);
+  assert.match(editFormHtml({ ...sec, start_speed: 45, default_start_speed: 85 }, { sections: SECTIONS, practice, tempo }),
+    /<option value="45" selected>45%<\/option>/, 'a Start someone set wins');
   assert.match(html, /data-close>Done</, 'a sheet ends with Done');
 });
 
@@ -100,6 +106,36 @@ test('edit form inline (wide screen): no Done, Advanced remembers being open, wh
   assert.match(html, /can&rsquo;t be deleted/);
   assert.ok(!/data-snap=/.test(editFormHtml(whole, { sections: SECTIONS, practice, tempo: { ...tempo, bpm: 0 } })),
     'no snap choice without a tempo to snap to');
+});
+
+test('edit form in the practice gear: no "Practice this" (you are already there), the ladder above Advanced', () => {
+  const sec = SECTIONS.find((s) => s.id === 'solo');
+  const html = editFormHtml(sec, { sections: SECTIONS, practice, tempo, mode: 'inline', practiceButton: false, ladderUp: true });
+  assert.ok(!/data-go/.test(html), 'no Practice this button');
+  const adv = html.indexOf('data-advanced');
+  for (const f of ['start_speed', 'target_speed', 'ladder_step', 'reps_to_advance']) {
+    const at = html.indexOf(`data-f="${f}"`);
+    assert.ok(at > 0 && at < adv, `${f} sits above Advanced`);
+  }
+  assert.equal((html.match(/data-f="start_speed"/g) || []).length, 1, 'drawn once');
+  for (const inside of ['data-f="start_s"', 'data-snap="bar"', 'data-delete']) {
+    assert.ok(html.indexOf(inside) > adv, `${inside} stays under Advanced`);
+  }
+  assert.match(html, /<details class="s-adv" data-advanced>/, 'Advanced folded');
+  assert.match(editFormHtml(sec, { sections: SECTIONS, practice, tempo }), /data-go>/, 'Practice this still there by default');
+});
+
+test('which edits change how the practice screen plays (and so need a fresh payload)', () => {
+  // 2026-12-22, Paolo: a section that started at 50% was too slow; raising its ladder Start from
+  // the practice screen must take effect there, which means re-reading the resume speed the
+  // server derives from the ledger -- the browser does not recompute it.
+  for (const p of [{ start_speed: 75 }, { target_speed: 90 }, { ladder_step: 2.5 }, { reps_to_advance: 4 },
+    { start_s: 61 }, { end_s: 80 }, { snapped: 'bar' }, { name: 'x', start_s: 1, end_s: 2 }]) {
+    assert.equal(editChangesPlayback(p), true, JSON.stringify(p));
+  }
+  for (const p of [{ name: 'Riff' }, { notes: 'palm mute' }, {}]) {
+    assert.equal(editChangesPlayback(p), false, JSON.stringify(p));
+  }
 });
 
 test('edit field rules: empty names and unparseable numbers send nothing', () => {
@@ -122,12 +158,13 @@ test('⋯ sheet: practice history for all; Delete song only for the owner, folde
   assert.match(member, /Practice history/);
 });
 
-test('song.js: one ⋯ sheet, one wizard for every width, edit sheet on a phone and inline beside the list on a wide screen', () => {
+test('song.js: one ⋯ sheet, one wizard for every width, the edit form only inline beside the lanes on a wide screen', () => {
   assert.match(song, /barHtml\(\{ back: '#\/', backLabel: 'Back to setlists', title: payload\.title, sub, more: 'data-more'/);
   assert.match(song, /overlays\.openSheet\('Song settings', songMenuHtml\(\{ owned: payload\.owned \}\)\)/);
   assert.match(song, /root\.querySelector\('\[data-add\]'\)\.addEventListener\('click', openAddWizard\)/);
   assert.ok(!/isPhone\(\)[^\n]*openWizard|openWizard[^\n]*isPhone\(\)/.test(song), 'the wizard is not gated by width');
-  assert.match(song, /overlays\.openSheet\('Edit section', editFormHtml\(/);
+  assert.ok(!/openSheet\('Edit section'/.test(song), 'no phone edit sheet: the practice screen\'s gear edits a section');
+  assert.ok(!/data-edit/.test(song), 'the list has no Edit button to listen for');
   assert.match(song, /mode: 'inline', advancedOpen/);
   assert.match(NO_SELECTION_HTML, /drag across the lanes, or use <b>\+ Add section<\/b>/);
 });

@@ -5,11 +5,11 @@
  * not a screen any more. song.js has the one mount() for every width; this module holds the parts
  * that started life on the phone and are now the base everywhere:
  *
- *   - the section LIST, each row with Edit and a big Practice button (sectionListHtml);
+ *   - the section LIST, each row with a big Practice button (sectionListHtml);
  *   - the EDIT form (editFormHtml / wireEditForm): name, "Change start / end" (the wizard),
- *     Practice this, and the rarely-wanted things (exact seconds, snap, the ladder, notes,
- *     DELETE) folded under "Advanced". A phone gets it in a sheet; a wide screen gets the same
- *     form inline, beside the lane editor, where the always-open inspector used to be;
+ *     Practice this, and the rarely-wanted things (exact seconds, snap, the ladder, DELETE)
+ *     folded under "Advanced". The practice screen's gear draws it with the ladder lifted out
+ *     of Advanced; a wide song screen draws it inline, beside the lane editor;
  *   - the song's ⋯ menu (songMenuHtml): practice history, and Delete song folded under Advanced
  *     for the owner only;
  *   - "+ Add section", a three-step wizard on EVERY width (openWizard): Start here -> End here ->
@@ -88,7 +88,9 @@ export const EMPTY_LIST_HTML = '<div class="s-empty" data-empty>No sections yet.
 /**
  * The section list: one row per section, nested ones indented by depth. The row's own name is a
  * button that SELECTS it (on a wide screen that is the lane tile and the waveform box too);
- * Edit and Practice are their own buttons. `selectedId`'s row carries aria-current="true".
+ * Practice is its own button. There is no Edit button (Paolo, 2026-12-22): a section is edited
+ * from the practice screen's gear, where you find out it needs editing. `selectedId`'s row
+ * carries aria-current="true".
  */
 export function sectionListHtml(sections, tempo, selectedId = null) {
   if (!sections.length) return EMPTY_LIST_HTML;
@@ -101,7 +103,6 @@ export function sectionListHtml(sections, tempo, selectedId = null) {
           <span class="ui-row-name">${escapeHtml(s.name)}</span>
           <span class="ui-row-sub mono">${barsCaption(s, tempo)}${clock(s.start_s)}&ndash;${clock(s.end_s)}</span>
         </button>
-        <button type="button" class="ui-btn ui-btn--ghost" data-edit="${id}">Edit</button>
         <button type="button" class="ui-btn ui-btn--primary" data-practice="${id}">&#9654; Practice</button>
       </div>`;
   }).join('');
@@ -114,9 +115,15 @@ export function sectionListHtml(sections, tempo, selectedId = null) {
  *
  * @param {object} sec the section
  * @param {{sections?: object[], practice: object, tempo: object, mode?: 'sheet'|'inline',
- *          advancedOpen?: boolean}} opts
+ *          advancedOpen?: boolean, practiceButton?: boolean, ladderUp?: boolean}} opts
+ *          `practiceButton` false drops "Practice this" and `ladderUp` lifts the practice ladder out
+ *          of Advanced: the practice screen's gear draws this form, you are already practising,
+ *          and the ladder (where a section starts and how it climbs) is what you came to change.
+ *
+ * No notes field (Paolo, 2026-12-22: "I don't need notes there"). A note already stored is
+ * still echoed back on every save, so hiding the field never erases one.
  */
-export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'sheet', advancedOpen = false }) {
+export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'sheet', advancedOpen = false, practiceButton = true, ladderUp = false }) {
   const hasTempo = !!(tempo && tempo.bpm > 0);
   const parent = sec.ancestors && sec.ancestors.length
     ? sections.find((s) => s.id === sec.ancestors[sec.ancestors.length - 1])
@@ -126,6 +133,14 @@ export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'shee
           <div class="s-chips" data-snap-group>${['free', 'beat', 'bar'].map((m) => `
             <button type="button" class="sm-chip${sec.snapped === m ? ' on' : ''}" data-snap="${m}" aria-pressed="${sec.snapped === m}">${m}</button>`).join('')}
           </div></div>` : '';
+  const ladder = `
+        <div><div class="ui-lbl">Practice ladder</div>
+          <div class="s-grid4">
+            <label class="s-fl"><span class="ui-lbl">Start</span><select class="ui-field mono" data-f="start_speed">${selectOptions(SPEED_OPTIONS, sec.start_speed ?? sec.default_start_speed ?? practice.start_speed, (v) => `${v}%`)}</select></label>
+            <label class="s-fl"><span class="ui-lbl">Target</span><select class="ui-field mono" data-f="target_speed">${selectOptions(SPEED_OPTIONS, sec.target_speed, (v) => `${v}%`)}</select></label>
+            <label class="s-fl"><span class="ui-lbl">Step</span><select class="ui-field mono" data-f="ladder_step">${selectOptions(STEP_OPTIONS, sec.ladder_step ?? practice.ladder_step, (v) => `${v}%`)}</select></label>
+            <label class="s-fl"><span class="ui-lbl">Reps</span><select class="ui-field mono" data-f="reps_to_advance">${selectOptions(REPS_OPTIONS, sec.reps_to_advance ?? practice.reps_to_advance)}</select></label>
+          </div></div>`;
   return `
     <div class="s-form" data-edit-form="${escapeHtml(sec.id)}">
       ${mode === 'inline' ? '<div class="ui-lbl">Section</div>' : ''}
@@ -136,21 +151,15 @@ export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'shee
           ${hasTempo ? `<span class="ui-sub mono">bars ${barBeat(sec.start_s, tempo)}&ndash;${barBeat(sec.end_s, tempo)}</span>` : ''}</div>
         <button type="button" class="ui-btn ui-btn--ghost" data-range>Change start / end</button>
       </div>
-      <button type="button" class="ui-btn ui-btn--primary s-big" data-go>&#9654; Practice this</button>
+      ${practiceButton ? '<button type="button" class="ui-btn ui-btn--primary s-big" data-go>&#9654; Practice this</button>' : ''}
+      ${ladderUp ? ladder : ''}
       <div class="ui-err" data-err role="status"></div>
       <details class="s-adv" data-advanced${advancedOpen ? ' open' : ''}><summary>Advanced</summary><div>
         <div class="s-grid2">
           <label class="s-fl"><span class="ui-lbl">Start (seconds)</span><input class="ui-field mono" data-f="start_s" inputmode="decimal" value="${sec.start_s.toFixed(3)} s"></label>
           <label class="s-fl"><span class="ui-lbl">End (seconds)</span><input class="ui-field mono" data-f="end_s" inputmode="decimal" value="${sec.end_s.toFixed(3)} s"></label>
         </div>${snapRow}
-        <div><div class="ui-lbl">Practice ladder</div>
-          <div class="s-grid4">
-            <label class="s-fl"><span class="ui-lbl">Start</span><select class="ui-field mono" data-f="start_speed">${selectOptions(SPEED_OPTIONS, sec.start_speed ?? practice.start_speed, (v) => `${v}%`)}</select></label>
-            <label class="s-fl"><span class="ui-lbl">Target</span><select class="ui-field mono" data-f="target_speed">${selectOptions(SPEED_OPTIONS, sec.target_speed, (v) => `${v}%`)}</select></label>
-            <label class="s-fl"><span class="ui-lbl">Step</span><select class="ui-field mono" data-f="ladder_step">${selectOptions(STEP_OPTIONS, sec.ladder_step ?? practice.ladder_step, (v) => `${v}%`)}</select></label>
-            <label class="s-fl"><span class="ui-lbl">Reps</span><select class="ui-field mono" data-f="reps_to_advance">${selectOptions(REPS_OPTIONS, sec.reps_to_advance ?? practice.reps_to_advance)}</select></label>
-          </div></div>
-        <label class="s-fl"><span class="ui-lbl">Notes</span><textarea class="ui-field" data-f="notes">${escapeHtml(sec.notes ?? '')}</textarea></label>
+        ${ladderUp ? '' : ladder}
         ${sec.full_song
           ? '<div class="ui-sub">The whole-song entry can&rsquo;t be deleted &mdash; change its start/end to trim a long intro or outro.</div>'
           : '<button type="button" class="ui-btn ui-btn--danger s-big" data-delete>Delete section&hellip;</button>'}
@@ -180,6 +189,19 @@ export function editFieldPatch(field, raw) {
   if (!parse) return null;
   const v = parse(String(raw ?? ''));
   return Number.isFinite(v) ? { [field]: v } : null;
+}
+
+/** Fields that only label a section; every other one changes what the practice screen plays
+ *  (the span, the snap, or the ladder the server resumes it from). */
+const LABEL_FIELDS = new Set(['name', 'notes']);
+
+/**
+ * Does this saved patch change how the section plays? The practice screen re-reads its payload
+ * when it does, because the resume speed is derived server-side from the ledger and the section's
+ * ladder (songs.py `_resume`), never recomputed in the browser.
+ */
+export function editChangesPlayback(partial) {
+  return Object.keys(partial ?? {}).some((k) => !LABEL_FIELDS.has(k));
 }
 
 /**
@@ -246,8 +268,9 @@ export function createOverlays(doc = document) {
     closer = close;
     doc.addEventListener('keydown', onKey);
   }
-  /** A bottom sheet on a phone, a centred dialog on a wide screen (web/ui.css). */
-  function openSheet(title, bodyHtml) {
+  /** A bottom sheet on a phone, a centred dialog on a wide screen (web/ui.css). `onClose` runs
+   *  however it closes (Done, the ×, Escape, a tap outside, another overlay opening). */
+  function openSheet(title, bodyHtml, onClose = null) {
     const back = doc.createElement('div');
     back.className = 'ui-sheet-back';
     back.innerHTML = `<div class="ui-sheet s-sheet" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
@@ -256,7 +279,7 @@ export function createOverlays(doc = document) {
       <div class="ui-sheet-body">${bodyHtml}</div></div>`;
     back.addEventListener('click', (e) => { if (e.target === back) closeAny(); });
     back.querySelector('[data-x]').addEventListener('click', closeAny);
-    hold(() => back.remove());
+    hold(() => { back.remove(); onClose?.(); });
     doc.body.appendChild(back);
     return back;
   }

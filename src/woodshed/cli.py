@@ -36,6 +36,7 @@ from woodshed.manifest import (
     Song,
     Tempo,
     effective_pre_roll_beats,
+    effective_start_speed,
     ensure_deletable,
     hash_file,
     load_song,
@@ -618,10 +619,7 @@ def cmd_render(args: argparse.Namespace) -> int:
     total = 0
     for section in sections_to_render:
         cfg = LadderConfig(
-            start_speed=(
-                section.start_speed if section.start_speed is not None
-                else song.practice.start_speed
-            ),
+            start_speed=effective_start_speed(section),
             ladder_step=(
                 section.ladder_step if section.ladder_step is not None
                 else song.practice.ladder_step
