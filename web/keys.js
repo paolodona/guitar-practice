@@ -38,6 +38,7 @@ import { ACTIONS, dispatch } from './actions.js';
  *               before #5 removed the (unwired) stub; the feature that
  *               replaced it, 2026-09-12, is a click on the section's own
  *               measured beats, played over the track.
+ *   a           auto_advance_toggle — a = "auto" speed-up on/off (2026-12-22)
  *   l           loop_toggle     — l = "loop"
  *   f           fullscreen      — f = "fullscreen", browser-convention key
  *   ?           help            — '?' opens a help overlay, browser convention
@@ -65,6 +66,7 @@ export const KEY_MAP = {
   '-': 'transpose_down',
   '=': 'transpose_up',
   m: 'metronome_toggle',
+  a: 'auto_advance_toggle',
   l: 'loop_toggle',
   f: 'fullscreen',
   '?': 'help',

@@ -48,6 +48,9 @@ export const ACTIONS = {
   // clicks the beats `beatfit.py` measured in THIS section, over the
   // track, while it plays. See web/metronome.js.
   metronome_toggle: { label: 'Metronome',      cc: null },
+  // "Auto speed-up" on/off (2026-12-22): whether the ladder moves the speed by itself once a
+  // rung is earned. Saved per person in /me/settings (`defaults.auto_advance`).
+  auto_advance_toggle: { label: 'Auto speed-up', cc: null },
   loop_toggle:     { label: 'Loop',            cc: null },
   fullscreen:      { label: 'Fullscreen',      cc: null },
   help:            { label: 'Help',            cc: null },

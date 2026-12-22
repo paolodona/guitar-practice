@@ -127,4 +127,38 @@ test('hint names the next rung and how many more it wants', () => {
   assert.equal(new Ladder({ cfg: CFG, speed: 100 }).hint, '-> target after 3 more');
 });
 
+test('auto speed-up off: clean reps count, the speed never moves by itself, and the rung says ready (2026-12-22)', () => {
+  const l = new Ladder({ cfg: CFG, speed: 60, autoAdvance: false });
+  let advanced = 0;
+  l.addEventListener('advance', () => { advanced += 1; });
+  for (let i = 0; i < 5; i++) {
+    const r = l.pass_();
+    assert.equal(r.clean, true, 'still a clean rep for the ledger');
+    assert.equal(r.advanced, null);
+  }
+  assert.equal(advanced, 0);
+  assert.equal(l.speed, 60);
+  assert.equal(l.cleanAtSpeed, 3, 'stops at the count that earns the rung');
+  assert.equal(l.ready, true);
+  assert.equal(l.remaining, 0);
+  l.setSpeed(65); // the person speeds up
+  assert.deepEqual(l.state, { speed: 65, cleanAtSpeed: 0 });
+  assert.equal(l.ready, false);
+});
+
+test('auto speed-up off: at target there is nothing to be ready for; on: unchanged', () => {
+  const top = new Ladder({ cfg: CFG, speed: 100, autoAdvance: false });
+  for (let i = 0; i < 3; i++) top.pass_();
+  assert.equal(top.ready, false);
+  const auto = new Ladder({ cfg: CFG, speed: 60 });
+  assert.equal(auto.autoAdvance, true, 'on unless turned off');
+  for (let i = 0; i < 3; i++) auto.pass_();
+  assert.equal(auto.speed, 65);
+  assert.equal(auto.ready, false);
+  // switched off mid-session: the next earned rung waits for the person
+  auto.autoAdvance = false;
+  for (let i = 0; i < 4; i++) auto.pass_();
+  assert.deepEqual(auto.state, { speed: 65, cleanAtSpeed: 3 });
+});
+
 if (failures) process.exitCode = 1;

@@ -590,3 +590,28 @@ def test_delete_ignores_unshared_and_deleted_setlists(world) -> None:
         db.get(Setlist, shared).deleted_at = T
         db.commit()
     assert world.client.delete(f"{API}/{sid}").status_code == 204
+
+
+def test_manual_speed_up_resumes_where_i_last_played_not_one_rung_higher(world) -> None:
+    """Auto speed-up off (2026-12-22): three clean reps at 60% earn 60%, but nothing moves me
+    to 65% -- not during the session and not on the next visit. I resume at the speed I last
+    played, with its clean reps shown as banked (up to the count that makes it "ready")."""
+    sid = add_song(world.engine, world.ada)
+    add_section(world.engine, world.ada, sid, "riff", 10, 20)
+    for _ in range(3):
+        add_rep(world.engine, world.ada, sid, "riff", 60.0)
+    riff = lambda: next(s for s in world.client.get(f"{API}/{sid}").json()["sections"]  # noqa: E731
+                        if s["id"] == "riff")
+    body = world.client.get(f"{API}/{sid}").json()
+    assert body["auto_advance"] is True
+    assert riff()["starting_speed_pct"] == 65.0, "auto: the rung above the one earned"
+    defaults = world.client.get("/api/v1/me/settings").json()["defaults"]
+    world.client.put("/api/v1/me/settings", json={"defaults": {**defaults, "auto_advance": False}})
+    assert world.client.get(f"{API}/{sid}").json()["auto_advance"] is False
+    assert (riff()["starting_speed_pct"], riff()["clean_at_speed"]) == (60.0, 3)
+    add_rep(world.engine, world.ada, sid, "riff", 70.0, clean=0)  # I sped up by hand, one pass
+    assert (riff()["starting_speed_pct"], riff()["clean_at_speed"]) == (70.0, 0)
+    # never practised: the Start, as with auto
+    add_section(world.engine, world.ada, sid, "lick", 12, 14)
+    lick = next(s for s in world.client.get(f"{API}/{sid}").json()["sections"] if s["id"] == "lick")
+    assert lick["starting_speed_pct"] == 60.0

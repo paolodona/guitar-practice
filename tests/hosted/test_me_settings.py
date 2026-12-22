@@ -81,3 +81,14 @@ def test_a_corrupt_stored_blob_degrades_to_defaults(client, login, engine) -> No
         db.add(u)
         db.commit()
     assert client.get(URL).json()["midi"]["channel"] == 1
+
+
+def test_auto_advance_is_on_by_default_and_can_be_turned_off(client, login) -> None:
+    """Paolo, 2026-12-22: a short section left looping for a friend climbed the ladder by itself
+    and ended up marked done. Auto speed-up is a per-person choice; on unless turned off."""
+    login(client)
+    defaults = client.get(URL).json()["defaults"]
+    assert defaults["auto_advance"] is True
+    res = client.put(URL, json={"defaults": {**defaults, "auto_advance": False}})
+    assert res.status_code == 200, res.text
+    assert client.get(URL).json()["defaults"]["auto_advance"] is False

@@ -158,6 +158,30 @@ export function tuningCaption(recordingTuning, shift) {
   return recordingTuning ? `TUNING ${String(recordingTuning).toUpperCase()} · ${moved}` : moved;
 }
 
+/**
+ * Save the "Auto speed-up" switch. PUT /me/settings replaces each group it is sent, so the
+ * whole `defaults` group is read and written back with only `auto_advance` changed.
+ * @param {boolean} on
+ * @param {{get: Function, put: Function}} api
+ */
+export async function saveAutoAdvance(on, api = { get, put }) {
+  const current = await api.get('/me/settings');
+  return api.put('/me/settings', { defaults: { ...(current && current.defaults), auto_advance: on } });
+}
+
+/**
+ * The line under the speed and reps: the next speed and who moves to it. With auto speed-up
+ * off, an earned rung waits for the person ("tap Faster", the foot strip's chip and pedal).
+ * @param {{next: number|null, remaining: number, auto: boolean, ready: boolean, compact: boolean}} o
+ */
+export function nextSpeedHtml({ next, remaining, auto, ready, compact }) {
+  if (next == null) return compact ? '' : 'Already at target speed';
+  const speed = `<span class="p-accent">${next}%</span>`;
+  if (ready) return `Ready for ${speed}: tap Faster when you want it`;
+  const reps = `${remaining} more clean rep${remaining === 1 ? '' : 's'}`;
+  return auto ? `Next speed ${speed} after ${reps}` : `Ready for ${speed} after ${reps}`;
+}
+
 /** "Title · Artist", or just the title: an artist is optional, and the link used to print "null". */
 export function songLinkLabel(title, artist) {
   return artist ? `${title} \u00b7 ${artist}` : String(title);
@@ -627,6 +651,9 @@ export function mount(el, payload) {
     speed: speedPct,
     cleanAtSpeed: section.clean_at_speed ?? 0,
     autoConfirm: true,
+    // "Auto speed-up": the person's own setting, in the song payload (songs.py) so it is known at
+    // mount. Off, an earned rung waits for the person (web/ladder.js `ready`).
+    autoAdvance: payload.auto_advance !== false,
   });
   let shift = clampShift(payload.shift ?? 0);
   let repCount = 0;
@@ -1277,6 +1304,13 @@ export function mount(el, payload) {
                         >${METRONOME_ICON}<span data-metronome-label class="mono p-toggle-label"></span></button>
               </div>
             </div>
+            <div class="p-ctl">
+              <div class="lbl p-ctl-lbl">Auto speed-up</div>
+              <div class="p-ctl-box">
+                <button class="stepper-btn p-toggle" data-auto-advance-toggle aria-pressed="true" title="Auto speed-up (a)"
+                        ><span data-auto-advance-label class="mono p-toggle-label"></span></button>
+              </div>
+            </div>
             <div class="p-ctl" style="display:${demucsAvailable ? 'flex' : 'none'}">
               <div class="lbl p-ctl-lbl">Instrument only</div>
               <div class="p-ctl-box p-ctl-box--good">
@@ -1675,6 +1709,22 @@ export function mount(el, payload) {
   }
   renderMetronomeToggle();
 
+  const autoAdvanceToggleEl = root.querySelector('[data-auto-advance-toggle]');
+  function renderAutoAdvanceToggle() {
+    autoAdvanceToggleEl.setAttribute('aria-pressed', String(ladder.autoAdvance));
+    autoAdvanceToggleEl.style.color = ladder.autoAdvance ? 'var(--accent,#E0913F)' : '';
+    autoAdvanceToggleEl.querySelector('[data-auto-advance-label]').textContent = ladder.autoAdvance ? 'On' : 'Off';
+  }
+  /** Flip it for this session at once; save it for every section and device in the background. */
+  function toggleAutoAdvance() {
+    ladder.autoAdvance = !ladder.autoAdvance;
+    renderAutoAdvanceToggle();
+    renderDiscrete();
+    saveAutoAdvance(ladder.autoAdvance).catch((err) => console.error('practice.js: saving Auto speed-up failed', err));
+  }
+  autoAdvanceToggleEl.addEventListener('click', () => dispatch('auto_advance_toggle', 'ui'));
+  renderAutoAdvanceToggle();
+
   function tuningNote() {
     return tuningCaption(knownRecordingTuning(payload.recording), shift);
   }
@@ -1792,7 +1842,9 @@ export function mount(el, payload) {
       const remaining = ladder.remaining;
       repsSubEl.textContent = rungHint(speedPct, cfg) == null
         ? (isCompact() ? 'at target' : 'at target speed')
-        : (isCompact() ? `${ladder.cleanAtSpeed} / ${cfg.repsToAdvance} clean` : `${ladder.cleanAtSpeed} of ${cfg.repsToAdvance} clean to advance`);
+        : ladder.ready
+          ? `${ladder.cleanAtSpeed} of ${cfg.repsToAdvance} clean · ready`
+          : (isCompact() ? `${ladder.cleanAtSpeed} / ${cfg.repsToAdvance} clean` : `${ladder.cleanAtSpeed} of ${cfg.repsToAdvance} clean to advance`);
     }
 
     const nxt = rungHint(speedPct, cfg);
@@ -1807,10 +1859,9 @@ export function mount(el, payload) {
           ${nxt != null ? `&middot; <span>next</span> <span class="p-accent">${nxt}%</span>` : ''}
         </div>`;
     } else {
-      const remaining = ladder.remaining;
-      const text = nxt != null
-        ? `Next speed <span class="p-accent">${nxt}%</span> after ${remaining} more clean rep${remaining === 1 ? '' : 's'}`
-        : (isCompact() ? '' : 'Already at target speed');
+      const text = nextSpeedHtml({
+        next: nxt, remaining: ladder.remaining, auto: ladder.autoAdvance, ready: ladder.ready, compact: isCompact(),
+      });
       // No whitespace inside .p-next-text when it is empty: css/practice.css hides the line
       // with :empty on a phone, where "at target" is already said under the reps.
       nextRungEl.innerHTML = `<div class="p-next-rule"></div><div class="p-next-text">${text}</div>`;
@@ -2217,6 +2268,7 @@ export function mount(el, payload) {
       renderDiscrete();
     },
     metronome_toggle() { toggleMetronome(); },
+    auto_advance_toggle() { toggleAutoAdvance(); },
     transpose_up() {
       shift = clampShift(shift + 1);
       commitShift();

@@ -135,7 +135,10 @@ test('no "rung" on screen: the ladder is described in speeds', () => {
   const practice = read('../screens/practice.js');
   assert.match(practice, /'Faster now'/);
   assert.ok(!/Ladder advanced/.test(practice));
-  assert.match(practice, /`Next speed <span class="p-accent">\$\{nxt\}%<\/span> after/);
+  // The line moved into nextSpeedHtml (2026-12-22, Auto speed-up); its output is asserted in
+  // test_auto_advance.mjs.
+  assert.match(practice, /const speed = `<span class="p-accent">\$\{next\}%<\/span>`;/);
+  assert.match(practice, /`Next speed \$\{speed\} after \$\{reps\}`/);
   assert.match(practice, /'count starts again at the new speed'/);
   assert.match(read('../screens/progress.js'), /'SPEED-UPS'/);
 });

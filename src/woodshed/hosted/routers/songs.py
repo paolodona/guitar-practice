@@ -59,6 +59,7 @@ from ..db.models import (
 from ..errors import ApiError
 from ..jobs import enqueue_analysis
 from ..storage.blobs import blob_path, ingest_upload
+from .settings_api import settings_payload
 
 router = APIRouter(prefix="/songs", tags=["songs"], dependencies=[Depends(require_same_origin)])
 
@@ -224,14 +225,27 @@ async def _upload_song(request: Request, db: Db, user: User) -> dict:
 # the per-user payload ----------------------------------------------------------------------
 
 
-def _resume(reps: list, song: DomainSong, section: DomainSection) -> tuple[float, int]:
+def _resume(reps: list, song: DomainSong, section: DomainSection,
+            auto_advance: bool = True) -> tuple[float, int]:
     """`(starting_speed_pct, clean_at_speed)`: where this section resumes, from my ledger.
 
     The same arithmetic as `server.py`'s `_section_starting_speed` / `_section_clean_at_speed`
     (a test pins the two together). A `full_song` section has no rung: it resumes at the speed
     of the last pass, else its Start (`manifest.effective_start_speed`), and reports 0 clean.
+
+    With auto speed-up off (my `defaults.auto_advance`), nothing moves the speed but me, so a
+    section resumes where I last played it, its clean reps there banked up to the count that
+    makes it "ready" (never one rung higher, which would be the ladder advancing by itself).
     """
     practice_cfg = song.practice
+    if not auto_advance and not section.full_song:
+        last = ledger.last_speed(reps, song.slug, section.id)
+        if last is not None:
+            last = min(last, section.target_speed)
+            reps_to_advance = (section.reps_to_advance if section.reps_to_advance is not None
+                               else practice_cfg.reps_to_advance)
+            banked = ledger.clean_by_speed(reps, song.slug, section.id).get(last, 0)
+            return last, min(banked, reps_to_advance)
     if section.full_song:
         last = ledger.last_speed(reps, song.slug, section.id)
         if last is not None:
@@ -332,9 +346,10 @@ def song_payload(db: Session, user: User, song: Song, setlist_id: str | None = N
     # whether it is going rusty. Derived from my ledger per request, never stored.
     now = datetime.now(UTC)
     scaled_by_id = {s.id: s for s in scaled.sections}
+    auto_advance = settings_payload(user)["defaults"]["auto_advance"]
     section_payloads = []
     for section in spans:
-        speed, banked = _resume(reps, domain_song, section)
+        speed, banked = _resume(reps, domain_song, section, auto_advance)
         measured = scaled_by_id[section.id]
         last = ledger.last_practised(reps, domain_song.slug, section.id)
         section_payloads.append({
@@ -360,6 +375,8 @@ def song_payload(db: Session, user: User, song: Song, setlist_id: str | None = N
         "slug": song.id,  # the old screens still read `slug`
         "owned": song.owner_id == user.id,
         "needs_audio": sha is None,
+        # My "Auto speed-up" switch (/me/settings), so the practice screen has it at mount.
+        "auto_advance": auto_advance,
         "title": song.title,
         "artist": song.artist,
         "album": song.album,

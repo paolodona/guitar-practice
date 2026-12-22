@@ -23,6 +23,11 @@ class Defaults(BaseModel):
     reps_to_advance: int = 3
     pre_roll_beats: float = 4.0
     auto_confirm: bool = False
+    # The speed goes up by itself once a rung is earned (the ladder's own rule). Off: clean reps
+    # still count, but only the person moves the speed, and a section resumes where it was last
+    # played. Paolo, 2026-12-22: a short section left looping for a friend climbed to its
+    # target by itself and was marked done.
+    auto_advance: bool = True
 
     # next_up() scoring weights, read by a later phase's scoring function.
     # docs/02-data-model.md's config.yaml example doesn't print values for

@@ -157,14 +157,19 @@ export function hint(state, cfg) {
 export class Ladder extends EventTarget {
   /**
    * @param {{cfg: LadderConfig, speed?: number, cleanAtSpeed?: number,
-   *          autoConfirm?: boolean}} options
+   *          autoConfirm?: boolean, autoAdvance?: boolean}} options
    */
-  constructor({ cfg, speed, cleanAtSpeed = 0, autoConfirm = true }) {
+  constructor({ cfg, speed, cleanAtSpeed = 0, autoConfirm = true, autoAdvance = true }) {
     super();
     this.cfg = { ...LADDER_DEFAULTS, ...cfg };
     this.speed = speed ?? this.cfg.startSpeed;
     this.cleanAtSpeed = cleanAtSpeed;
     this.autoConfirm = autoConfirm;
+    /** "Auto speed-up" (the person's /me/settings `defaults.auto_advance`). Off: a clean rep
+     *  still counts, but an earned rung only makes the ladder `ready`; the person moves the
+     *  speed (Paolo, 2026-12-22: a section left looping for a friend climbed to its target by
+     *  itself). Settable mid-session. */
+    this.autoAdvance = autoAdvance;
     /** Armed by confirm() for whichever lap is in flight; cleared by every
      *  pass, so a confirmation never carries over into the next lap. */
     this.pendingClean = false;
@@ -180,6 +185,12 @@ export class Ladder extends EventTarget {
 
   /** Reps still needed to advance off this rung. */
   get remaining() { return remaining(this.state, this.cfg); }
+
+  /** Manual speed-up only: this rung is earned and there is a faster one to move to. */
+  get ready() {
+    return !this.autoAdvance && this.cleanAtSpeed >= this.cfg.repsToAdvance
+      && nextRung(this.speed, this.cfg) !== null;
+  }
 
   /** "-> 60% after 1 more". */
   get hint() { return hint(this.state, this.cfg); }
@@ -204,6 +215,11 @@ export class Ladder extends EventTarget {
     this.pendingDirty = false;
     if (!clean) return { clean, advanced: null, state: this.state };
 
+    if (!this.autoAdvance) {
+      // Count toward the rung, stop at the count that earns it, never move the speed.
+      this.cleanAtSpeed = Math.min(this.cleanAtSpeed + 1, this.cfg.repsToAdvance);
+      return { clean, advanced: null, state: this.state };
+    }
     const before = this.speed;
     const next = onClean(this.state, this.cfg);
     this.speed = next.speed;
