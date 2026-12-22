@@ -70,24 +70,31 @@ test('section list: a row per section, indented by depth, with Practice only, se
   assert.ok(!/\bTap\b/.test(EMPTY_LIST_HTML), 'the empty text works on every width');
 });
 
-test('edit form: name, change start/end, Practice this; the rest folded under Advanced', () => {
+test('edit form: name, start/end, the practice ladder as four explained rows, then Delete; no Advanced', () => {
+  // Paolo, 2026-12-22: "start, target, step and reps are all in a single line ... I want them in
+  // 4 different rows with label and drop down on the right, a bit bigger, and explaining"; exact
+  // seconds and snap belong to Change start / end; "remove the advanced subsection ... and just
+  // have the big delete section in red at the end".
   const sec = SECTIONS.find((s) => s.id === 'solo');
   const html = editFormHtml(sec, { sections: SECTIONS, practice, tempo, mode: 'sheet' });
-  const adv = html.indexOf('data-advanced');
-  assert.ok(adv > 0);
-  for (const before of ['data-f="name"', 'data-range>Change start / end', 'data-go>']) {
-    const at = html.indexOf(before);
-    assert.ok(at > 0 && at < adv, `${before} sits above Advanced`);
+  assert.ok(!/data-advanced|<details|Advanced/.test(html), 'no Advanced fold');
+  const order = ['data-f="name"', 'data-range>Change start / end', 'data-go>', 'data-f="start_speed"',
+    'data-f="target_speed"', 'data-f="ladder_step"', 'data-f="reps_to_advance"', 'data-delete'].map((h) => html.indexOf(h));
+  assert.ok(order.every((i) => i > 0), 'every piece is there');
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'in that order, Delete last');
+  const rows = [...html.matchAll(/<label class="s-lrow">([\s\S]*?)<\/label>/g)].map((m) => m[1]);
+  assert.equal(rows.length, 4, 'four ladder rows');
+  for (const [i, [title, hint]] of [['Start speed', /where practice begins/i], ['Target speed', /stops/i],
+    ['Step', /added .*move up|each step/i], ['Reps', /clean.*before the speed goes up/i]].entries()) {
+    assert.match(rows[i], new RegExp(`<b>${title}</b>`), `row ${i + 1} is ${title}`);
+    assert.match(rows[i], hint, `${title} explains itself`);
+    assert.ok(rows[i].indexOf('<select') > rows[i].indexOf('</b>'), `${title}: the dropdown on the right`);
   }
-  for (const inside of ['data-f="start_s"', 'data-f="end_s"', 'data-snap="bar"', 'data-f="start_speed"',
-    'data-f="target_speed"', 'data-f="ladder_step"', 'data-f="reps_to_advance"', 'data-delete']) {
-    assert.ok(html.indexOf(inside) > adv, `${inside} is under Advanced`);
+  assert.match(html, /class="ui-btn ui-btn--danger s-big" data-delete>Delete section&hellip;</, 'Delete, red, big');
+  for (const gone of ['data-f="start_s"', 'data-f="end_s"', 'data-snap=', 'data-f="notes"', 'Notes']) {
+    assert.ok(!html.includes(gone), `${gone} is not in the form`);
   }
-  assert.ok(!/data-f="notes"|Notes/.test(html), 'no notes field (Paolo, 2026-12-22)');
-  assert.match(html, /<details class="s-adv" data-advanced>/, 'folded by default');
-  assert.match(html, /value="60\.000 s"/, 'exact seconds, as the old inspector showed them');
   assert.match(html, /Inside &ldquo;Whole song&rdquo;/);
-  assert.match(html, /data-snap="bar" aria-pressed="true"/);
   assert.match(html, /<option value="60" selected>60%<\/option>/, 'start speed falls back to the song practice default');
   // The server's default for an unset Start outranks the song-level number (2026-12-22).
   assert.match(editFormHtml({ ...sec, default_start_speed: 85 }, { sections: SECTIONS, practice, tempo }),
@@ -97,32 +104,30 @@ test('edit form: name, change start/end, Practice this; the rest folded under Ad
   assert.match(html, /data-close>Done</, 'a sheet ends with Done');
 });
 
-test('edit form inline (wide screen): no Done, Advanced remembers being open, whole song cannot be deleted', () => {
+test('edit form inline (wide screen): no Done; the whole song cannot be deleted', () => {
   const whole = SECTIONS.find((s) => s.id === 'whole');
-  const html = editFormHtml(whole, { sections: SECTIONS, practice, tempo, mode: 'inline', advancedOpen: true });
+  const html = editFormHtml(whole, { sections: SECTIONS, practice, tempo, mode: 'inline' });
   assert.ok(!/data-close/.test(html));
-  assert.match(html, /<details class="s-adv" data-advanced open>/);
   assert.ok(!/data-delete/.test(html));
   assert.match(html, /can&rsquo;t be deleted/);
-  assert.ok(!/data-snap=/.test(editFormHtml(whole, { sections: SECTIONS, practice, tempo: { ...tempo, bpm: 0 } })),
-    'no snap choice without a tempo to snap to');
 });
 
-test('edit form in the practice gear: no "Practice this" (you are already there), the ladder above Advanced', () => {
+test('edit form in the practice gear: no "Practice this" (you are already there)', () => {
   const sec = SECTIONS.find((s) => s.id === 'solo');
-  const html = editFormHtml(sec, { sections: SECTIONS, practice, tempo, mode: 'inline', practiceButton: false, ladderUp: true });
+  const html = editFormHtml(sec, { sections: SECTIONS, practice, tempo, mode: 'inline', practiceButton: false });
   assert.ok(!/data-go/.test(html), 'no Practice this button');
-  const adv = html.indexOf('data-advanced');
-  for (const f of ['start_speed', 'target_speed', 'ladder_step', 'reps_to_advance']) {
-    const at = html.indexOf(`data-f="${f}"`);
-    assert.ok(at > 0 && at < adv, `${f} sits above Advanced`);
-  }
-  assert.equal((html.match(/data-f="start_speed"/g) || []).length, 1, 'drawn once');
-  for (const inside of ['data-f="start_s"', 'data-snap="bar"', 'data-delete']) {
-    assert.ok(html.indexOf(inside) > adv, `${inside} stays under Advanced`);
-  }
-  assert.match(html, /<details class="s-adv" data-advanced>/, 'Advanced folded');
+  assert.equal((html.match(/data-f="start_speed"/g) || []).length, 1, 'the ladder, drawn once');
   assert.match(editFormHtml(sec, { sections: SECTIONS, practice, tempo }), /data-go>/, 'Practice this still there by default');
+});
+
+test('Change start / end owns the exact seconds and the snap now', () => {
+  // The wizard's last step shows the span as two editable second fields; snap chips were already
+  // its own. Pure parsing is editFieldPatch's (tested below), so the wizard cannot disagree.
+  assert.match(mobile, /data-exact-start/);
+  assert.match(mobile, /data-exact-end/);
+  assert.match(mobile, /editFieldPatch\('start_s', /);
+  assert.match(mobile, /editFieldPatch\('end_s', /);
+  assert.match(mobile, /data-snap="\$\{m\}"/, 'snap chips in the wizard');
 });
 
 test('which edits change how the practice screen plays (and so need a fresh payload)', () => {
@@ -165,7 +170,8 @@ test('song.js: one ⋯ sheet, one wizard for every width, the edit form only inl
   assert.ok(!/isPhone\(\)[^\n]*openWizard|openWizard[^\n]*isPhone\(\)/.test(song), 'the wizard is not gated by width');
   assert.ok(!/openSheet\('Edit section'/.test(song), 'no phone edit sheet: the practice screen\'s gear edits a section');
   assert.ok(!/data-edit/.test(song), 'the list has no Edit button to listen for');
-  assert.match(song, /mode: 'inline', advancedOpen/);
+  assert.match(song, /mode: 'inline'/);
+  assert.ok(!/advancedOpen/.test(song), 'no Advanced state left to remember');
   assert.match(NO_SELECTION_HTML, /drag across the lanes, or use <b>\+ Add section<\/b>/);
 });
 

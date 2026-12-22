@@ -279,16 +279,13 @@ export const FOOT_ICONS = {
   speed_down: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">'
     + '<path d="M5 7l6 5 6-5" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
     + '<path d="M5 12l6 5 6-5" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  // FOUND BY REVIEW 2026-09-11 (#7): the old arc (`A7 7 0 1 0` from
-  // (15.5,15.5) to (15,6)) traces a circle centred near (20.4, 10.5) --
-  // more than half of it past this viewBox's own x=22 edge, clipped
-  // silently. Recentred on (11, 11), radius 6.5, comfortably inside `0 0
-  // 22 22` with room for the 1.8px stroke's round caps on top --
-  // web/tests/test_foot_icons.mjs checks the actual geometry against the
-  // viewBox now, not just that a string is present.
+  // An X: "that one didn't count" (Paolo, 2026-12-22 -- the circular undo
+  // arrow it replaced "doesn't quite mean anything"). Two strokes, well
+  // inside `0 0 22 22` with the round caps (web/tests/test_foot_icons.mjs
+  // checks the geometry against the viewBox, #7).
   retract_rep: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">'
-    + '<path d="M15.18 6.02A6.5 6.5 0 1 1 6.02 6.82" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round"/>'
-    + '<path d="M13.68 2.31L15.18 6.02L11.27 5.19" fill="none" stroke="#9CAAA4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    + '<path d="M5.5 5.5L16.5 16.5" fill="none" stroke="#9CAAA4" stroke-width="2.2" stroke-linecap="round"/>'
+    + '<path d="M5.5 16.5L16.5 5.5" fill="none" stroke="#9CAAA4" stroke-width="2.2" stroke-linecap="round"/></svg>',
 };
 
 // Phase 1.5, P2's pure half moved to timeline.js 2026-09-06 (see that
@@ -1478,8 +1475,8 @@ export function mount(el, payload) {
 
   // ---- the gear: ONE sheet for everything about this section (Paolo, 2026-12-22) ----
   // Playback (metronome, instrument only, transpose: the header's own controls, moved in and back
-  // so there is one set of buttons) and the section itself (name, start/end, the practice ladder,
-  // and under Advanced the exact seconds, snap and Delete). It used to be two places -- this
+  // so there is one set of buttons) and the section itself (name, start/end with its exact
+  // seconds and snap, the practice ladder, Delete in red). It used to be two places -- this
   // sheet, and an Edit button back on the song page's list -- and a riff that kept resuming at
   // 50% needed its ladder Start raised without leaving the loop.
   //
@@ -1525,7 +1522,7 @@ export function mount(el, payload) {
       <div data-ctl-slot></div>
       <div class="p-sheet-form" data-section-form>${editFormHtml(editing, {
         sections: payload.sections, practice: payload.practice, tempo: payload.tempo,
-        mode: 'inline', advancedOpen: false, practiceButton: false, ladderUp: true,
+        mode: 'inline', practiceButton: false,
       })}</div>
       <button type="button" class="p-row" data-sheet-help><span>Keyboard and pedal shortcuts</span><span class="mono">?</span></button>`, {
       onClose: () => { ctlHome.appendChild(ctlCol); if (!handedToWizard) afterEdit(); },

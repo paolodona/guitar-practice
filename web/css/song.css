@@ -59,8 +59,15 @@
 .s-adv > summary { min-height: 46px; display: flex; align-items: center; color: var(--ink-2); font-size: 15px; cursor: pointer; }
 .s-adv > div { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 14px; }
 .s-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.s-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
-.s-grid4 .ui-field { padding: 0 4px; }
+/* the practice ladder: one row per setting, what it is and does on the left, its dropdown right */
+.s-ladder { display: flex; flex-direction: column; }
+.s-lrow { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 64px;
+  padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+.s-lrow:last-child { border-bottom: none; }
+.s-lrow-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.s-lrow-text b { font-size: 17px; font-weight: 600; color: var(--ink); }
+.s-lrow-text small { font-size: 13.5px; color: var(--ink-3); line-height: 1.35; }
+.s-form .s-lrow-select { flex: none; width: 7.5rem; min-height: 48px; font-size: 17px; }
 .s-chips { display: flex; gap: 6px; margin-top: 6px; }
 .s-chips .sm-chip { flex: 1; }
 .s-sheet .ui-sheet-head .s-x { min-height: 36px; padding: 0 10px; font-size: 20px; }
@@ -155,7 +162,6 @@
   .s-row[aria-current="true"] .s-row-main { padding-left: 10px; }
   .s-row-main .ui-row-name { font-size: 15px; }
   .s-big { min-height: 44px; font-size: 15px; }
-  .s-grid4 .ui-field { font-size: 13px; }
 
   /* the wizard: a centred panel over the screen, not a takeover */
   .s-wiz-back { background: rgba(12, 18, 17, .72); align-items: center; justify-content: center; padding: 24px; }

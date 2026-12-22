@@ -404,11 +404,8 @@ export function mount(el, payload) {
     }, 400);
   }
 
-  // One overlay at a time (a sheet or the wizard), and whether the edit form's Advanced is open:
-  // kept across the re-render a committed field triggers, so changing a ladder dropdown does not
-  // fold it away again.
+  // One overlay at a time (a sheet or the wizard).
   const overlays = createOverlays();
-  let advancedOpen = false;
   const phoneAtMount = isPhone();
 
   const sub = [payload.artist, payload.album].filter(Boolean).join(' · ');
@@ -1099,7 +1096,6 @@ export function mount(el, payload) {
       changeRange: () => openRangeWizard(sec.id),
       practice: () => { overlays.closeAny(); go(practiceHref(sec.id)); },
       close,
-      onAdvancedToggle: (open) => { advancedOpen = open; },
     };
   }
 
@@ -1118,7 +1114,7 @@ export function mount(el, payload) {
     const sec = sections.find((s) => s.id === selectedId);
     if (!sec) { inspector.innerHTML = NO_SELECTION_HTML; return; }
     inspector.innerHTML = editFormHtml(sec, {
-      sections, practice: payload.practice, tempo: payload.tempo, mode: 'inline', advancedOpen,
+      sections, practice: payload.practice, tempo: payload.tempo, mode: 'inline',
     });
     wireEditForm(inspector, editHandlers(sec, null));
   }

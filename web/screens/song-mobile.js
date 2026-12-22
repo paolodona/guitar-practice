@@ -7,9 +7,9 @@
  *
  *   - the section LIST, each row with a big Practice button (sectionListHtml);
  *   - the EDIT form (editFormHtml / wireEditForm): name, "Change start / end" (the wizard),
- *     Practice this, and the rarely-wanted things (exact seconds, snap, the ladder, DELETE)
- *     folded under "Advanced". The practice screen's gear draws it with the ladder lifted out
- *     of Advanced; a wide song screen draws it inline, beside the lane editor;
+ *     Practice this, the practice ladder as four explained rows, and Delete in red at the end.
+ *     Exact seconds and snap are the wizard's. The practice screen's gear draws it; a wide song
+ *     screen draws it inline, beside the lane editor;
  *   - the song's ⋯ menu (songMenuHtml): practice history, and Delete song folded under Advanced
  *     for the owner only;
  *   - "+ Add section", a three-step wizard on EVERY width (openWizard): Start here -> End here ->
@@ -108,39 +108,41 @@ export function sectionListHtml(sections, tempo, selectedId = null) {
   }).join('');
 }
 
+/** The practice ladder's four settings, each a row: what it is, what it does, its dropdown. */
+const LADDER_ROWS = [
+  { f: 'start_speed', title: 'Start speed', hint: 'Where practice begins.', options: SPEED_OPTIONS, pct: true },
+  { f: 'target_speed', title: 'Target speed', hint: 'Where the ladder stops.', options: SPEED_OPTIONS, pct: true },
+  { f: 'ladder_step', title: 'Step', hint: 'Added each time you move up.', options: STEP_OPTIONS, pct: true },
+  { f: 'reps_to_advance', title: 'Reps', hint: 'Clean passes in a row before the speed goes up.', options: REPS_OPTIONS, pct: false },
+];
+
 /**
- * The edit form for one section. `mode` 'sheet' (a phone: ends with Done) or 'inline' (a wide
- * screen, beside the lanes: no Done, it is always there). Everything a person rarely wants sits
- * under Advanced, folded unless `advancedOpen`.
+ * The edit form for one section. `mode` 'sheet' (ends with Done) or 'inline' (a wide song
+ * screen, beside the lanes: no Done, it is always there).
+ *
+ * Name, start/end (the wizard), Practice this, the practice ladder as four explained rows, and
+ * Delete in red at the end. No Advanced fold (Paolo, 2026-12-22): the exact seconds and the snap
+ * live in "Change start / end", which is where a span is edited, and the ladder is what you came
+ * to change. No notes field either; a note already stored is still echoed on every save.
  *
  * @param {object} sec the section
  * @param {{sections?: object[], practice: object, tempo: object, mode?: 'sheet'|'inline',
- *          advancedOpen?: boolean, practiceButton?: boolean, ladderUp?: boolean}} opts
- *          `practiceButton` false drops "Practice this" and `ladderUp` lifts the practice ladder out
- *          of Advanced: the practice screen's gear draws this form, you are already practising,
- *          and the ladder (where a section starts and how it climbs) is what you came to change.
- *
- * No notes field (Paolo, 2026-12-22: "I don't need notes there"). A note already stored is
- * still echoed back on every save, so hiding the field never erases one.
+ *          practiceButton?: boolean}} opts `practiceButton` false drops "Practice this": the
+ *          practice screen's gear draws this form, and you are already practising.
  */
-export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'sheet', advancedOpen = false, practiceButton = true, ladderUp = false }) {
+export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'sheet', practiceButton = true }) {
   const hasTempo = !!(tempo && tempo.bpm > 0);
   const parent = sec.ancestors && sec.ancestors.length
     ? sections.find((s) => s.id === sec.ancestors[sec.ancestors.length - 1])
     : null;
-  const snapRow = hasTempo ? `
-        <div><div class="ui-lbl">Snap when dragging</div>
-          <div class="s-chips" data-snap-group>${['free', 'beat', 'bar'].map((m) => `
-            <button type="button" class="sm-chip${sec.snapped === m ? ' on' : ''}" data-snap="${m}" aria-pressed="${sec.snapped === m}">${m}</button>`).join('')}
-          </div></div>` : '';
-  const ladder = `
-        <div><div class="ui-lbl">Practice ladder</div>
-          <div class="s-grid4">
-            <label class="s-fl"><span class="ui-lbl">Start</span><select class="ui-field mono" data-f="start_speed">${selectOptions(SPEED_OPTIONS, sec.start_speed ?? sec.default_start_speed ?? practice.start_speed, (v) => `${v}%`)}</select></label>
-            <label class="s-fl"><span class="ui-lbl">Target</span><select class="ui-field mono" data-f="target_speed">${selectOptions(SPEED_OPTIONS, sec.target_speed, (v) => `${v}%`)}</select></label>
-            <label class="s-fl"><span class="ui-lbl">Step</span><select class="ui-field mono" data-f="ladder_step">${selectOptions(STEP_OPTIONS, sec.ladder_step ?? practice.ladder_step, (v) => `${v}%`)}</select></label>
-            <label class="s-fl"><span class="ui-lbl">Reps</span><select class="ui-field mono" data-f="reps_to_advance">${selectOptions(REPS_OPTIONS, sec.reps_to_advance ?? practice.reps_to_advance)}</select></label>
-          </div></div>`;
+  const current = {
+    start_speed: sec.start_speed ?? sec.default_start_speed ?? practice.start_speed,
+    target_speed: sec.target_speed,
+    ladder_step: sec.ladder_step ?? practice.ladder_step,
+    reps_to_advance: sec.reps_to_advance ?? practice.reps_to_advance,
+  };
+  const ladder = LADDER_ROWS.map((r) => `
+        <label class="s-lrow"><span class="s-lrow-text"><b>${r.title}</b><small>${r.hint}</small></span><select class="ui-field mono s-lrow-select" data-f="${r.f}">${selectOptions(r.options, current[r.f], r.pct ? (v) => `${v}%` : undefined)}</select></label>`).join('');
   return `
     <div class="s-form" data-edit-form="${escapeHtml(sec.id)}">
       ${mode === 'inline' ? '<div class="ui-lbl">Section</div>' : ''}
@@ -152,18 +154,12 @@ export function editFormHtml(sec, { sections = [], practice, tempo, mode = 'shee
         <button type="button" class="ui-btn ui-btn--ghost" data-range>Change start / end</button>
       </div>
       ${practiceButton ? '<button type="button" class="ui-btn ui-btn--primary s-big" data-go>&#9654; Practice this</button>' : ''}
-      ${ladderUp ? ladder : ''}
+      <div class="s-ladder"><div class="ui-lbl">Practice ladder</div>${ladder}
+      </div>
       <div class="ui-err" data-err role="status"></div>
-      <details class="s-adv" data-advanced${advancedOpen ? ' open' : ''}><summary>Advanced</summary><div>
-        <div class="s-grid2">
-          <label class="s-fl"><span class="ui-lbl">Start (seconds)</span><input class="ui-field mono" data-f="start_s" inputmode="decimal" value="${sec.start_s.toFixed(3)} s"></label>
-          <label class="s-fl"><span class="ui-lbl">End (seconds)</span><input class="ui-field mono" data-f="end_s" inputmode="decimal" value="${sec.end_s.toFixed(3)} s"></label>
-        </div>${snapRow}
-        ${ladderUp ? '' : ladder}
-        ${sec.full_song
-          ? '<div class="ui-sub">The whole-song entry can&rsquo;t be deleted &mdash; change its start/end to trim a long intro or outro.</div>'
-          : '<button type="button" class="ui-btn ui-btn--danger s-big" data-delete>Delete section&hellip;</button>'}
-      </div></details>
+      ${sec.full_song
+        ? '<div class="ui-sub">The whole-song entry can&rsquo;t be deleted &mdash; change its start/end to trim a long intro or outro.</div>'
+        : '<button type="button" class="ui-btn ui-btn--danger s-big" data-delete>Delete section&hellip;</button>'}
       ${mode === 'sheet' ? '<button type="button" class="ui-btn s-big" data-close>Done</button>' : ''}
     </div>`;
 }
@@ -208,8 +204,7 @@ export function editChangesPlayback(partial) {
  * Wire an edit form drawn by editFormHtml inside `scope`.
  * @param {HTMLElement} scope
  * @param {{save: (partial: object) => Promise<any>, remove?: () => Promise<any>,
- *          changeRange: () => void, practice: () => void, close?: () => void,
- *          onAdvancedToggle?: (open: boolean) => void}} h
+ *          changeRange: () => void, practice: () => void, close?: () => void}} h
  */
 export function wireEditForm(scope, h) {
   const errEl = scope.querySelector('[data-err]');
@@ -224,15 +219,10 @@ export function wireEditForm(scope, h) {
       if (patch) run(() => h.save(patch), 'save');
     });
   }
-  for (const btn of scope.querySelectorAll('[data-snap]')) {
-    btn.addEventListener('click', () => run(() => h.save({ snapped: btn.dataset.snap }), 'save'));
-  }
   scope.querySelector('[data-go]')?.addEventListener('click', () => h.practice());
   scope.querySelector('[data-range]')?.addEventListener('click', () => h.changeRange());
   scope.querySelector('[data-close]')?.addEventListener('click', () => h.close?.());
   scope.querySelector('[data-delete]')?.addEventListener('click', () => { if (h.remove) run(() => h.remove(), 'delete'); });
-  const adv = scope.querySelector('[data-advanced]');
-  adv?.addEventListener('toggle', () => h.onAdvancedToggle?.(adv.open));
 }
 
 /** The ⋯ sheet's body: practice history for everyone; Delete song, folded under Advanced, only
@@ -343,6 +333,10 @@ export function openWizard(ctx, editing) {
       </div>
       <div data-s3 hidden>
         <label class="s-fl"><span class="ui-lbl">Name</span><input class="ui-field" data-name value="${escapeHtml(name)}"></label>
+        <div class="s-grid2" style="margin-top:10px">
+          <label class="s-fl"><span class="ui-lbl">Start (seconds)</span><input class="ui-field mono" data-exact-start inputmode="decimal"></label>
+          <label class="s-fl"><span class="ui-lbl">End (seconds)</span><input class="ui-field mono" data-exact-end inputmode="decimal"></label>
+        </div>
       </div>
       <div class="ui-err" data-err></div>
       <div class="sm-spacer"></div>
@@ -425,7 +419,8 @@ export function openWizard(ctx, editing) {
       next.textContent = 'End here';
     } else {
       prompt.textContent = 'Name it and save';
-      hint.textContent = 'Preview plays the section on a loop.';
+      hint.textContent = 'Preview plays the section on a loop. Type exact seconds to fine-tune.';
+      showExact();
       next.textContent = editing ? 'Save changes' : 'Save section';
       next.disabled = false;
     }
@@ -561,6 +556,33 @@ export function openWizard(ctx, editing) {
     renderStep(); updateNext();
   });
   w('[data-name]').addEventListener('input', (e) => { name = e.target.value; });
+
+  // ---- exact seconds (step 3): moved here from the edit form's old Advanced fold (2026-12-22),
+  // since this is where a span is edited. Parsed by editFieldPatch, the same rule the form used.
+  const exactStart = w('[data-exact-start]');
+  const exactEnd = w('[data-exact-end]');
+  function showExact() {
+    if (startS !== null) exactStart.value = `${startS.toFixed(3)} s`;
+    if (endS !== null) exactEnd.value = `${endS.toFixed(3)} s`;
+  }
+  exactStart.addEventListener('change', () => {
+    const patch = editFieldPatch('start_s', exactStart.value);
+    if (patch && patch.start_s >= 0 && endS - patch.start_s >= MIN_SECTION_S) {
+      startS = patch.start_s; w('[data-err]').textContent = ''; stop();
+    } else {
+      w('[data-err]').textContent = `Start must be a number of seconds, at least ${MIN_SECTION_S}s before the end.`;
+    }
+    showExact(); render();
+  });
+  exactEnd.addEventListener('change', () => {
+    const patch = editFieldPatch('end_s', exactEnd.value);
+    if (patch && patch.end_s <= durationS && patch.end_s - startS >= MIN_SECTION_S) {
+      endS = patch.end_s; w('[data-err]').textContent = ''; stop();
+    } else {
+      w('[data-err]').textContent = `End must be a number of seconds, after the start and within the song (${fmtTime(durationS)}).`;
+    }
+    showExact(); render();
+  });
   w('[data-next]').addEventListener('click', async () => {
     const errEl = w('[data-err]');
     if (step === 1) {

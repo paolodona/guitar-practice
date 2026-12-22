@@ -145,6 +145,18 @@ test('circularArcCenter matches a known construction and the bug report\'s own n
   assert.ok(Math.abs(bx - 20.4) < 0.05 && Math.abs(by - 10.5) < 0.05);
 });
 
+test('retract_rep is an X, "that one didn\'t count", not a circular arrow (Paolo, 2026-12-22)', () => {
+  const svg = FOOT_ICONS.retract_rep;
+  const ds = [...svg.matchAll(/<path\s+d="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ds.length, 2, 'two strokes');
+  assert.ok(ds.every((d) => /^M[\d.\s]+L[\d.\s]+$/.test(d)), 'each one straight line, no arc');
+  const dirs = ds.map((d) => {
+    const [x1, y1, x2, y2] = d.match(/[\d.]+/g).map(Number);
+    return Math.sign((x2 - x1) * (y2 - y1));
+  });
+  assert.deepEqual(dirs.sort(), [-1, 1], 'one down-right diagonal, one up-right: they cross');
+});
+
 test('retract_rep\'s own geometry stays inside its viewBox (#7)', () => {
   const svg = FOOT_ICONS.retract_rep;
   const viewBoxMatch = svg.match(/viewBox="([\d.\s]+)"/);

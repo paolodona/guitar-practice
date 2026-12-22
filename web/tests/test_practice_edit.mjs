@@ -56,7 +56,8 @@ test('it reuses the song page\'s edit form and wizard, with the ladder out of Ad
   assert.match(src, /import \{[^}]*editFormHtml[^}]*\} from '\.\/song-mobile\.js'/);
   assert.match(src, /import \{[^}]*wireEditForm[^}]*\} from '\.\/song-mobile\.js'/);
   assert.match(src, /import \{[^}]*openWizard[^}]*\} from '\.\/song-mobile\.js'/);
-  assert.match(openSettingsBody(), /editFormHtml\(editing, \{[^}]*practiceButton: false, ladderUp: true/);
+  assert.match(openSettingsBody(), /editFormHtml\(editing, \{[^}]*practiceButton: false/);
+  assert.ok(!/advancedOpen|ladderUp/.test(openSettingsBody()), 'no Advanced fold to configure');
   assert.ok(!/data-f="start_speed"/.test(src), 'no second ladder form in practice.js');
 });
 
