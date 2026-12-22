@@ -458,10 +458,10 @@ def test_api_song_starting_speed_pct_is_last_practiced_for_full_song(served):
     )
     save_song(song, song_path)
 
-    # Never practiced yet -- falls back to the whole-song default (85, 2026-12-22).
+    # Never practiced yet -- falls back to the whole-song default (100, 2026-12-22).
     _, data = _get_json(base, f"/api/song/{slug}")
     by_id = {s["id"]: s for s in data["sections"]}
-    assert by_id["whole-song"]["starting_speed_pct"] == 85.0
+    assert by_id["whole-song"]["starting_speed_pct"] == 100.0
 
     _post(base, "/api/rep", {
         "song": slug, "section": "whole-song", "speed": 92.0, "semitones": 0,

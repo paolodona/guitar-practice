@@ -155,7 +155,7 @@ class Section(BaseModel):
     snapped: Literal["beat", "bar", "free"]
     target_speed: float
     # The ladder's Start for THIS section -- None means "nobody set one", and
-    # `effective_start_speed` below then answers with the default (85 for the
+    # `effective_start_speed` below then answers with the default (100 for the
     # whole song, 60 for any other section; Paolo, 2026-12-22). Not the song's
     # `practice.start_speed` any more: that is 50 on every song migrate-local
     # imported, written by a tool default, never by a person.
@@ -210,10 +210,11 @@ class Section(BaseModel):
 
 
 #: The ladder's Start when nobody has set one (Paolo, 2026-12-22): "a default rung for the whole
-#: song at 85%, and for any new sections ... 60%". Defaults, never stored: a section keeps
-#: `start_speed: None` until a person picks a Start, so changing these numbers moves every
-#: section nobody has customised, and none that somebody has.
-WHOLE_SONG_START_SPEED = 85.0
+#: song at 85%, and for any new sections ... 60%"; the whole song moved to 100% the same
+#: day. Defaults, never stored: a section keeps `start_speed: None` until a person picks a
+#: Start, so changing these numbers moves every section nobody has customised, and none that
+#: somebody has.
+WHOLE_SONG_START_SPEED = 100.0
 SECTION_START_SPEED = 60.0
 
 

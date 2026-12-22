@@ -659,12 +659,13 @@ def _sec(**kw) -> Section:
     return Section(**{**base, **kw})
 
 
-def test_an_unset_start_is_85_for_the_whole_song_and_60_for_any_other_section() -> None:
+def test_an_unset_start_is_100_for_the_whole_song_and_60_for_any_other_section() -> None:
     """Paolo, 2026-12-22: "a default rung for the whole song at 85%, and for any new sections
-    ... 60%". A default, not a stored value: only a section nobody has given a Start uses it."""
-    assert default_start_speed(_sec(full_song=True)) == 85.0
+    ... 60%"; the whole song moved to 100% the same day. A default, not a stored value: only
+    a section nobody has given a Start uses it."""
+    assert default_start_speed(_sec(full_song=True)) == 100.0
     assert default_start_speed(_sec()) == 60.0
-    assert effective_start_speed(_sec(full_song=True)) == 85.0
+    assert effective_start_speed(_sec(full_song=True)) == 100.0
     assert effective_start_speed(_sec()) == 60.0
 
 

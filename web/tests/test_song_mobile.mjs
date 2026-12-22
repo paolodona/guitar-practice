@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   fmtTime, barBeat, sectionListHtml, editFormHtml, editFieldPatch, songMenuHtml, EMPTY_LIST_HTML,
-  orderSections, editChangesPlayback, durationLabel,
+  orderSections, editChangesPlayback, durationLabel, listTapAction,
 } from '../screens/song-mobile.js';
 import { NO_SELECTION_HTML } from '../screens/song.js';
 import { EMPTY_LANES_HINT } from '../sections.js';
@@ -75,6 +75,18 @@ test('the Practice button is a rounded square with a play triangle and no word (
   assert.match(btn[0], /aria-label="Practice Solo &lt;fast&gt;"/, 'still named for a screen reader');
   assert.match(btn[1], /<svg[^>]*aria-hidden="true"/);
   assert.ok(!/Practice/.test(btn[1]), 'no visible word');
+});
+
+test('on a phone the whole row opens practice; on a wide screen it selects (2026-12-22)', () => {
+  assert.deepEqual(listTapAction({ practiceId: 'solo' }, true), { practice: 'solo' });
+  assert.deepEqual(listTapAction({ practiceId: 'solo' }, false), { practice: 'solo' }, 'the play button practises everywhere');
+  assert.deepEqual(listTapAction({ rowId: 'solo' }, true), { practice: 'solo' }, 'a phone has no inspector to select into');
+  assert.deepEqual(listTapAction({ rowId: 'solo' }, false), { select: 'solo' }, 'a wide screen keeps the lane/inspector selection');
+  assert.equal(listTapAction({}, true), null, 'a tap between rows does nothing');
+  // song.js routes the list's clicks through it, asking the breakpoint at tap time (a rotated phone).
+  assert.match(strip(song), /listTapAction\(\{[^}]*\}, isPhone\(\)\)/);
+  // The row, not just the name, is the target: its padding is part of the tap.
+  assert.match(strip(css), /\.s-row \{[^}]*cursor: pointer/);
 });
 
 test('under the name: how long the section is, not its bars (2026-12-22)', () => {
@@ -246,7 +258,7 @@ test('My settings (tempo, volume, reset) is on every width, folded on a phone', 
 test('selection is one piece of state: the list selects the lanes and the lanes select the list', () => {
   assert.match(song, /function selectSection\(id\) \{\s*selectedId = id;\s*renderLanes\(\);/);
   assert.match(song, /onSelect: \(id\) => \{ selectedId = id;[^\n]*renderList\(\); \}/);
-  assert.match(song, /if \(pick\) selectSection\(pick\.dataset\.select\)/);
+  assert.match(song, /else if \(act\?\.select\) selectSection\(act\.select\)/);
 });
 
 test('section writes are unchanged: one PUT body, one DELETE, keys from ids.js', () => {

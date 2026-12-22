@@ -157,7 +157,7 @@ import { knownRecordingTuning, playsInLabel } from '../tuning.js';
 import { newSectionKey } from '../ids.js';
 import { go } from '../nav.js';
 import {
-  isPhone, orderSections, sectionListHtml, editFormHtml, wireEditForm, songMenuHtml,
+  isPhone, orderSections, sectionListHtml, listTapAction, editFormHtml, wireEditForm, songMenuHtml,
   createOverlays, openWizard,
 } from './song-mobile.js';
 
@@ -1098,9 +1098,10 @@ export function mount(el, payload) {
   }
   listEl.addEventListener('click', (e) => {
     const practice = e.target.closest('[data-practice]');
-    if (practice) { go(practiceHref(practice.dataset.practice)); return; }
-    const pick = e.target.closest('[data-select]');
-    if (pick) selectSection(pick.dataset.select);
+    const row = e.target.closest('[data-row]');
+    const act = listTapAction({ practiceId: practice?.dataset.practice, rowId: row?.dataset.row }, isPhone());
+    if (act?.practice) go(practiceHref(act.practice));
+    else if (act?.select) selectSection(act.select);
   });
 
   /** What the edit form does, wherever it is drawn. `close` is the sheet's, on a phone. */

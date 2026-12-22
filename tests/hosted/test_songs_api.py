@@ -409,10 +409,11 @@ def test_other_users_reps_never_count(world) -> None:
     assert s["starting_speed_pct"] == 60.0 and s["clean_at_speed"] == 0
 
 
-def test_an_unset_start_is_the_default_85_whole_song_60_section_and_never_stored(world) -> None:
-    """Paolo, 2026-12-22: the whole song starts at 85% and any other section at 60% unless the
-    person practising has set a Start. The song-level `practice.start_speed` that migrate-local
-    copied in (50 on every imported song, a tool default nobody chose) no longer outranks it."""
+def test_an_unset_start_is_the_default_100_whole_song_60_section_and_never_stored(world) -> None:
+    """Paolo, 2026-12-22: the whole song starts at 100% (85% until later that day) and any
+    other section at 60% unless the person practising has set a Start. The song-level
+    `practice.start_speed` that migrate-local copied in (50 on every imported song, a tool
+    default nobody chose) no longer outranks it."""
     sid = add_song(world.engine, world.ada)
     with Session(world.engine) as db:
         db.add(models.UserSongSettings(user_id=world.ada, song_id=sid,
@@ -422,11 +423,11 @@ def test_an_unset_start_is_the_default_85_whole_song_60_section_and_never_stored
     add_section(world.engine, world.ada, sid, "riff", 10, 20)
     add_section(world.engine, world.ada, sid, "lick", 12, 14, start_speed=75.0)
     by = {s["id"]: s for s in world.client.get(f"{API}/{sid}").json()["sections"]}
-    assert by["full"]["starting_speed_pct"] == 85.0 and by["full"]["start_speed"] is None
+    assert by["full"]["starting_speed_pct"] == 100.0 and by["full"]["start_speed"] is None
     assert by["riff"]["starting_speed_pct"] == 60.0 and by["riff"]["start_speed"] is None
     assert by["lick"]["starting_speed_pct"] == 75.0, "a Start someone set wins"
     # The forms show the default for an unset Start, from the server, not a number of their own.
-    assert (by["full"]["default_start_speed"], by["riff"]["default_start_speed"]) == (85.0, 60.0)
+    assert (by["full"]["default_start_speed"], by["riff"]["default_start_speed"]) == (100.0, 60.0)
     put = world.client.put(f"{API}/{sid}/sections/riff", json={
         "name": "Riff", "start_s": 10, "end_s": 20, "target_speed": 100})
     assert put.status_code == 200

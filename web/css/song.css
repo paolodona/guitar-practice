@@ -37,7 +37,9 @@
 .s-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0 6px; }
 .s-add { border-color: var(--accent-dim); background: var(--accent-tint); color: var(--on-tint); font-weight: 600; }
 .s-add:hover { background: var(--accent-tint); color: var(--ink); }
-.s-row { flex-wrap: nowrap; }
+/* The whole row is the target (a phone opens practice, a wide screen selects): song-mobile.js listTapAction */
+.s-row { flex-wrap: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.s-row:active { background: var(--accent-tint); }
 .s-row-main {
   flex: 1 1 auto; min-width: 0; background: none; border: none; padding: 0; margin: 0;
   color: inherit; text-align: left; cursor: pointer; font: inherit;

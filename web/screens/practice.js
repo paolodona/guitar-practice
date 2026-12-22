@@ -588,7 +588,7 @@ export function mount(el, payload) {
     // section set its own `start_speed` (found live 2026-09-26 alongside
     // the "whole song" full_song fix: same override, same miss, just the
     // ladder-config copy of it rather than the full_song fallback).
-    // An unset Start is the server's default (`default_start_speed`: 85 whole song, 60 any other
+    // An unset Start is the server's default (`default_start_speed`: 100 whole song, 60 any other
     // section, manifest.effective_start_speed); the song-level number is only an old payload's.
     startSpeed: section.start_speed ?? section.default_start_speed ?? payload.practice.start_speed,
     ladderStep: section.ladder_step ?? payload.practice.ladder_step,

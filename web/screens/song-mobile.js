@@ -107,8 +107,8 @@ const PLAY_ICON = '<svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="
 export const EMPTY_LIST_HTML = '<div class="s-empty" data-empty>No sections yet. Use <b>+ Add section</b> to mark the part you want to loop.</div>';
 
 /**
- * The section list: one row per section, nested ones indented by depth. The row's own name is a
- * button that SELECTS it (on a wide screen that is the lane tile and the waveform box too); under
+ * The section list: one row per section, nested ones indented by depth. Tapping the row opens
+ * practice on a phone and SELECTS it on a wide screen (listTapAction below); under
  * the name, how long it is (not its bars: 2026-12-22) and its progress, so you can see at a glance
  * where to practise next. Practice is a rounded-square play button. There is no Edit button: a
  * section is edited from the practice screen's gear. `selectedId`'s row carries aria-current.
@@ -128,6 +128,20 @@ export function sectionListHtml(sections, tempo, selectedId = null) {
         <button type="button" class="ui-btn ui-btn--primary s-play" data-practice="${id}" aria-label="Practice ${escapeHtml(s.name)}">${PLAY_ICON}</button>
       </div>`;
   }).join('');
+}
+
+/**
+ * What a tap on the section list does. `practiceId` is the play button's section, `rowId` the row's
+ * (anywhere on it, its padding included). The play button practises on every width. The rest of the
+ * row opens practice on a phone (Paolo, 2026-12-22: "tap on it and go into the practice mode") --
+ * a phone has no inspector, so selecting there showed nothing -- and SELECTS on a wide screen,
+ * where the selection drives the lane tile, the waveform box and the inline edit form.
+ * @returns {{practice: string} | {select: string} | null}
+ */
+export function listTapAction({ practiceId = null, rowId = null }, phone) {
+  if (practiceId) return { practice: practiceId };
+  if (!rowId) return null;
+  return phone ? { practice: rowId } : { select: rowId };
 }
 
 /** The practice ladder's four settings, each a row: what it is, what it does, its dropdown. */

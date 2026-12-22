@@ -467,7 +467,7 @@ class WoodshedHandler(BaseHTTPRequestHandler):
         there is no rung to have earned. Before ever being practiced, it
         falls back to its own `start_speed` override if set (a "whole song"
         entry meant to always play at 100%, say), and only then to the
-        default (`manifest.effective_start_speed`: 85 for the whole song, 60
+        default (`manifest.effective_start_speed`: 100 for the whole song, 60
         for any other section, 2026-12-22). Every other section resumes at
         the highest rung with `reps_to_advance` clean reps already banked
         (`ladder.starting_speed`, unchanged, just wired in here for the
