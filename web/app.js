@@ -52,6 +52,7 @@
 
 import { attach } from './keys.js';
 import { linkClickHandler } from './nav.js';
+import { createDeployWatch, isStaleCodeError, claimReload } from './deploy.js';
 import { api, toSignIn } from './api.js';
 import { connect as connectLive } from './live.js';
 import { start as startDevices, capabilities as deviceCapabilities, mergeCapabilities } from './devices.js';
@@ -346,6 +347,21 @@ export function routeErrorDetail(err) {
   return (err && err.message) || String(err);
 }
 
+/** The deploy this page was loaded from, and whether the server has moved on (web/deploy.js). */
+const deployWatch = createDeployWatch({
+  fetchRef: async () => {
+    const res = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'same-origin' });
+    if (!res.ok) throw new Error(`health ${res.status}`);
+    return (await res.json()).git_ref;
+  },
+});
+/** How long a screen change may wait for that answer; a slower one counts at the next change. */
+const DEPLOY_CHECK_WAIT_MS = 800;
+
+function sessionStorageOrNull() {
+  try { return globalThis.sessionStorage || null; } catch { return null; }
+}
+
 function showRouteError(el, opts) {
   el.innerHTML = routeErrorHtml(opts);
   const reload = el.querySelector && el.querySelector('[data-route-reload]');
@@ -380,6 +396,14 @@ export async function route() {
   if (!el) {
     throw new Error(`app.js: index.html has no #${SCREEN_ROOT_ID} to mount into`);
   }
+  // A deploy since this page loaded: take this screen change as a full load, so the new screen
+  // never runs against modules an older deploy left in memory (web/deploy.js). The hash has
+  // already changed, so the reload lands on the screen being opened.
+  await deployWatch.checkWithin(DEPLOY_CHECK_WAIT_MS);
+  if (deployWatch.isStale()) {
+    globalThis.location.reload();
+    return;
+  }
   if (currentUnmount) {
     const unmount = currentUnmount;
     currentUnmount = null;
@@ -402,6 +426,11 @@ export async function route() {
     currentUnmount = typeof result === 'function' ? result : null;
   } catch (err) {
     console.error(`app.js: could not load ${location.hash || '#/'}`, err);
+    // The safety net for a deploy that landed between two checks: reload once, by itself.
+    if (isStaleCodeError(err, globalThis.navigator?.onLine !== false) && claimReload(sessionStorageOrNull())) {
+      globalThis.location.reload();
+      return;
+    }
     showRouteError(el, { title: 'Couldn\u2019t load this page', detail: routeErrorDetail(err), reload: true });
   }
 }
@@ -417,6 +446,12 @@ export async function start() {
   // the shell was served: back to sign-in.
   const me = await loadSession();
   if (!me.signedIn && toSignIn()) return;
+  // Remember which deploy this page runs, and ask again when the tab comes back to the front (a
+  // phone left on the practice screen overnight): the next screen change then loads in full.
+  deployWatch.boot();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') deployWatch.check();
+  });
   attach(window);
   // The device layer (task 5.5) is started BEFORE the live socket so it hears the first
   // `agent` frame. It decides whether the foot controller arrives through the agent or through
