@@ -36,7 +36,12 @@ crash on the song screen, render requests answered 429, an always-visible empty 
    Hosted renders use Opus only where the probe proves the seam sample-exact, FLAC otherwise.
 4. **The new Devices card** ("Move your local library here") and the server-side dashboard.
 5. **GX-100 on real hardware** through the agent (`agent/`): the driver has only run against fakes.
-6. `songs/no-farts-in-the-car` has **no audio file**: upload one in the UI if there is one.
+6. `songs/no-farts-in-the-car` has **no audio file**. It cannot be added in the UI yet (see "Attach
+   audio to an existing song" below); until then, delete and re-add the song with its file.
+7. **The UX unification** (`docs/11-ux-review.md`, commit 3661aec): every screen at phone and laptop
+   widths (especially 1366×768 on the practice screen), the song screen crossing 760 px (the
+   waveform panel appears), dashboard drag-to-reorder and drag-to-create sections, dialog focus and
+   Escape, the wizard's Back button hidden on step 1, double-click rename opening the edit form.
 
 ## Decisions waiting on Paolo
 
@@ -45,18 +50,22 @@ crash on the song screen, render requests answered 429, an always-visible empty 
   stores the **band's BPM** and the percentage is derived as band BPM ÷ the song's detected
   `tempo.bpm`. The record's tempo is detected already; the band's cannot be, it is a fact about the
   band. One function holds the interpretation (`domain.scaled_target_speed`).
-- **Autoplay hint.** Opening a practice URL directly (reload, pasted link) has no user gesture, so
-  Chrome refuses audio; the screen rolls back to paused correctly but silently. Offer: a visible
-  "press Space to start". Console noise about `AudioContext was not allowed to start` is expected.
 - **Rename to `practice`** (Phase 7): only when Paolo says everything is stable. Order: module
   `practice.py` -> `readiness.py` first, then package `woodshed` -> `practice`, `hosted/` ->
   `practice/server/`, the CLI, `PracticeError`, the UI copy. Renaming the GitHub repo is his action.
 - **Phase 6.4:** retire `server.py`, `web-local/` and the old capture code (the local app still runs
   via `woodshed serve` until then).
 - The other open questions in docs/09 §10 (backups pulled to the PC, owner removal and keep-a-copy,
-  section templates, account deletion against the append-only ledger, relay latency).
+  account deletion against the append-only ledger, relay latency). Section templates are decided:
+  no copying between users (2026-12-22).
 
 ## Small follow-ups (no decision needed)
+
+- **Attach audio to an existing song.** `routers/songs.py` accepts audio only when a song is created,
+  and its PATCH has no audio field, so a song with no recording shows only "No recording yet" (the
+  "· Upload" half of docs/11 A was deferred for this). Needs: an owner-only upload route on the song
+  (same blob store and `analyze_after_bind` path as create, and the same `hosted/access.py` checks),
+  then an "Upload" link on that row and in the song screen's ⋯ menu.
 
 - The dashboard's empty state (no setlists at all) shows no Devices link.
 - `GET /auth/me` reports `capabilities.devices` only for a user with a live agent that has reported a
