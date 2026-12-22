@@ -4,7 +4,7 @@
  * Mobile-first: the base is what used to be the phone-only screen, on every width:
  *   - the shared top bar (‹ back · title + artist · ⋯), the ⋯ sheet holding Practice history and,
  *     for the owner only, Delete song folded under Advanced;
- *   - the Transpose stepper with its "plays in" caption, and under it "My settings in <setlist>"
+ *   - the Transpose stepper with its "tuning: …" caption, and under it "My settings in <setlist>"
  *     (tempo % and volume dB, web/overrides.js) — folded behind a disclosure on a phone;
  *   - the section LIST with Edit and Practice buttons, and "+ Add section", the three-step wizard
  *     (Start here -> End here -> Name it) on EVERY width. The list, the edit form and the wizard
@@ -134,7 +134,7 @@
  * deselected the tile mid-edit while the inspector carried on showing it.
  * One piece of state, one owner.
  */
-import { del, get, put } from '../app.js';
+import { del, get, patch, put, route } from '../app.js';
 import { confirmDialog, alertDialog } from '../confirm.js';
 import { deleteSong, deleteSongErrorText } from '../song-delete.js';
 import { overrideBody, sourceLabel } from '../overrides.js';
@@ -492,14 +492,29 @@ export function mount(el, payload) {
   const transportClockEl = root.querySelector('[data-transport-clock]');
   const practiceHref = (id) => `#/practice/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`;
 
-  // The ⋯ sheet: practice history for everyone; Delete song, under Advanced, for the owner only.
+  // The ⋯ sheet: practice history for everyone; for the owner, the recording's tuning and, at the
+  // bottom in red, Delete song.
   //
   // Deliberately irreversible: this deletes the song and its audio for everyone who could read
   // it. It does NOT touch the reps ledger (CLAUDE.md -- the ledger never loses a line, even for a
   // song that no longer exists). The one dialog (web/song-delete.js: asked exactly once, with the
   // count of other people who lose it) is the only guard against a misclick; there is no undo.
   root.querySelector('[data-more]').addEventListener('click', () => {
-    const sheet = overlays.openSheet('Song settings', songMenuHtml({ owned: payload.owned }));
+    const sheet = overlays.openSheet('Song settings', songMenuHtml({ owned: payload.owned, tuning: knownRecordingTuning(payload.recording) }));
+    // The owner's correction of the recording's tuning (PATCH, owner-only on the server too). It
+    // changes the transpose a setlist derives, so the page is read again rather than patched up.
+    const tuningSel = sheet.querySelector('[data-song-tuning]');
+    tuningSel?.addEventListener('change', async () => {
+      const errEl = sheet.querySelector('[data-song-err]');
+      if (errEl) errEl.textContent = '';
+      try {
+        await patch(`/songs/${encodeURIComponent(slug)}`, { recording_tuning: tuningSel.value || null });
+        overlays.closeAny();
+        route();
+      } catch (err) {
+        if (errEl) errEl.textContent = `Could not save: ${(err && err.message) || 'unknown error'}`;
+      }
+    });
     sheet.querySelector('[data-history]').addEventListener('click', () => {
       overlays.closeAny();
       go(`#/progress/${encodeURIComponent(slug)}`);

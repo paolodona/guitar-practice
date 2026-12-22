@@ -196,18 +196,37 @@ test('edit field rules: empty names and unparseable numbers send nothing', () =>
   assert.equal(editFieldPatch('lane', '3'), null, 'derived fields are never written');
 });
 
-test('⋯ sheet: practice history for all; Delete song only for the owner, folded under Advanced', () => {
-  const owner = songMenuHtml({ owned: true });
+test('song settings: practice history for all; the owner also gets the tuning and, last, a red Delete (2026-12-22)', () => {
+  const owner = songMenuHtml({ owned: true, tuning: 'D standard' });
+  assert.ok(!/Advanced|<details/.test(owner), 'no Advanced fold');
   assert.match(owner, /data-history>Practice history</);
-  assert.ok(owner.indexOf('data-del-song') > owner.indexOf('<summary>Advanced</summary>'));
-  const member = songMenuHtml({ owned: false });
-  assert.ok(!/data-del-song|Advanced/.test(member));
+  // The tuning the record was made in, correctable by its owner: a dropdown of the known names
+  // plus "Not set", the current one selected. Called "tuning", never a key: D standard is how
+  // the instrument is tuned, not what key the song is in.
+  assert.match(owner, /<b>Tuning of the recording<\/b>/);
+  assert.match(owner, /<select class="ui-field[^"]*" data-song-tuning>/);
+  assert.match(owner, /<option value="">Not set<\/option>/);
+  assert.match(owner, /<option value="D standard" selected>D standard<\/option>/);
+  assert.match(owner, /<option value="Drop D">Drop D<\/option>/);
+  assert.match(owner, /<option value="Eb standard">E♭ standard<\/option>/);
+  assert.match(songMenuHtml({ owned: true, tuning: null }), /<option value="" selected>Not set<\/option>/);
+  // Delete is the last thing in the sheet, red, and still opens the confirm dialog (song.js).
+  assert.match(owner, /class="ui-btn ui-btn--danger s-big" data-del-song>Delete song&hellip;<\/button>\s*$/);
+  assert.ok(owner.indexOf('data-close') < owner.indexOf('data-del-song'));
+  const member = songMenuHtml({ owned: false, tuning: 'D standard' });
+  assert.ok(!/data-del-song|data-song-tuning|Advanced/.test(member), 'only the owner changes the song');
   assert.match(member, /Practice history/);
+  assert.match(member, /data-close>Close</);
+});
+
+test('song.js saves the tuning as the song\'s own (owner PATCH) and re-reads the page', () => {
+  assert.match(song, /songMenuHtml\(\{ owned: payload\.owned, tuning: knownRecordingTuning\(payload\.recording\) \}\)/);
+  assert.match(song, /patch\(`\/songs\/\$\{encodeURIComponent\(slug\)\}`, \{ recording_tuning: [^}]*\|\| null \}\)/);
 });
 
 test('song.js: one ⋯ sheet, one wizard for every width, the edit form only inline beside the lanes on a wide screen', () => {
   assert.match(song, /barHtml\(\{ back: '#\/', backLabel: 'Back to setlists', title: payload\.title, sub, more: 'data-more'/);
-  assert.match(song, /overlays\.openSheet\('Song settings', songMenuHtml\(\{ owned: payload\.owned \}\)\)/);
+  assert.match(song, /overlays\.openSheet\('Song settings', songMenuHtml\(\{ owned: payload\.owned, tuning: /);
   assert.match(song, /root\.querySelector\('\[data-add\]'\)\.addEventListener\('click', openAddWizard\)/);
   assert.ok(!/isPhone\(\)[^\n]*openWizard|openWizard[^\n]*isPhone\(\)/.test(song), 'the wizard is not gated by width');
   assert.ok(!/openSheet\('Edit section'/.test(song), 'no phone edit sheet: the practice screen\'s gear edits a section');

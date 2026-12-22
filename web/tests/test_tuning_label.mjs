@@ -34,40 +34,40 @@ function test(name, fn) {
 // ---- the reported bug, stated as its own case ----
 
 test('a −1 press renames the caption (the bug: it stayed on the recording tuning)', () => {
-  assert.equal(playsInLabel('E standard', 0), 'plays in E standard');
-  assert.equal(playsInLabel('E standard', -1), 'plays in E♭ standard');
+  assert.equal(playsInLabel('E standard', 0), 'tuning: E standard');
+  assert.equal(playsInLabel('E standard', -1), 'tuning: E♭ standard');
 });
 
 // ---- naming the tuning you end up in ----
 
 test('the shift walks the standard-tuning ladder in both directions', () => {
-  assert.equal(playsInLabel('E standard', -2), 'plays in D standard');
-  assert.equal(playsInLabel('E standard', -3), 'plays in C# standard');
-  assert.equal(playsInLabel('E standard', -5), 'plays in B standard');
-  assert.equal(playsInLabel('Eb standard', 1), 'plays in E standard');
-  assert.equal(playsInLabel('D standard', 2), 'plays in E standard');
-  assert.equal(playsInLabel('B standard', 2), 'plays in C# standard');
-  assert.equal(playsInLabel('B standard', 5), 'plays in E standard');
+  assert.equal(playsInLabel('E standard', -2), 'tuning: D standard');
+  assert.equal(playsInLabel('E standard', -3), 'tuning: C# standard');
+  assert.equal(playsInLabel('E standard', -5), 'tuning: B standard');
+  assert.equal(playsInLabel('Eb standard', 1), 'tuning: E standard');
+  assert.equal(playsInLabel('D standard', 2), 'tuning: E standard');
+  assert.equal(playsInLabel('B standard', 2), 'tuning: C# standard');
+  assert.equal(playsInLabel('B standard', 5), 'tuning: E standard');
 });
 
 test('the flat marker is the unicode flat, matching tuning.tuning_label', () => {
-  assert.equal(playsInLabel('Eb standard', 0), 'plays in E♭ standard');
+  assert.equal(playsInLabel('Eb standard', 0), 'tuning: E♭ standard');
   // Only a flat NOTE name is remapped -- "#" already reads correctly, and a
   // stray "b" mid-word is not a flat.
-  assert.equal(playsInLabel('C# standard', 0), 'plays in C# standard');
-  assert.equal(playsInLabel('Drop D', 0), 'plays in Drop D');
+  assert.equal(playsInLabel('C# standard', 0), 'tuning: C# standard');
+  assert.equal(playsInLabel('Drop D', 0), 'tuning: Drop D');
 });
 
 test('a drop tuning stays in its own family -- shifting Drop D down one is '
      + 'Drop C#, not Eb standard (tuning.py\'s _DROP_PARENTS reasoning: the '
      + 'low string is still a tone below the rest)', () => {
   assert.equal(shiftedTuning('Drop D', -1), 'Drop C#');
-  assert.equal(playsInLabel('Drop D', -1), 'plays in Drop C#');
-  assert.equal(playsInLabel('Drop C#', 1), 'plays in Drop D');
+  assert.equal(playsInLabel('Drop D', -1), 'tuning: Drop C#');
+  assert.equal(playsInLabel('Drop C#', 1), 'tuning: Drop D');
   // The chain keeps going: Drop C# down one more is Drop C, not Drop D's
   // family collapsing back into a standard tuning name.
   assert.equal(shiftedTuning('Drop D', -2), 'Drop C');
-  assert.equal(playsInLabel('Drop D', -2), 'plays in Drop C');
+  assert.equal(playsInLabel('Drop D', -2), 'tuning: Drop C');
 });
 
 // ---- and refusing to name one that has no name ----
@@ -81,14 +81,14 @@ test('a shift that lands on no known tuning says the shift instead of '
   // Drop D, Drop C#, Drop C and Drop B happen to cover four consecutive
   // semitones (0 down to -3) between them, so shiftedTuning finds a name
   // at every one of those -- the ladder only runs dry one step further.
-  assert.equal(playsInLabel('Drop D', -3), 'plays in Drop B');
+  assert.equal(playsInLabel('Drop D', -3), 'tuning: Drop B');
   assert.equal(playsInLabel('Drop D', -4), 'shifted -4');
   assert.equal(shiftedTuning('Drop D', -4), null);
 });
 
 test('an unrecognised recording tuning degrades rather than throwing -- '
      + 'song.yaml files predate the fixed-choice dropdown', () => {
-  assert.equal(playsInLabel('Open G', 0), 'plays in Open G');
+  assert.equal(playsInLabel('Open G', 0), 'tuning: Open G');
   assert.equal(playsInLabel('Open G', -1), 'shifted -1');
   assert.equal(shiftedTuning('Open G', 0), null);
 });
@@ -146,7 +146,7 @@ test('song.js renders the caption through playsInLabel rather than '
     'song.js should import playsInLabel from ../tuning.js',
   );
   assert.ok(
-    !/plays in \$\{/.test(src),
+    !/tuning: \$\{/.test(src),
     'the "plays in …" caption must not be interpolated into the header template -- '
     + 'that is the bug: it renders once and never updates',
   );

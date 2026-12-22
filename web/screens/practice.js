@@ -155,7 +155,7 @@ export { isCompact };
  */
 export function tuningCaption(recordingTuning, shift) {
   const moved = shift === 0 ? 'NOT TRANSPOSED' : `TRANSPOSED ${shift > 0 ? '+' : ''}${shift}`;
-  return recordingTuning ? `RECORDING IN ${String(recordingTuning).toUpperCase()} · ${moved}` : moved;
+  return recordingTuning ? `TUNING ${String(recordingTuning).toUpperCase()} · ${moved}` : moved;
 }
 
 function secPerBeat(tempo) { return 60 / tempo.bpm; }

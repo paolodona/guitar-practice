@@ -10,8 +10,8 @@
  *     Practice this, the practice ladder as four explained rows, and Delete in red at the end.
  *     Exact seconds and snap are the wizard's. The practice screen's gear draws it; a wide song
  *     screen draws it inline, beside the lane editor;
- *   - the song's ⋯ menu (songMenuHtml): practice history, and Delete song folded under Advanced
- *     for the owner only;
+ *   - the song's ⋯ menu (songMenuHtml): practice history; for the owner, the recording's tuning
+ *     and a red Delete song at the bottom;
  *   - "+ Add section", a three-step wizard on EVERY width (openWizard): Start here -> End here ->
  *     Name it. The waveform scrolls under a fixed cursor (one finger pans, two pinch to zoom, a
  *     tap places the cursor, "Listen" plays from it), so there is no hidden gesture that creates
@@ -29,6 +29,7 @@ import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { drawGrid, sizeCanvas, viewX, positionAt, slicePeaksToWindow, snapToGrid } from '../timeline.js';
 import { createEngine } from '../player.js';
 import { escapeHtml, relativeLabel } from '../ui.js';
+import { KNOWN_TUNINGS, prettyTuning } from '../tuning.js';
 
 // The app's one breakpoint (web/layout.js), re-exported for song.js and the tests.
 export { PHONE_QUERY, isPhone } from '../layout.js';
@@ -246,17 +247,28 @@ export function wireEditForm(scope, h) {
   scope.querySelector('[data-delete]')?.addEventListener('click', () => { if (h.remove) run(() => h.remove(), 'delete'); });
 }
 
-/** The ⋯ sheet's body: practice history for everyone; Delete song, folded under Advanced, only
- *  for the person who owns the song. */
-export function songMenuHtml({ owned }) {
+/**
+ * The song settings sheet: Practice history for everyone. The song's owner also gets the tuning the
+ * recording was made in -- fixable when it was entered wrong -- and, last and in red, Delete song
+ * (2026-12-22: no Advanced fold; the delete still opens its confirm dialog, song-delete.js).
+ * It is called "tuning", never a key: D standard says how the instrument is tuned, and a song in
+ * D standard can be in any key.
+ *
+ * @param {{owned: boolean, tuning?: string|null}} opts `tuning` the declared tuning, or null.
+ */
+export function songMenuHtml({ owned, tuning = null }) {
+  const choices = [['', 'Not set'], ...KNOWN_TUNINGS.map((t) => [t, prettyTuning(t)])];
+  const known = !tuning || KNOWN_TUNINGS.includes(tuning) ? choices : [...choices, [tuning, tuning]];
+  const tuningRow = `
+    <label class="s-lrow"><span class="s-lrow-text"><b>Tuning of the recording</b><small>How the record was tuned, not its key. Setlists work out their transpose from it.</small></span><select class="ui-field s-lrow-select s-tuning-select" data-song-tuning>${
+      known.map(([v, label]) => `<option value="${escapeHtml(v)}"${v === (tuning ?? '') ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')
+    }</select></label>
+    <div class="ui-err" data-song-err role="status"></div>`;
   return `
-    <button type="button" class="ui-btn s-big" data-history>Practice history</button>
-    ${owned === false ? '' : `
-    <details class="s-adv"><summary>Advanced</summary><div>
-      <div class="ui-sub">Removes the song from your library and from every setlist you own. Your practice history is kept.</div>
-      <button type="button" class="ui-btn ui-btn--danger s-big" data-del-song>Delete song&hellip;</button>
-    </div></details>`}
-    <button type="button" class="ui-btn s-big" data-close>Close</button>`;
+    <button type="button" class="ui-btn s-big" data-history>Practice history</button>${owned === false ? '' : tuningRow}
+    <button type="button" class="ui-btn s-big" data-close>Close</button>${owned === false ? '' : `
+    <div class="ui-sub">Delete song: removes the song from your library and from every setlist you own. Your practice history is kept.</div>
+    <button type="button" class="ui-btn ui-btn--danger s-big" data-del-song>Delete song&hellip;</button>`}`;
 }
 
 /**

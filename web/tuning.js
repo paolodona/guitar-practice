@@ -121,7 +121,9 @@ export function knownRecordingTuning(recording) {
 }
 
 /**
- * The song page's transpose caption: what you will actually hear.
+ * The song page's transpose caption: the tuning you will actually hear. Worded "tuning: D
+ * standard", never "plays in" or "in" (2026-12-22): D standard is how the instrument is tuned,
+ * not the key the song is in.
  *
  * At shift 0 that is the recording's own tuning. Otherwise it is the tuning
  * the shift lands on, and — when the shift lands between the names — the
@@ -139,8 +141,8 @@ export function playsInLabel(recordingTuning, shift) {
   if (!recordingTuning) {
     return shift ? `transposed ${shift > 0 ? '+' : ''}${shift}` : 'not transposed';
   }
-  if (!shift) return `plays in ${prettyTuning(recordingTuning)}`;
+  if (!shift) return `tuning: ${prettyTuning(recordingTuning)}`;
   const landed = shiftedTuning(recordingTuning, shift);
-  if (landed !== null) return `plays in ${prettyTuning(landed)}`;
+  if (landed !== null) return `tuning: ${prettyTuning(landed)}`;
   return `shifted ${shift > 0 ? '+' : ''}${shift}`;
 }

@@ -137,9 +137,9 @@ test('no transpose stepper on the practice screen: it is the song\'s, set on the
 });
 
 test('tuningCaption: names the recording\'s tuning when there is one, and says Transposed', () => {
-  assert.equal(tuningCaption('E', 0), 'RECORDING IN E · NOT TRANSPOSED');
-  assert.equal(tuningCaption('Eb', 2), 'RECORDING IN EB · TRANSPOSED +2');
-  assert.equal(tuningCaption('E', -1), 'RECORDING IN E · TRANSPOSED -1');
+  assert.equal(tuningCaption('E', 0), 'TUNING E · NOT TRANSPOSED');
+  assert.equal(tuningCaption('Eb', 2), 'TUNING EB · TRANSPOSED +2');
+  assert.equal(tuningCaption('E', -1), 'TUNING E · TRANSPOSED -1');
 });
 
 test('tuningCaption: a recording with no tuning (it is optional) does not break the screen', () => {

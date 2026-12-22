@@ -144,7 +144,7 @@ test('one name per destination: "Practice history" and "library"', () => {
   assert.match(read('../screens/song-mobile.js'), /data-history>Practice history</);
   assert.match(read('../screens/progress.js'), /title: 'Practice history'/);
   assert.ok(!/title: 'Progress'/.test(read('../screens/progress.js')));
-  assert.match(read('../screens/song-mobile.js'), /Removes the song from your library/);
+  assert.match(read('../screens/song-mobile.js'), /[Rr]emoves the song from your library/);
   assert.match(read('../song-delete.js'), /It leaves your library and every setlist you own/);
   assert.ok(!/song list and every setlist/.test(read('../song-delete.js')));
 });
