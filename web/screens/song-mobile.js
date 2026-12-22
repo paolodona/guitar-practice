@@ -30,7 +30,7 @@ import { drawGrid, sizeCanvas, viewX, positionAt, slicePeaksToWindow, snapToGrid
 import { createEngine } from '../player.js';
 import { escapeHtml, relativeLabel } from '../ui.js';
 import { KNOWN_TUNINGS, prettyTuning } from '../tuning.js';
-import { rungs } from '../ladder.js';
+import { rungs, MAX_SPEED_PCT } from '../ladder.js';
 
 // The app's one breakpoint (web/layout.js), re-exported for song.js and the tests.
 export { PHONE_QUERY, isPhone } from '../layout.js';
@@ -39,8 +39,9 @@ export const MIN_SECTION_S = 0.3;
 const MAX_ZOOM = 64;
 // Edit-form dropdowns (Paolo, live 2026-09-06: "dropdown rather than free text so I can select
 // more quickly"). SPEED_OPTIONS backs both Start and Target, a wider floor than the preview rungs
-// since a genuinely hard passage may start well under 50%.
-export const SPEED_OPTIONS = Array.from({ length: 19 }, (_, i) => 10 + i * 5); // 10..100 by 5
+// since a genuinely hard passage may start well under 50%, and up to the app's ceiling
+// (ladder.js, 140%) so a Target can sit above the record's own speed.
+export const SPEED_OPTIONS = Array.from({ length: (MAX_SPEED_PCT - 10) / 5 + 1 }, (_, i) => 10 + i * 5); // 10..140 by 5
 export const STEP_OPTIONS = [1, 2, 2.5, 5, 10, 15, 20];
 export const REPS_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 

@@ -37,12 +37,13 @@ class Render:
     start_s: float  # source seconds, section start (NOT including pre-roll)
     end_s: float  # source seconds, section end
     pre_roll_s: float  # source seconds of lead-in rendered ahead of start_s
-    # 0.40 .. 1.10, a FRACTION -- never a percent in this one field.
+    # 0.40 .. 1.40, a FRACTION -- never a percent in this one field.
     #
-    # The ceiling is 1.10, not 1.00, and that was a real decision (settled
-    # 2026-09-06, BACKLOG): Paolo asked to be able to push a section FASTER
-    # than the recording on purpose -- get comfortable ahead of 100%, then
-    # come back down -- so `web/player.js` allows a manual speed up to 110%.
+    # The ceiling is above 1.00, and that was a real decision (1.10 settled
+    # 2026-09-06, BACKLOG; raised to 1.40 on 2026-12-22, `web/ladder.js`
+    # MAX_SPEED_PCT): Paolo asked to be able to push a section FASTER than
+    # the recording on purpose -- get comfortable ahead of 100%, then come
+    # back down -- and a section's target may now sit up there too.
     # The practice loop plays from the render CACHE, so a cache capped at
     # 1.00 would mean the one speed range he asked for is the one range that
     # silently falls back to the real-time stretcher. The cache follows the
@@ -50,7 +51,8 @@ class Render:
     #
     # What does NOT follow: the ladder. `ladder.rungs()` still stops at
     # `target_speed` and `on_clean` still never advances past it, so nothing
-    # auto-climbs above 100% -- going there is always a deliberate press.
+    # auto-climbs above the section's own target -- going past it is always
+    # a deliberate press.
     speed: float
     crossfade_ms: float = 10.0
     # Phase 1, G2: docs/02-data-model.md:47's practice.pre_roll_every_pass,

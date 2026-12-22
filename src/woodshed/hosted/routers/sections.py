@@ -39,6 +39,10 @@ from ..errors import ApiError
 router = APIRouter(prefix="/songs", tags=["sections"], dependencies=[Depends(require_same_origin)])
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
+#: The fastest practice speed, in percent: web/ladder.js's MAX_SPEED_PCT, inside the render
+#: grid (renders.py's SPEED_MAX). Above 100 on purpose: a solo or a song played faster than the
+#: record (Paolo, 2026-12-22).
+MAX_SPEED_PCT = 140.0
 GX100_DRIVER = "gx100"
 
 
@@ -47,8 +51,8 @@ class SectionBody(BaseModel):
     start_s: float
     end_s: float
     snapped: str = "free"
-    target_speed: float = 100.0
-    start_speed: float | None = None
+    target_speed: float = Field(100.0, gt=0, le=MAX_SPEED_PCT)
+    start_speed: float | None = Field(None, gt=0, le=MAX_SPEED_PCT)
     ladder_step: float | None = None
     reps_to_advance: int | None = None
     notes: str | None = None

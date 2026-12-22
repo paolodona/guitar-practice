@@ -42,6 +42,17 @@ export const LADDER_DEFAULTS = {
   targetSpeed: 100,
 };
 
+/**
+ * The slowest and fastest practice speeds, in percent: the one place the range lives. 140, not
+ * 100: Paolo plays a solo or a song faster than the record on purpose (110% from 2026-09-06,
+ * raised to 140% on 2026-12-22 so a Target can sit above 100% too). Every stop shares it: the
+ * Target/Start dropdowns, the Faster button, both audio engines and the progress sparkline. It
+ * stays inside the hosted render grid (renders.py's SPEED_MAX, 150), so a loop up here still
+ * plays from a rendered buffer rather than the real-time stretcher.
+ */
+export const MIN_SPEED_PCT = 40;
+export const MAX_SPEED_PCT = 140;
+
 /** Float slack for comparing two percents that came from repeated addition. */
 const EPS = 1e-9;
 

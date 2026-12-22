@@ -123,7 +123,7 @@ import { drawWave, PRACTICE_WAVE_OPTS } from '../wave.js';
 import { computeGrid, drawGrid, sizeCanvas, computeSeekPosition, slicePeaksToWindow, viewX } from '../timeline.js';
 import { createEngine, renderClock, renderUrl } from '../player.js';
 import { Metronome } from '../metronome.js';
-import { Ladder, nextRung, rungs } from '../ladder.js';
+import { Ladder, nextRung, rungs, MIN_SPEED_PCT, MAX_SPEED_PCT } from '../ladder.js';
 import { ACTIONS, on, dispatch } from '../actions.js';
 import { KEY_MAP } from '../keys.js';
 import { onConnectionChange } from '../midi.js';
@@ -337,13 +337,12 @@ export { computeSeekPosition };
 // rule that a rung only ever changes at a loop boundary. It is checked
 // against src/woodshed/ladder.py itself by tests/test_ladder_mirror.py,
 // which is what a mirror needs to stay one.
-// 110, not 100 — Paolo asked to be able to push a section faster than the
-// recording on purpose (found live 2026-09-06). Ladder auto-advance is
-// unaffected: nextRung()/rungs() below only ever return values up to
-// cfg.targetSpeed, so pressing speed_up past 100% never counts toward or
-// changes what "at target" means, and clean reps above 100% still just log
-// at whatever speedPct actually was.
-function clampSpeed(v) { return Math.min(110, Math.max(40, v)); }
+// 40-140%, from ladder.js (Paolo plays faster than the record on purpose).
+// Ladder auto-advance is unaffected: nextRung()/rungs() only ever return
+// values up to cfg.targetSpeed, so pressing speed_up past the target never
+// counts toward or changes what "at target" means, and clean reps above it
+// still just log at whatever speedPct actually was.
+function clampSpeed(v) { return Math.min(MAX_SPEED_PCT, Math.max(MIN_SPEED_PCT, v)); }
 function clampShift(v) { return Math.min(6, Math.max(-6, Math.round(v))); }
 
 /**

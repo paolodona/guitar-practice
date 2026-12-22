@@ -64,6 +64,7 @@
  */
 
 import { rawFetch } from './api.js';
+import { MIN_SPEED_PCT, MAX_SPEED_PCT } from './ladder.js';
 
 /**
  * @typedef {Object} SectionLoad
@@ -195,14 +196,11 @@ const MAX_SHIFT = 6;
 // ladder's discrete rungs — discreteness is a cache-rendering property
 // (invariant: "practice speeds are discrete, so the renders are"), not a
 // restriction on the live real-time engine.
-const MIN_SPEED_PCT = 40;
-// 110, not 100: Paolo asked to be able to push a section faster than the
-// recording on purpose (get comfortable ahead of 100%, then come back down)
-// -- found live 2026-09-06. `target_speed`/the ladder's auto-advance still
-// stop at 100% (ladder.py's own "nothing advances past target_speed"
-// contract, mirrored client-side in screens/practice.js's nextRung()); this
-// only widens how far a MANUAL speed_up press can go.
-const MAX_SPEED_PCT = 110;
+// MIN_SPEED_PCT / MAX_SPEED_PCT (40-140%) come from ladder.js, which owns
+// the range for every screen. The ladder's auto-advance still stops at the
+// section's own target_speed (ladder.py's "nothing advances past
+// target_speed"); the ceiling only bounds what a target or a manual
+// speed_up press can reach.
 
 // Phase 1.5, P1: seek() exists now, and the module doc's pass-detection
 // contract requires "no seek ... in between" independently of where the
@@ -439,7 +437,7 @@ export class RealtimeEngine extends EventTarget {
   get pending() { return false; }
 
   /**
-   * @param {number} pct - percent, 50.0 means 50%; range 40-110
+   * @param {number} pct - percent, 50.0 means 50%; range 40-140
    *   (CLAUDE.md: "Practice speeds are discrete" governs the CACHE, not
    *   this slider — the real-time engine may take any value in range).
    */

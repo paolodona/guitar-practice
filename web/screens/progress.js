@@ -42,6 +42,7 @@
  */
 import { get } from '../app.js';
 import { barHtml, escapeHtml } from '../ui.js';
+import { MIN_SPEED_PCT, MAX_SPEED_PCT } from '../ladder.js';
 
 // Layout lives in web/ui.css (the page, the bar, cards, chips) and web/css/progress.css (the
 // chart and the section list), mobile-first: on a phone each section is a card with its four
@@ -73,7 +74,7 @@ export function hoursLabel(minutes) {
  * of this screen with arithmetic worth asserting directly: an off-by-one
  * on the domain silently flattens or clips a chart rather than failing.
  *
- * `min`/`max` fix the domain (0..1 for readiness, 0..110 for a speed
+ * `min`/`max` fix the domain (0..1 for readiness, 40..140 for a speed
  * sparkline) so two rows are comparable by eye — auto-scaling each row to
  * its own extremes would make a section that crawled from 50 to 55 look
  * exactly like one that went 50 to 100, which is the opposite of what the
@@ -219,7 +220,7 @@ export function sectionRowHtml(slug, row) {
   const atTarget = row.best_sustained >= row.target_speed && row.target_speed > 0;
   const stroke = atTarget ? 'var(--good,#5FA88F)' : 'var(--accent,#E0913F)';
   const speeds = (row.series ?? []).map(([, speed]) => speed);
-  const spark = plot(speeds, { width: 152, height: 40, pad: 3, min: 40, max: 110 });
+  const spark = plot(speeds, { width: 152, height: 40, pad: 3, min: MIN_SPEED_PCT, max: MAX_SPEED_PCT });
   const last = spark.points.length ? spark.points[spark.points.length - 1] : null;
   const stat = (label, value, cls = '') => `<div class="pg-stat"><dt class="pg-k">${label}</dt><dd class="pg-v${cls}">${value}</dd></div>`;
   return `

@@ -60,6 +60,21 @@ def test_create_returns_my_sections_with_lanes_and_ancestors(world) -> None:
     assert by_id["solo"]["start_s"] == 10.0 and by_id["solo"]["end_s"] == 50.0  # source seconds
 
 
+def test_target_and_start_may_sit_above_100_up_to_140(world) -> None:
+    """Paolo, 2026-12-22: practise a solo or a song faster than the record. 140% is the app's
+    ceiling (web/ladder.js MAX_SPEED_PCT), inside the render grid's 150%."""
+    ada, song = world["ada"], world["song"]
+    r = _put(ada, song, "fast", 10.0, 50.0, target_speed=140.0, start_speed=105.0)
+    assert r.status_code == 200, r.text
+    row = {s["id"]: s for s in r.json()["sections"]}["fast"]
+    assert row["target_speed"] == 140.0 and row["start_speed"] == 105.0
+    for bad in ({"target_speed": 145.0}, {"target_speed": 0.0}, {"start_speed": 150.0}):
+        assert _put(ada, song, "fast", 10.0, 50.0, **bad).status_code == 422, bad
+    with Session(world["engine"]) as db:
+        stored = db.exec(select(models.Section).where(models.Section.key == "fast")).one()
+        assert stored.target_speed == 140.0
+
+
 def test_overlap_is_allowed_and_update_replaces_in_place(world) -> None:
     ada, song = world["ada"], world["song"]
     assert _put(ada, song, "a", 10.0, 30.0).status_code == 200
