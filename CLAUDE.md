@@ -134,6 +134,16 @@ the same "recorded audio is bit-exact" instinct `capture_runner.py`'s own
 monitor-vs-normalization note already states, extended from "never" to
 "never, and not the render cache either."
 
+**Gig readiness is a second number, and `gig.py` owns it** (2026-12-23). A
+song is half **parts** (the section readiness above) and half **runs** —
+completed `full_song` passes at the setlist's speed, out of
+`setlists.runs_target` (default 20); a song with no sections is all runs. A
+run counts clean or not: stopping halfway already logs nothing. **Freshness
+never lowers the bar** (never played / never run through / no run in 3 weeks
+are said beside it). The forecast is in minutes, from my last 4 weeks. All of
+it is per user and replayed from the ledger; only the gig date and run target
+are declarations, on the setlist.
+
 **The metronome's beats are measured per section, and the click is never
 rendered into audio.** The song's `tempo.bpm` is one number for a whole
 recording and a commercial take is not one tempo — `tutti-in-fila` stores

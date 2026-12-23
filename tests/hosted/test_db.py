@@ -169,7 +169,7 @@ def test_upgrade_head_is_idempotent_on_a_file(tmp_path) -> None:
     raw = sqlite3.connect(path)
     try:
         assert raw.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            ("0002_rep_rewind_to",)]
+            ("0003_setlist_runs_target",)]
         n = raw.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0]
         assert n == 4
     finally:

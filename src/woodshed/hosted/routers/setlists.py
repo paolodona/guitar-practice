@@ -10,10 +10,11 @@ bump), the members list / leave / owner-removes, the changes feed and `seen`. In
 from __future__ import annotations
 
 import json
+from datetime import date as date_type
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlmodel import Session, select
 
 from .. import access, confirm, setlist_ops
@@ -31,6 +32,16 @@ router = APIRouter(
 Shift = Annotated[int | None, Field(ge=-6, le=6)]
 TempoPct = Annotated[float | None, Field(ge=25, le=150)]
 GainDb = Annotated[float | None, Field(ge=-24, le=24)]
+#: Full plays of each song that make it gig-ready; None = the default (`gig.RUNS_TARGET`).
+RunsTarget = Annotated[int | None, Field(ge=1, le=200)]
+
+
+def _iso_date(text: str | None) -> str | None:
+    """The gig date, stored as YYYY-MM-DD; "" clears it."""
+    return date_type.fromisoformat(text).isoformat() if text else None
+
+
+GigDate = Annotated[str | None, AfterValidator(_iso_date)]
 
 
 class Guarded(ConfirmBody):
@@ -40,7 +51,7 @@ class Guarded(ConfirmBody):
 class SetlistCreate(BaseModel):
     name: str = Field(min_length=1)
     tuning: str | None = None
-    date: str | None = None
+    date: GigDate = None
     venue: str | None = None
     notes: str | None = None
 
@@ -48,9 +59,10 @@ class SetlistCreate(BaseModel):
 class SetlistPatch(Guarded):
     name: str | None = Field(default=None, min_length=1)
     tuning: str | None = None
-    date: str | None = None
+    date: GigDate = None
     venue: str | None = None
     notes: str | None = None
+    runs_target: RunsTarget = None
 
 
 class EntryAdd(BaseModel):
@@ -121,6 +133,7 @@ def _setlist_json(db, setlist: Setlist, user: User) -> dict:
         "date": setlist.date,
         "venue": setlist.venue,
         "notes": setlist.notes,
+        "runs_target": setlist.runs_target,
         "version": setlist.version,
         "role": "owner" if setlist.owner_id == user.id else "member",
         "owner": {"id": owner.id, "display_name": owner.display_name or owner.email},

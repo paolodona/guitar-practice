@@ -365,6 +365,7 @@ class Setlist(BaseModel):
     venue: str = ""
     songs: list[SetlistEntry] = Field(default_factory=list)
     notes: str | None = None
+    runs_target: int | None = None  # full plays of each song to be gig-ready (hosted)
 
     @model_validator(mode="after")
     def _check_tuning(self) -> Setlist:

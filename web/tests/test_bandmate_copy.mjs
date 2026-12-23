@@ -98,14 +98,14 @@ test('Transpose, never Shift, on every label a person reads', () => {
   }
 });
 
-test('Up to speed (not Readiness), getting rusty (not cold), No recording yet (not needs audio / bind)', () => {
+test('Gig ready on the setlist, Up to speed on progress (not Readiness), no "cold", No recording yet', () => {
   const dash = read('../screens/dashboard.js');
   const prog = read('../screens/progress.js');
-  assert.match(dash, />Up to speed</);
+  assert.match(dash, />Gig ready</);
   assert.match(prog, />Up to speed</);
   assert.ok(!/>Readiness</.test(dash + prog));
   assert.ok(!/LENGTH-WEIGHTED/.test(prog));
-  assert.match(dash, />getting rusty</);
+  assert.match(dash, />gone quiet</);
   assert.match(prog, /'getting rusty'/);
   assert.match(prog, />Getting rusty</);
   assert.ok(!/>cold<|'going cold'|Going cold|gone cold/.test(dash + prog));

@@ -121,7 +121,8 @@ def _setlists(
             entries.append(manifest.SetlistEntry(slug=by_song[song.id], shift=shift))
         out[f"setlists/{slug}.yaml"] = _dump(manifest.Setlist(
             name=sl.name, tuning=sl.tuning or domain.PLACEHOLDER_TUNING,
-            date=sl.date or None, venue=sl.venue or "", notes=sl.notes, songs=entries))
+            date=sl.date or None, venue=sl.venue or "", notes=sl.notes, songs=entries,
+            runs_target=sl.runs_target))
     return out, slug_of
 
 

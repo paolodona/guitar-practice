@@ -274,7 +274,8 @@ def import_setlist(db: Session, user: models.User, meta: manifest.Setlist) -> tu
         setlist = models.Setlist(
             owner_id=user.id, name=meta.name, tuning=meta.tuning,
             date=meta.date.isoformat() if meta.date else None,
-            venue=meta.venue or None, notes=meta.notes or None)
+            venue=meta.venue or None, notes=meta.notes or None,
+            runs_target=meta.runs_target)
         db.add(setlist)
         db.flush()
         db.add(models.SetlistMember(setlist_id=setlist.id, user_id=user.id, role="owner"))

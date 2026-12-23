@@ -10,8 +10,6 @@ import pytest
 from sqlmodel import Session, select
 from test_songs_api import add_rep, add_section, add_setlist, add_song
 
-from woodshed import practice
-from woodshed.config import Defaults
 from woodshed.hosted.db.models import Section, Setlist
 
 SHA2 = "cd" * 32
@@ -72,8 +70,8 @@ def test_shape_and_order(world) -> None:
     assert [r["slug"] for r in body["rows"]] == [s1, s2]
     row = body["rows"][0]
     assert {"slug", "entry_id", "title", "artist", "shift", "needs_audio", "readiness",
-            "section_count", "sections_under_target", "last_practised", "is_cold",
-            "full_song_reps"} <= set(row)
+            "section_count", "sections_under_target", "last_practised", "progress", "runs",
+            "last_run", "freshness"} <= set(row)
     assert row["title"] == "One" and isinstance(row["shift"], int)
     assert body["song_count"] == 2 and body["total_duration_s"] == 300.0
     assert world.client.get(_url(sid)).headers["cache-control"] == "no-store"
@@ -155,25 +153,14 @@ def test_songs_at_target_needs_counting_sections_all_reached(world) -> None:
     assert [r["sections_under_target"] for r in body["rows"]] == [0, 1]
 
 
-def test_full_song_reps_and_section_count_exclude_it(world) -> None:
+def test_runs_and_section_count_exclude_it(world) -> None:
     sid, s1, _ = _two_song_setlist(world)
     add_section(world.engine, world.ada, s1, "whole-song", 0, 200, full_song=1)
     add_section(world.engine, world.ada, s1, "solo", 10, 30)
     add_rep(world.engine, world.ada, s1, "whole-song", 100)
     add_rep(world.engine, world.ada, s1, "whole-song", 100)
     row = world.client.get(_url(sid)).json()["rows"][0]
-    assert row["full_song_reps"] == 2 and row["section_count"] == 1
-
-
-def test_is_cold_needs_a_stale_rep_and_high_readiness(world) -> None:
-    sid, s1, _ = _two_song_setlist(world)
-    add_section(world.engine, world.ada, s1, "solo", 10, 30)
-    for _ in range(3):
-        add_rep(world.engine, world.ada, s1, "solo", 100, t=_days_ago(20))
-    row = world.client.get(_url(sid)).json()["rows"][0]
-    assert row["is_cold"] is True
-    add_rep(world.engine, world.ada, s1, "solo", 100, t=_days_ago(1))
-    assert world.client.get(_url(sid)).json()["rows"][0]["is_cold"] is False
+    assert row["runs"] == 2 and row["section_count"] == 1
 
 
 def test_weeks_to_gig(world) -> None:
@@ -194,55 +181,109 @@ def test_weeks_to_gig(world) -> None:
     assert world.client.get(_url(sid)).json()["weeks_to_gig"] == 0
 
 
-def test_next_up_is_practice_next_up_from_over_my_data(world) -> None:
+# gig readiness (2026-12-23) -------------------------------------------------------------
+
+
+def _set(w, sid: str, **fields) -> None:
+    with Session(w.engine) as db:
+        sl = db.get(Setlist, sid)
+        for k, v in fields.items():
+            setattr(sl, k, v)
+        db.add(sl)
+        db.commit()
+
+
+def test_progress_is_parts_and_runs_averaged_over_the_songs(world) -> None:
     sid, s1, s2 = _two_song_setlist(world)
-    add_section(world.engine, world.ada, s1, "whole-song", 0, 200, full_song=1)
     add_section(world.engine, world.ada, s1, "solo", 10, 30)
-    add_section(world.engine, world.ada, s2, "riff", 10, 30)
     for _ in range(3):
         add_rep(world.engine, world.ada, s1, "solo", 100, t=_days_ago(1))
-    nu = world.client.get(_url(sid)).json()["next_up"]
-    assert (nu["song_slug"], nu["section_id"]) == (s2, "riff")  # never reached, never practised
-    assert nu["song_title"] == "Two" and nu["section_name"] == "riff"
-    assert nu["target_speed"] == 100.0
-    assert {"score", "gap", "cold", "gig", "reached"} <= set(nu)
-    cfg = Defaults()
-    assert nu["gap"] == pytest.approx(1.0 * cfg.weight_gap)
-    assert nu["cold"] == pytest.approx(1.0 * cfg.weight_cold)
-    assert nu["score"] == pytest.approx(nu["gap"] + nu["cold"] + nu["gig"])
-    assert practice.COLD_DAYS == 14
+    for _ in range(10):
+        add_rep(world.engine, world.ada, s2, "whole-song", 100, t=_days_ago(1))
+    body = world.client.get(_url(sid)).json()
+    one, two = body["rows"]
+    assert (one["progress"], one["runs"], one["freshness"]) == (0.5, 0, "never_run")
+    assert (two["progress"], two["runs"], two["freshness"]) == (0.5, 10, "fresh")
+    assert two["last_run"]
+    assert body["progress"] == 0.5 and body["parts"] == 1.0
+    assert (body["runs_done"], body["runs_total"], body["runs_target"]) == (10, 40, 20)
+    assert body["freshness"] == {"never_played": 0, "never_run": 1, "quiet": 0}
 
 
-def test_next_up_is_null_with_nothing_to_rank(world) -> None:
-    sid, *_ = _two_song_setlist(world)  # no sections at all
-    assert world.client.get(_url(sid)).json()["next_up"] is None
-
-
-def test_the_gig_term_goes_to_the_soonest_dated_setlist_of_mine(world) -> None:
+def test_the_setlist_sets_the_run_target(world) -> None:
     sid, s1, _ = _two_song_setlist(world)
-    add_section(world.engine, world.ada, s1, "solo", 10, 30)
-    soon = (date.today() + timedelta(days=10)).isoformat()
-    later = (date.today() + timedelta(days=40)).isoformat()
-    other, _ = add_setlist(world.engine, world.ada, s1, name="Other")
-    with Session(world.engine) as db:
-        a, b = db.get(Setlist, sid), db.get(Setlist, other)
-        a.date, b.date = later, soon
-        db.add(a)
-        db.add(b)
-        db.commit()
-    assert world.client.get(_url(sid)).json()["next_up"]["gig"] == 0.0
-    assert world.client.get(_url(other)).json()["next_up"]["gig"] == Defaults().weight_gig
-    with Session(world.engine) as db:
-        a = db.get(Setlist, sid)
-        a.date = soon
-        db.add(a)
-        db.commit()
-    assert world.client.get(_url(sid)).json()["next_up"]["gig"] == Defaults().weight_gig
+    _set(world, sid, runs_target=5)
+    for _ in range(5):
+        add_rep(world.engine, world.ada, s1, "whole-song", 100, t=_days_ago(1))
+    body = world.client.get(_url(sid)).json()
+    assert body["rows"][0]["progress"] == 1.0 and body["runs_total"] == 10
+
+
+def test_progress_is_per_user(world) -> None:
+    sid, s1, _ = _two_song_setlist(world)
+    for _ in range(4):
+        add_rep(world.engine, world.ada, s1, "whole-song", 100, t=_days_ago(1))
+    assert world.client.get(_url(sid)).json()["runs_done"] == 4
+    world.as_("bo@example.com")
+    bo = world.client.get(_url(sid)).json()
+    assert bo["runs_done"] == 0 and bo["progress"] == 0.0
+    assert bo["freshness"]["never_played"] == 2
+
+
+def test_the_forecast(world) -> None:
+    sid, s1, _ = _two_song_setlist(world)
+    body = world.client.get(_url(sid)).json()["forecast"]
+    assert body["verdict"] == "no_pace" and body["needed_minutes_per_week"] is None
+    # 20 runs each of a 200 s and a 100 s song
+    assert body["remaining_minutes"] == pytest.approx(20 * 300 / 60)
+    _set(world, sid, date=(date.today() + timedelta(days=70)).isoformat())
+    for _ in range(60):  # five minutes of drilling, three weeks ago
+        add_rep(world.engine, world.ada, s1, "drill", 100, t=_days_ago(20))
+    body = world.client.get(_url(sid)).json()["forecast"]
+    assert body["verdict"] == "behind" and body["ready_on"]
+    assert body["pace_minutes_per_week"] > 0 and body["needed_minutes_per_week"] > 9
+
+
+def test_next_up(world) -> None:
+    sid, s1, s2 = _two_song_setlist(world)
+    add_rep(world.engine, world.ada, s1, "whole-song", 100, t=_days_ago(1))
+    nu = world.client.get(_url(sid)).json()["next_up"]
+    assert (nu["song_slug"], nu["kind"], nu["section_id"]) == (s2, "run", "whole-song")
+    assert nu["song_title"] == "Two" and nu["freshness"] == "never_played"
+    add_section(world.engine, world.ada, s2, "riff", 10, 30)
+    nu = world.client.get(_url(sid)).json()["next_up"]
+    assert (nu["song_slug"], nu["kind"], nu["section_id"]) == (s2, "learn", "riff")
+    assert nu["target_speed"] == 100.0 and nu["reached"] == 0.0
+
+
+def test_next_up_is_null_when_there_is_nothing_with_audio(world) -> None:
+    s1 = add_song(world.engine, world.ada, title="Bare", sha=None)
+    sid, _ = add_setlist(world.engine, world.ada, s1)
+    body = world.client.get(_url(sid)).json()
+    assert body["next_up"] is None and body["progress"] == 0.0
 
 
 def test_my_settings_weights_drive_the_ranking(world) -> None:
     sid, s1, s2 = _two_song_setlist(world)
-    add_section(world.engine, world.ada, s1, "solo", 10, 30)
-    add_section(world.engine, world.ada, s2, "riff", 10, 30)
+    for _ in range(19):
+        add_rep(world.engine, world.ada, s1, "whole-song", 100, t=_days_ago(40))
+    add_rep(world.engine, world.ada, s2, "whole-song", 100, t=_days_ago(1))
+    assert world.client.get(_url(sid)).json()["next_up"]["song_slug"] == s1  # quiet longest
     world.client.put("/api/v1/me/settings", json={"defaults": {"weight_gap": 5.0}})
-    assert world.client.get(_url(sid)).json()["next_up"]["gap"] == 5.0
+    assert world.client.get(_url(sid)).json()["next_up"]["song_slug"] == s2  # furthest behind
+
+
+def test_the_owner_sets_the_gig_date_and_run_target(world) -> None:
+    sid, *_ = _two_song_setlist(world)
+    url = f"/api/v1/setlists/{sid}"
+    got = world.client.patch(url, json={"date": "2027-02-17", "runs_target": 30})
+    assert got.status_code == 200, got.text
+    assert got.json()["runs_target"] == 30 and got.json()["date"] == "2027-02-17"
+    assert world.client.get(_url(sid)).json()["runs_target"] == 30
+    for bad in ({"runs_target": 0}, {"runs_target": 1000}, {"date": "next spring"}):
+        assert world.client.patch(url, json=bad).status_code == 422, bad
+    got = world.client.patch(url, json={"date": None, "runs_target": None})
+    assert got.json()["date"] is None and got.json()["runs_target"] is None
+    assert world.client.get(_url(sid)).json()["runs_target"] == 20
+    world.as_("bo@example.com")
+    assert world.client.patch(url, json={"runs_target": 1}).status_code == 404

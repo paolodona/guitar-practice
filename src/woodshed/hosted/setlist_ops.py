@@ -32,7 +32,7 @@ from .errors import ApiError
 ENTRY_FIELDS = ("default_shift", "default_tempo_pct", "default_gain_db")
 _OVERRIDE_OF = {"default_shift": "shift", "default_tempo_pct": "tempo_pct",
                 "default_gain_db": "gain_db"}
-METADATA_FIELDS = ("name", "tuning", "date", "venue", "notes")
+METADATA_FIELDS = ("name", "tuning", "date", "venue", "notes", "runs_target")
 
 
 # post-commit seam -----------------------------------------------------------

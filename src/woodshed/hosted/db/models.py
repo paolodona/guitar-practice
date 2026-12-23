@@ -136,6 +136,7 @@ class Setlist(SQLModel, table=True):
     date: str | None = None
     venue: str | None = None
     notes: str | None = None
+    runs_target: int | None = None  # None = gig.RUNS_TARGET (migration 0003)
     version: int = 0
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)

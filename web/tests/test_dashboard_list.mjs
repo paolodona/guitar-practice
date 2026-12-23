@@ -30,12 +30,13 @@ const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const song = (over = {}) => ({
   slug: 'song-1', entry_id: 'e1', title: 'Snow', artist: 'Band', shift: 0, needs_audio: false,
-  readiness: 0.42, section_count: 3, sections_under_target: 2, last_practised: new Date().toISOString(),
-  is_cold: false, full_song_reps: 4, ...over,
+  progress: 0.42, readiness: 0.6, section_count: 3, sections_under_target: 2,
+  last_practised: new Date().toISOString(), runs: 4, last_run: new Date().toISOString(),
+  freshness: 'fresh', ...over,
 });
 
 // ---- rows ----------------------------------------------------------------------------------
-test('a practised song shows its up-to-speed bar and percentage', () => {
+test('a practised song shows its gig-ready bar and percentage', () => {
   const v = rowView(song());
   assert.equal(v.kind, 'progress');
   assert.equal(v.pct, 42);
@@ -46,7 +47,7 @@ test('a practised song shows its up-to-speed bar and percentage', () => {
 });
 
 test('a song with no practice yet says "Not started", not a 0% bar', () => {
-  const fresh = song({ readiness: 0, last_practised: null, full_song_reps: 0 });
+  const fresh = song({ progress: 0, last_practised: null, runs: 0, last_run: null, freshness: 'never_played' });
   assert.equal(rowView(fresh).kind, 'not-started');
   const html = rowHtml(fresh, 2, false);
   assert.match(html, />Not started</);
@@ -56,13 +57,13 @@ test('a song with no practice yet says "Not started", not a 0% bar', () => {
 });
 
 test('practised but still at 0% is a real 0%, not "Not started"', () => {
-  const tried = song({ readiness: 0, last_practised: '2026-12-01T10:00:00Z' });
+  const tried = song({ progress: 0, freshness: 'never_run', last_run: null });
   assert.equal(rowView(tried).kind, 'progress');
   assert.match(rowHtml(tried, 1, false), />0%</);
 });
 
 test('a song with no recording is a plain row with no link and says so', () => {
-  const na = song({ needs_audio: true, readiness: null, last_practised: null });
+  const na = song({ needs_audio: true, progress: null, last_practised: null, freshness: null });
   assert.equal(rowView(na).kind, 'no-audio');
   const html = rowHtml(na, 3, true);
   assert.match(html, />No recording yet</);
@@ -76,7 +77,7 @@ test('a song with no recording is a plain row with no link and says so', () => {
 });
 
 test('every row starts with its number (renumberRows rewrites firstElementChild)', () => {
-  for (const r of [song(), song({ needs_audio: true, readiness: null }), song({ readiness: 0, last_practised: null })]) {
+  for (const r of [song(), song({ needs_audio: true, progress: null }), song({ progress: 0, freshness: 'never_played' })]) {
     for (const canEdit of [true, false]) {
       const html = rowHtml(r, 7, canEdit).trim();
       assert.match(html, /^<(a|div) [^>]*>\s*<span class="d-num[^"]*">7<\/span>/, html.slice(0, 200));
@@ -101,17 +102,17 @@ test('the owner gets a drag grip and a remove control; a member neither', () => 
   assert.ok(!/data-grip|data-remove/.test(member));
 });
 
-test('transpose, last practised, getting rusty, sections and full-song reps', () => {
+test('transpose, last run, gone quiet, sections and runs', () => {
   assert.equal(rowView(song({ shift: 2 })).shiftText, '+2');
   assert.equal(rowView(song({ shift: -1 })).shiftText, '-1');
   assert.equal(rowView(song({ shift: 0 })).shiftText, '0');
-  const html = rowHtml(song({ shift: 2, is_cold: true, full_song_reps: 5 }), 1, false);
+  const html = rowHtml(song({ shift: 2, freshness: 'quiet', runs: 5 }), 1, false);
   assert.match(html, /class="d-shift[^"]*"[^>]*>\+2</);
-  assert.match(html, />getting rusty</);
+  assert.match(html, />gone quiet</);
   assert.match(html, /class="d-sections"/);
-  assert.match(html, /class="d-full"[^>]*>5&times;</);
+  assert.match(html, /class="d-full"[^>]*>5\/20</);
   assert.match(html, /class="d-practised"/);
-  assert.match(rowHtml(song(), 1, false), />today</);
+  assert.match(rowHtml(song(), 1, false), /<\/span>today</);
   assert.match(rowHtml(song({ section_count: 2, sections_under_target: 0 }), 1, false), /all at target/);
 });
 
@@ -150,21 +151,19 @@ test('Capture only with its capability; Devices a full entry only with a device'
 });
 
 // ---- next up and the summary line ----------------------------------------------------------
-test('Next up is one card with a Practice button', () => {
+test('Next up is one block with a Practice button', () => {
   const html = nextUpHtml({ song_slug: 's', section_id: 'x', song_title: 'Snow', section_name: 'Solo',
-    target_speed: 100, reached: 0.8 });
-  assert.match(html, /class="ui-card d-next"/);
+    kind: 'learn', target_speed: 100, reached: 0.8 });
+  assert.match(html, /class="d-next"/);
   assert.match(html, /href="#\/practice\/s\/x"[^>]*>Practice</);
   assert.match(html, /Snow &mdash; Solo/);
-  assert.match(nextUpHtml(null), /Nothing to suggest yet/);
+  assert.match(nextUpHtml(null), /Nothing needs you/);
 });
 
-test('the summary line says tuning, weeks to the gig, songs at target and songs with no recording', () => {
-  assert.equal(summaryText({ tuning: 'Eb standard', weeks_to_gig: 3, songs_at_target: 2, song_count: 9, needs_audio_count: 1 }),
-    'Eb standard · 3 weeks to the gig · 2 of 9 at target · 1 with no recording yet');
-  assert.equal(summaryText({ tuning: null, weeks_to_gig: null, songs_at_target: 0, song_count: 1, needs_audio_count: 0 }),
-    'No gig date · 0 of 1 at target');
-  assert.match(summaryText({ tuning: null, weeks_to_gig: 1, songs_at_target: 0, song_count: 0, needs_audio_count: 0 }), /1 week to the gig/);
+test('the summary line says tuning, the song count and songs with no recording', () => {
+  assert.equal(summaryText({ tuning: 'Eb standard', song_count: 9, needs_audio_count: 1 }),
+    'Eb standard · 9 songs · 1 with no recording yet');
+  assert.equal(summaryText({ tuning: null, song_count: 1, needs_audio_count: 0 }), '1 song');
 });
 
 // ---- one layout: source and stylesheet -----------------------------------------------------

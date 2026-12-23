@@ -1075,3 +1075,24 @@ practice.rambass.com, and a snapshot appears the next morning.
 17. **Abuse under open sign-up.** The quota, the 4-job cap and PairLimiter bound the damage.
     There is no global user cap. Should there be a kill switch, `PRACTICE_SIGNUP=closed`, as
     discorso has?
+
+## Gig readiness (2026-12-23)
+
+The setlist screen answers "how far am I from being ready for the gig?" with one card above the
+songs. The rules live in `src/woodshed/gig.py`; `routers/dashboard.py` feeds it my sections and
+my reps, so two members of one setlist see different numbers.
+
+* **Progress** is the mean over songs with a recording. A song is half parts
+  (`practice.song_readiness`) and half runs (`min(runs, target) / target`); with no sections
+  marked it is all runs.
+* **A run** is a completed full-song pass at 100 % (times the setlist `tempo_pct`) or faster,
+  clean or not. Runs played outside the app are not logged; there is deliberately no "+1" button.
+* **Freshness** is shown beside the bar, never subtracted from it: never played, never run
+  through, gone quiet (no run in 21 days).
+* **Forecast**, in minutes of playing: runs left times song length, plus the speed rungs left in
+  each section (assumes no fluffed reps, so it runs low). Pace is the last 28 days; with under
+  14 days of history only the weekly need is given.
+* **Next up**: never-played songs first, then `gap * weight_gap + staleness * weight_cold`.
+  Parts under 80 % are drilled before the song is suggested as a full run.
+* **The owner sets** the gig date and runs per song on the card
+  (`PATCH /setlists/{id}` `{date, runs_target}`, migration 0003).

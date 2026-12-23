@@ -83,7 +83,7 @@
  *    screen must not block.
  */
 import {
-  get, post, postForm, put, del, setCurrentSetlist, capabilities, getSession, signOut,
+  get, post, postForm, put, patch, del, setCurrentSetlist, capabilities, getSession, signOut,
 } from '../app.js';
 import {
   withAffected, confirmOnce, dialogModel, alertDialog, peopleWord,
@@ -140,28 +140,26 @@ function gripHtml(canEdit) {
  * What one song row shows (docs/11 E), as data -- `rowHtml` draws it.
  *
  *  * `no-audio`: no recording yet, so nothing to open and nothing measured.
- *  * `not-started`: a recording, but nobody (this user) has practised it: "Not started" rather
- *    than an empty 0% bar, which reads as "tried and failed". Never practised means no rep in
- *    the ledger at all, so no `last_practised`; a song practised and still at 0% keeps its bar.
- *  * `progress`: the "up to speed" bar.
+ *  * `not-started`: a recording, but this user has never played any of it: "Not started" rather
+ *    than an empty 0% bar, which reads as "tried and failed".
+ *  * `progress`: the gig-ready bar (`woodshed.gig`: sections and full runs).
  */
-export function rowView(row) {
-  if (row.needs_audio && row.readiness === null) return { kind: 'no-audio' };
-  const pct = Math.round((row.readiness ?? 0) * 100);
-  const notStarted = !row.last_practised && !(row.readiness > 0);
+export function rowView(row, runsTarget = 20) {
+  if (row.needs_audio) return { kind: 'no-audio' };
   const atTarget = row.section_count > 0 && row.sections_under_target === 0;
+  const never = row.freshness === 'never_played';
   return {
-    kind: notStarted ? 'not-started' : 'progress',
-    pct,
+    kind: never ? 'not-started' : 'progress',
+    pct: Math.round((row.progress ?? 0) * 100),
     sectionsHtml: row.section_count === 0
       ? '&mdash;'
       : `${row.section_count} &middot; <span class="${atTarget ? 'd-good' : 'd-dim'}">${
         atTarget ? 'all at target' : `${row.sections_under_target} under target`}</span>`,
-    practised: relativeLabel(row.last_practised),
-    rusty: Boolean(row.is_cold),
+    runsText: `${row.runs ?? 0}/${runsTarget}`,
+    lastRun: relativeLabel(row.last_run) ?? (never ? 'never' : 'never run'),
+    quiet: row.freshness === 'quiet',
     shiftText: row.shift > 0 ? `+${row.shift}` : String(row.shift ?? 0),
     shiftZero: !row.shift,
-    fullReps: row.full_song_reps ?? 0,
   };
 }
 
@@ -169,8 +167,8 @@ export function rowView(row) {
  * grid area in css/dashboard.css; a phone shows number, title, transpose, the bar and last
  * practised, a wide screen adds the grip, Sections and Full song. The FIRST child is always the
  * number (`renumberRows` rewrites it during a drag). */
-export function rowHtml(row, number, canEdit) {
-  const view = rowView(row);
+export function rowHtml(row, number, canEdit, runsTarget = 20) {
+  const view = rowView(row, runsTarget);
   const ids = `data-song="${escapeHtml(row.slug)}" data-entry="${escapeHtml(row.entry_id ?? '')}"`;
   if (view.kind === 'no-audio') {
     return `
@@ -187,16 +185,16 @@ export function rowHtml(row, number, canEdit) {
     ? '<span class="d-not-started">Not started</span>'
     : `<span class="d-track"><span class="d-fill${view.pct >= 100 ? ' d-fill--done' : ''}" style="width:${Math.min(100, view.pct)}%"></span></span><span class="d-pct">${view.pct}%</span>`;
   return `
-    <a class="row d-row" draggable="false" ${ids} href="#/song/${encodeURIComponent(row.slug)}">
+    <a class="row d-row" draggable="false" ${ids} data-fresh="${escapeHtml(row.freshness ?? '')}" href="#/song/${encodeURIComponent(row.slug)}">
       <span class="d-num">${number}</span>
       ${gripHtml(canEdit)}
       <span class="d-main"><span class="d-title">${escapeHtml(row.title)}</span><span class="d-artist">${escapeHtml(row.artist ?? '')}</span></span>
-      <span class="d-speed" title="Up to speed">${speed}</span>
+      <span class="d-speed" title="Gig ready">${speed}</span>
       <span class="d-sections">${view.sectionsHtml}</span>
-      <span class="d-practised">${view.practised ?? '&mdash;'}${
-        view.rusty ? ' <span class="ui-badge d-rusty" title="Learned, but not played in 2 weeks">getting rusty</span>' : ''}</span>
+      <span class="d-practised" title="Last full run"><span class="d-runs-inline">${view.runsText} &middot; </span>${view.lastRun}${
+        view.quiet ? ' <span class="ui-badge d-rusty" title="No full run in 3 weeks">gone quiet</span>' : ''}</span>
       <span class="d-shift${view.shiftZero ? ' d-shift--zero' : ''}" title="Transpose">${view.shiftText}</span>
-      <span class="d-full" title="Full-song reps">${view.fullReps}&times;</span>
+      <span class="d-full" title="Full runs">${view.runsText}</span>
       <span class="d-end">${removeButtonHtml(canEdit)}<svg class="d-chev" width="7" height="12" viewBox="0 0 7 12" fill="none" aria-hidden="true"><path d="M1 1l5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
     </a>`;
 }
@@ -207,11 +205,11 @@ function headHtml() {
       <div class="d-row d-head" aria-hidden="true">
         <div class="ui-lbl d-num">#</div>
         <div class="ui-lbl d-main">Song</div>
-        <div class="ui-lbl d-speed">Up to speed</div>
+        <div class="ui-lbl d-speed">Gig ready</div>
         <div class="ui-lbl d-sections">Sections</div>
-        <div class="ui-lbl d-practised">Practised</div>
+        <div class="ui-lbl d-practised">Last run</div>
         <div class="ui-lbl d-shift">Transpose</div>
-        <div class="ui-lbl d-full">Full song</div>
+        <div class="ui-lbl d-full">Runs</div>
       </div>`;
 }
 
@@ -230,14 +228,11 @@ export function menuHtml({ canEdit, currentSetlist, memberCount, captureEnabled,
           <button type="button" class="ui-menu-item ui-menu-item--danger" data-delete-setlist>Delete this setlist</button>` : ''}`;
 }
 
-/** The line under the pills: what the old side tiles and top-right badges said, in words. */
+/** The line under the pills. Weeks to the gig and how ready are the gig card's to say. */
 export function summaryText(p) {
   const parts = [];
   if (p.tuning) parts.push(p.tuning);
-  parts.push(p.weeks_to_gig === null || p.weeks_to_gig === undefined
-    ? 'No gig date'
-    : `${p.weeks_to_gig} week${p.weeks_to_gig === 1 ? '' : 's'} to the gig`);
-  parts.push(`${p.songs_at_target} of ${p.song_count} at target`);
+  parts.push(`${p.song_count} song${p.song_count === 1 ? '' : 's'}`);
   if (p.needs_audio_count > 0) parts.push(`${p.needs_audio_count} with no recording yet`);
   return parts.join(' \u00b7 ');
 }
@@ -516,27 +511,177 @@ function wireDeleteSetlist(el, payload) {
   });
 }
 
-/** Next up: one card with a Practice button, on every width. */
+/** Minutes of practice as "45m", "2h", "4h15". */
+export function hoursLabel(minutes) {
+  const total = minutes > 0 ? Math.max(1, Math.round(minutes)) : 0;
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  if (!hours) return `${rest}m`;
+  return rest ? `${hours}h${String(rest).padStart(2, '0')}` : `${hours}h`;
+}
+
+/** "31 Mar", with the year only when it is not this one. */
+export function dateLabel(iso, now = new Date()) {
+  const date = new Date(`${iso}T12:00:00Z`);
+  const options = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  if (date.getUTCFullYear() !== now.getUTCFullYear()) options.year = 'numeric';
+  return date.toLocaleDateString('en-GB', options);
+}
+
+/** The forecast in words: what a week needs, what one gets, and when that lands. */
+export function verdictText(f, now = new Date()) {
+  const pace = hoursLabel(f.pace_minutes_per_week ?? 0);
+  const need = f.needed_minutes_per_week === null ? null : hoursLabel(f.needed_minutes_per_week);
+  const by = f.ready_on ? dateLabel(f.ready_on, now) : null;
+  const doing = `You're doing ${pace} a week; you need ${need}.`;
+  switch (f.verdict) {
+    case 'ready': return 'Gig ready. Go and annoy the neighbours with something new.';
+    case 'past': return 'The gig date has passed. Set the next one.';
+    case 'ahead': return `${doing} Ahead: ready ${by}. You may sit down.`;
+    case 'on_track': return `${doing} On track: ready by ${by}. Don't get comfortable.`;
+    case 'behind':
+      return by
+        ? `${doing} At this rate: ${by}. The band may have views.`
+        : `Nothing in the last 4 weeks, and you need ${need} a week. The songs won't learn themselves.`;
+    case 'no_gig':
+      return by ? `${pace} a week. At this rate, ready by ${by}.`
+        : `${hoursLabel(f.remaining_minutes)} of practice to go.`;
+    default:
+      return need
+        ? `You need ${need} a week. Give it two weeks and I'll say whether you're kidding yourself.`
+        : `${hoursLabel(f.remaining_minutes)} of practice to go.`;
+  }
+}
+
+/** What the run target costs, said where it is chosen: playing time only, at full speed. */
+export function runsCostText(runs, totalDurationS) {
+  return `${runs} full runs of every song is about ${
+    Math.round((runs * (totalDurationS ?? 0)) / 3600)}h of playing.`;
+}
+
+/** Next up, inside the gig card: a section to drill or a song to run through. */
 export function nextUpHtml(nextUp) {
   if (!nextUp) {
-    return `
-      <div class="ui-card d-next d-next--empty">
-        Nothing to suggest yet. Open a song, mark a section and practise it, and Next up
-        will pick what needs work.
-      </div>`;
+    return '<div class="d-next d-next--empty">Nothing needs you right now.</div>';
   }
-  const speedNote = `at ${Math.round(nextUp.target_speed * nextUp.reached)}% &middot; ${
-    Math.round((1 - nextUp.reached) * 100)
-  }% below target`;
+  const run = nextUp.kind === 'run';
+  let note;
+  if (run) {
+    const ago = relativeLabel(nextUp.last_run);
+    note = ago === null ? 'never run through'
+      : `last one ${ago}${ago === 'today' || ago === 'yesterday' ? '' : ' ago'}`;
+  } else {
+    note = `at ${Math.round(nextUp.target_speed * nextUp.reached)}% &middot; ${
+      Math.round((1 - nextUp.reached) * 100)}% below target`;
+  }
   return `
-    <div class="ui-card d-next">
+    <div class="d-next">
       <div class="d-next-main">
         <div class="ui-lbl d-next-lbl">Next up</div>
-        <div class="d-next-title">${escapeHtml(nextUp.song_title)} &mdash; ${escapeHtml(nextUp.section_name)}</div>
-        <div class="mono d-next-note">${speedNote}</div>
+        <div class="d-next-title">${escapeHtml(nextUp.song_title)} &mdash; ${
+          run ? 'full run' : escapeHtml(nextUp.section_name)}</div>
+        <div class="mono d-next-note">${note}</div>
       </div>
       <a class="ui-btn ui-btn--primary d-next-go" href="#/practice/${encodeURIComponent(nextUp.song_slug)}/${encodeURIComponent(nextUp.section_id)}">Practice</a>
     </div>`;
+}
+
+const FRESHNESS = [
+  ['never_played', 'never played'],
+  ['never_run', 'never run through'],
+  ['quiet', 'gone quiet'],
+];
+
+/** The one card above the songs: how ready, the verdict, what has gone untouched (each a
+ * filter on the rows), next up, and for the owner the gig's date and run target. */
+export function gigCardHtml(p, { canEdit, filter = null, now = new Date() }) {
+  const pct = Math.round((p.progress ?? 0) * 100);
+  const weeks = p.weeks_to_gig === null || p.weeks_to_gig === undefined
+    ? 'No gig date'
+    : `${p.weeks_to_gig} week${p.weeks_to_gig === 1 ? '' : 's'} to the gig`;
+  const halves = [
+    p.parts === null || p.parts === undefined ? '' : `Parts ${Math.round(p.parts * 100)}%`,
+    `Runs ${p.runs_done}/${p.runs_total}`,
+  ].filter(Boolean).join(' &middot; ');
+  const filters = FRESHNESS.filter(([key]) => p.freshness[key] > 0).map(([key, label]) =>
+    `<button type="button" class="d-filter" data-filter="${key}" aria-pressed="${filter === key}">${
+      p.freshness[key]} ${label}</button>`).join('');
+  return `
+    <div class="ui-card d-gig">
+      <div class="d-gig-head">
+        <span class="ui-lbl">Gig ready</span>
+        <span class="d-track"><span class="d-fill${pct >= 100 ? ' d-fill--done' : ''}" style="width:${Math.min(100, pct)}%"></span></span>
+        <span class="d-gig-pct">${pct}%</span>
+      </div>
+      <div class="d-gig-line"><span class="mono">${halves}</span><span>${weeks}${
+        canEdit ? ` &middot; <button type="button" class="d-filter" data-gig-edit>${
+          p.date ? 'Change' : 'Set gig date'}</button>` : ''}</span></div>
+      <div class="d-gig-verdict">${escapeHtml(verdictText(p.forecast, now))}</div>
+      ${filters ? `<div class="d-filters">${filters}</div>` : ''}
+      ${canEdit ? `<form class="d-form d-gig-form" data-gig-form hidden>
+        <label class="ui-numfld"><span>Gig date</span><input class="ui-field" type="date" data-gig-date value="${escapeHtml(p.date ?? '')}"></label>
+        <label class="ui-numfld"><span>Full runs per song</span><input class="ui-field mono" type="number" data-gig-runs min="1" max="200" step="1" required value="${p.runs_target}"></label>
+        <button type="submit" class="ui-btn ui-btn--primary">Save</button>
+        <div class="ui-sub" data-gig-cost>${runsCostText(p.runs_target, p.total_duration_s)}</div>
+        <div class="ui-err" data-gig-error></div>
+      </form>` : ''}
+      ${nextUpHtml(p.next_up)}
+    </div>`;
+}
+
+/** Which rows the card's freshness filter is showing; null is all of them. Kept across live
+ * redraws, dropped when another setlist is opened. */
+let filter = null;
+
+function applyFilter(el) {
+  for (const row of el.querySelectorAll('[data-rows] [data-song]')) {
+    row.hidden = filter !== null && row.dataset.fresh !== filter;
+  }
+  for (const button of el.querySelectorAll('[data-filter]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+  }
+}
+
+function wireGigCard(el, payload, setlists) {
+  for (const button of el.querySelectorAll('[data-filter]')) {
+    button.addEventListener('click', () => {
+      filter = filter === button.dataset.filter ? null : button.dataset.filter;
+      applyFilter(el);
+    });
+  }
+  // a filter whose last song has since been played would hide every row, with no button left
+  if (filter !== null && !(payload.freshness[filter] > 0)) filter = null;
+  applyFilter(el);
+
+  const form = el.querySelector('[data-gig-form]');
+  if (!form) return;
+  const id = payload.currentSetlist;
+  const date = form.querySelector('[data-gig-date]');
+  const runs = form.querySelector('[data-gig-runs]');
+  el.querySelector('[data-gig-edit]').addEventListener('click', () => {
+    form.hidden = !form.hidden;
+    if (!form.hidden) date.focus();
+  });
+  runs.addEventListener('input', () => {
+    form.querySelector('[data-gig-cost]').textContent =
+      runsCostText(Number(runs.value) || 0, payload.total_duration_s);
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await patch(`/setlists/${encodeURIComponent(id)}`, {
+        date: date.value || null, runs_target: Number(runs.value),
+        expected_version: payload.version,
+      });
+    } catch (err) {
+      if (!(err && err.status === 409)) {
+        form.querySelector('[data-gig-error]').textContent = explain(err, 'save the gig');
+        return;
+      }
+      await alertDialog({ title: 'Not saved', body: explain(err, 'save the gig') });
+    }
+    await switchTo(el, setlists, id);
+  });
 }
 
 // KNOWN_TUNINGS is web/tuning.js's mirror of tuning.KNOWN_TUNINGS (Python,
@@ -671,7 +816,7 @@ function attachLive(el) {
     timer = null;
     if (!alive) return;
     const dashboard = wantDashboard;
-    if (el.querySelector('[data-add-song] :disabled, .row.dragging')) { schedule(dashboard, 1500); return; }
+    if (el.querySelector('[data-add-song] :disabled, .row.dragging, [data-gig-form]:not([hidden])')) { schedule(dashboard, 1500); return; }
     wantDashboard = false;
     try {
       if (!current || dashboard) {
@@ -780,12 +925,12 @@ function render(el, payload) {
 
       ${noticeHtml((currentRow(payload) || {}).unseen_changes)}
       <div class="d-hero">
-        ${nextUpHtml(payload.next_up)}
+        ${gigCardHtml(payload, { canEdit, filter })}
       </div>
 
       <div class="d-list">
         ${headHtml()}
-        <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit)).join('')}</div>
+        <div data-rows data-version="${payload.version ?? 0}">${payload.rows.map((row, i) => rowHtml(row, i + 1, canEdit, payload.runs_target)).join('')}</div>
       </div>
 
       ${canEdit ? '' : `<div class="d-owner-only" data-owner-only>${
@@ -814,11 +959,13 @@ function render(el, payload) {
 
   for (const button of el.querySelectorAll('[data-setlist]')) {
     button.addEventListener('click', () => {
+      filter = null;
       switchTo(el, setlists, button.dataset.setlist);
     });
   }
 
   wireReorder(el, setlists, currentSetlist, canEdit);
+  wireGigCard(el, payload, setlists);
   wireRemoveEntry(el, payload);
   wireDeleteSetlist(el, payload);
   wireNotice(el, payload);
