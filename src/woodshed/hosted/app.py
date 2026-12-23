@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -14,6 +15,7 @@ from sqlmodel import Session
 
 from .auth.deps import Db, optional_session
 from .auth.google import GoogleOidc
+from .backup import nightly
 from .db.session import make_engine, migrate
 from .errors import install_error_handlers
 from .routers import (
@@ -63,6 +65,19 @@ def create_app(
         engine = make_engine(settings.db_path)
         migrate(engine)
 
+    def back_up(app: FastAPI) -> None:
+        """Today's database snapshot, when a backup folder is configured. A failure is kept
+        for `/health` to report; it never takes the server down."""
+        if settings.backup_dir is None:
+            return
+        try:
+            nightly(settings.db_path, settings.backup_dir,
+                    datetime.now(UTC).strftime("%Y%m%d"), settings.backup_keep)
+            app.state.backup_error = None
+        except Exception as exc:  # noqa: BLE001 -- upkeep must never take the server down
+            log.exception("database backup failed")
+            app.state.backup_error = f"database backup failed: {type(exc).__name__}"
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         task = None
@@ -76,9 +91,13 @@ def create_app(
             app.state.analysis_queue = analysis
             jobs.reenqueue_pending(engine, analysis, lambda sha: jobs.analysis_job(sha, data_dir))
 
+            # before serving, so /health can say at once whether backups work
+            back_up(app)
+
             async def hourly() -> None:
                 while True:
                     await asyncio.sleep(EVICT_EVERY_S)
+                    await asyncio.to_thread(back_up, app)
                     try:
                         with Session(engine) as db:
                             evict(db, data_dir, int(settings.render_cache_gb * 1024**3))
@@ -97,6 +116,7 @@ def create_app(
     )
     install_error_handlers(app)
     app.state.settings = settings
+    app.state.backup_error = None
     app.state.engine = engine
     app.state.oidc = oidc or GoogleOidc(settings)
     app.state.probe = probe or probe_audio

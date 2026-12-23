@@ -10,7 +10,7 @@ stacks, using the same pattern (`discorso/docs/deploy.md`):
 - **Deploys go from the PC:** `scripts/deploy-production.ps1` runs ruff + pytest, then over SSH does
   `git pull`, `docker compose build`, `up -d`, and checks `/api/v1/health` for the new commit.
 - **Data** lives on the named volume `practice-prod_practice_data` (`/data`: SQLite db, audio,
-  `cache/`). Each night a SQLite snapshot goes to `/opt/practice-backups`; the newest 14 are kept.
+  `cache/`). The server writes a SQLite snapshot a day to `/opt/practice-backups` (newest 14 kept), and the PC pulls them.
 
 > **Status: written, never built or run.** The `practice-server` console command
 > (`woodshed.hosted.__main__`) and `/api/v1/health` exist; the image has not been built on the VPS.
@@ -111,19 +111,21 @@ The repo is pushed to `main` first (the clone gets what is on GitHub). Then from
 powershell -File scripts/deploy-preflight.ps1     # read-only; must pass
 ```
 
-### 5. Nightly backup (on the VPS)
+### 5. Backups
 
-```bash
-(crontab -l 2>/dev/null; echo '15 3 * * * bash /opt/practice-production/scripts/backup-db.sh >> /opt/practice-backups/backup.log 2>&1') | crontab -
-bash /opt/practice-production/scripts/backup-db.sh      # run once by hand after the first deploy
-ls -lh /opt/practice-backups
+The server takes them itself: at start and hourly it writes today's
+`/opt/practice-backups/practice-YYYYMMDD.db.gz` if it is missing, and keeps 14. There is nothing
+to install on the VPS; the folder only has to belong to the container's user (step 4).
+`/api/v1/health` reports `backup.latest`, and says `ok: false` if a snapshot fails.
+
+Copy them off the server, from the PC (once):
+
+```powershell
+powershell -File scripts/pull-backup.ps1 -Install    # daily at 12:00, into %USERPROFILE%\practice-backups
 ```
 
-The script uses SQLite's online backup inside the container, gzips to
-`/opt/practice-backups/practice-YYYYMMDD.db.gz` and keeps 14. It reads `/data/practice.db`, the
-file the server creates (`PRACTICE_DATA_DIR` + `practice.db`). The append-only ledger
-(`practice/reps.jsonl` on the PC) is the one irreplaceable file: once the server owns a copy, add
-it to this script. Until then the PC copy is the master.
+It keeps 60 and logs to `pull.log` beside them. A `FAILED` line there is the only warning, so look
+now and then. It needs SSH to work unattended (the 1Password SSH agent unlocked).
 
 ### 6. Nginx Proxy Manager
 
@@ -157,8 +159,8 @@ NPM resolves the container name only once it exists, so save the host after the 
 - [ ] First `scripts/deploy-production.ps1` ends "Deployed ... to practice.rambass.com"
 - [ ] NPM proxy host + Let's Encrypt saved after the container exists
 - [ ] <https://practice.rambass.com> loads and Google sign-in returns you to the app
-- [ ] Backup ran by hand once and a `.db.gz` appears in `/opt/practice-backups`
-- [ ] Cron line installed
+- [ ] `/api/v1/health` shows `backup.latest`, and a `.db.gz` is in `/opt/practice-backups`
+- [ ] `scripts/pull-backup.ps1 -Install` run on the PC
 
 ## Deploy
 
@@ -188,7 +190,7 @@ The script refuses a dirty tree, unpushed commits, or a `main` behind `origin/ma
 cd /opt/practice-production
 docker compose -f docker-compose.deploy.yml logs --tail 100 -f     # logs (10 MB x 3 kept)
 docker compose -f docker-compose.deploy.yml ps                     # health
-ls -lh /opt/practice-backups                                       # nightly snapshots
+ls -lh /opt/practice-backups                                       # daily snapshots
 ```
 
 Copy snapshots to the PC: `scp <user>@<host>:/opt/practice-backups/* .`

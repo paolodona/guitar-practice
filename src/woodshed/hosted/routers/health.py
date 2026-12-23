@@ -8,15 +8,22 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from .. import toolcheck
+from ..backup import list_snapshots
 
 router = APIRouter()
 
 
 @router.get("/health")
 def health(request: Request) -> dict:
-    problems = toolcheck.problems()
-    body = {"ok": not problems, "git_ref": request.app.state.settings.git_ref,
+    settings = request.app.state.settings
+    problems = list(toolcheck.problems())
+    if request.app.state.backup_error:
+        problems.append(request.app.state.backup_error)
+    body = {"ok": not problems, "git_ref": settings.git_ref,
             "rubberband": toolcheck.rubberband_status()}
+    if settings.backup_dir is not None:
+        snapshots = list_snapshots(settings.backup_dir)
+        body["backup"] = {"latest": snapshots[0].day if snapshots else None}
     if problems:
         body["problems"] = problems
     return body

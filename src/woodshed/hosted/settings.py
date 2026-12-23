@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = 95
     render_workers: int = 1
     backup_dir: Path | None = None
+    backup_keep: int = 14
     git_ref: str = "dev"
     host: str = "127.0.0.1"
     port: int = 8000

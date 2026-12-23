@@ -22,6 +22,12 @@ Never commit `songs/`, `setlists/` or `practice/reps.jsonl` edits: they are Paol
 commit audio. Never `git add -A`; stage explicit paths. Commits end with the
 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` line.
 
+## Backups (2026-12-23)
+
+The server writes a database snapshot a day; `scripts/pull-backup.ps1` copies them to the PC.
+Still open: the snapshot does **not** hold the uploaded audio (`/data`), which relies on Hetzner
+backups being switched on for the VPS. Nobody has checked that they are.
+
 ## Needs Paolo in a real browser (nothing here has been driven in a browser by Claude)
 
 This is the least-covered area and the one that has already found three bugs (a temporal-dead-zone

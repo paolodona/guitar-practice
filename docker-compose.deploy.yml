@@ -13,7 +13,7 @@ services:
     env_file: .env
     volumes:
       - practice_data:/data              # SQLite db + audio + cache: survives rebuilds
-      - /opt/practice-backups:/backups   # nightly SQLite snapshots (scripts/backup-db.sh)
+      - /opt/practice-backups:/backups   # daily SQLite snapshots, written by the server (hosted/backup.py)
     networks:
       - default
       - proxy

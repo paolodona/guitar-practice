@@ -8,7 +8,11 @@ import gzip
 import sqlite3
 from pathlib import Path
 
-from woodshed.hosted.backup import KEEP, list_snapshots, take_snapshot
+from fastapi.testclient import TestClient
+
+from woodshed.hosted.app import create_app
+from woodshed.hosted.backup import KEEP, list_snapshots, nightly, take_snapshot
+from woodshed.hosted.settings import Settings
 
 
 def _make_db(path: Path, rows: int) -> Path:
@@ -95,3 +99,44 @@ def test_list_snapshots_ignores_other_files_and_a_missing_dir(tmp_path: Path) ->
     db = _make_db(tmp_path / "practice.db", rows=1)
     take_snapshot(db, backups, "20261204", keep=KEEP)
     assert [s.day for s in list_snapshots(backups)] == ["20261204"]
+
+
+# the server takes its own (2026-12-23: the cron job was never installed) ----------------------
+
+
+def test_nightly_takes_one_snapshot_a_day(tmp_path: Path) -> None:
+    db = _make_db(tmp_path / "practice.db", rows=1)
+    backups = tmp_path / "backups"
+    assert nightly(db, backups, "20261223").day == "20261223"
+    assert nightly(db, backups, "20261223") is None, "today's is already there"
+    assert nightly(db, backups, "20261224").day == "20261224"
+
+
+def _app(tmp_path: Path, **kw) -> TestClient:
+    return TestClient(create_app(Settings(_env_file=None, data_dir=tmp_path / "data", **kw)))
+
+
+def test_starting_the_server_takes_todays_snapshot(tmp_path: Path) -> None:
+    backups = tmp_path / "backups"
+    with _app(tmp_path, backup_dir=backups) as client:
+        body = client.get("/api/v1/health").json()
+    (snap,) = list_snapshots(backups)
+    assert body["backup"] == {"latest": snap.day}
+    assert not any("backup" in p for p in body.get("problems", []))
+
+
+def test_no_backup_dir_means_no_backups_and_nothing_said(tmp_path: Path) -> None:
+    with _app(tmp_path) as client:
+        assert "backup" not in client.get("/api/v1/health").json()
+
+
+def test_a_failing_backup_is_reported_by_health_and_does_not_stop_the_server(
+    tmp_path: Path,
+) -> None:
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("x")
+    with _app(tmp_path, backup_dir=blocker) as client:
+        res = client.get("/api/v1/health")
+    body = res.json()
+    assert res.status_code == 200 and body["ok"] is False
+    assert any("backup" in p for p in body["problems"])

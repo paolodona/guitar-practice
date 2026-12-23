@@ -31,7 +31,7 @@ RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin pract
 USER practice
 
 # PRACTICE_DATA_DIR/practice.db is the database file (src/woodshed/hosted/settings.py: db_path);
-# scripts/backup-db.sh snapshots the same name.
+# hosted/backup.py snapshots the same name.
 ARG GIT_REF=unknown
 ENV PRACTICE_GIT_REF=$GIT_REF \
     PRACTICE_HOST=0.0.0.0 \

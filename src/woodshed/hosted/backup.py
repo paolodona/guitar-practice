@@ -4,6 +4,7 @@
 The online backup API is used, not a file copy: a WAL database is not consistent on disk while the
 server writes to it. Audio is not copied here (it is the blob store's job, docs/09 section 3.1).
 Pure stdlib: no settings, no clock, so the caller decides the directory, the day and the keep count.
+The server takes these itself (`app.py`); there is no cron job to forget.
 """
 
 from __future__ import annotations
@@ -36,6 +37,14 @@ def list_snapshots(backup_dir: Path) -> list[Snapshot]:
         if len(day) == 8 and day.isdigit():
             found.append(Snapshot(path=path, day=day, size=path.stat().st_size))
     return sorted(found, key=lambda s: s.day, reverse=True)
+
+
+def nightly(db_file: Path, backup_dir: Path, day: str, keep: int = KEEP) -> Snapshot | None:
+    """Today's snapshot unless it is already there. The server calls this at start and hourly,
+    so a night the machine was off is made up as soon as it is back."""
+    if any(s.day == day for s in list_snapshots(backup_dir)):
+        return None
+    return take_snapshot(db_file, backup_dir, day, keep)
 
 
 def take_snapshot(db_file: Path, backup_dir: Path, day: str, keep: int = KEEP) -> Snapshot:
