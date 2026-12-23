@@ -23,6 +23,11 @@ from woodshed.errors import WoodshedError
 
 _VALID_SNAP_MODES = ("beat", "bar", "free")
 
+#: How far past the duration a span may end. The same file's length reaches us
+#: both as samples / rate and as a probe rounded to six decimals, so an end at
+#: "the end of the song" can exceed it by under a microsecond.
+_END_TOLERANCE_S = 0.001
+
 
 @runtime_checkable
 class Span(Protocol):
@@ -124,7 +129,7 @@ def validate(spans: Sequence[Span], duration_s: float | None) -> None:
                 f"section '{span.id}': start_s ({span.start_s}) must be before "
                 f"end_s ({span.end_s})"
             )
-        if check_bounds and (span.start_s < 0 or span.end_s > duration_s):
+        if check_bounds and (span.start_s < 0 or span.end_s > duration_s + _END_TOLERANCE_S):
             raise WoodshedError(
                 f"section '{span.id}' ({span.start_s}-{span.end_s}s) falls outside "
                 f"the song's duration (0-{duration_s}s)"

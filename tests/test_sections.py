@@ -215,6 +215,20 @@ def test_validate_rejects_span_outside_duration():
         validate(spans, duration_s=100.0)
 
 
+def test_validate_accepts_end_past_duration_by_probe_rounding():
+    # "I Want It All", 2026-12-23: whole-song stored 11438956 / 48000 s, the
+    # server's probe of the same file said 238.311583 (six decimals). That
+    # 0.33 us refused every save of every section on the song.
+    spans = [S("whole-song", 0.0, 238.31158333333335), S("intro", 10.0, 20.0)]
+    validate(spans, duration_s=238.311583)  # must not raise
+
+
+def test_validate_still_rejects_end_past_duration_by_more_than_rounding():
+    spans = [S("a", 0.0, 100.01)]
+    with pytest.raises(WoodshedError):
+        validate(spans, duration_s=100.0)
+
+
 def test_validate_rejects_negative_start():
     spans = [S("a", -5.0, 10.0)]
     with pytest.raises(WoodshedError):
