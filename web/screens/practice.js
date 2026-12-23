@@ -2118,7 +2118,8 @@ export function mount(el, payload) {
       lastRepWasClean = clean;
     }).catch((err) => console.error('practice.js: POST /reps failed', err));
 
-    if (advanced) {
+    // `unmounted`: a rep counted on the way out is posted, and nothing else moves.
+    if (advanced && !unmounted) {
       advanceInfo = { oldSpeed: advanced.from, newSpeed: advanced.to, earnedAt: new Date() };
       speedPct = advanced.to;
       commitSpeedAtSeam();
@@ -2202,6 +2203,7 @@ export function mount(el, payload) {
           applyMetronome();
         });
       } else if (engineReady) {
+        engine.countTail?.(); // stopped just short of the end: that was a rep
         engine.pause();
         // Clicks are scheduled up to 400ms ahead on the audio thread, so
         // pausing has to withdraw them: otherwise the room keeps ticking
@@ -2266,7 +2268,10 @@ export function mount(el, payload) {
     // state of its own to read it back from (see that method's own doc,
     // FOUND LIVE 2026-09-10).
     restart_section() {
-      if (engineReady) engine.restartSection(playing);
+      if (engineReady) {
+        if (playing) engine.countTail?.();
+        engine.restartSection(playing);
+      }
       // Playback jumped; anything already scheduled belongs to the lap
       // that no longer exists. The next tick re-reads the position.
       if (metronome) metronome.resync();
@@ -2385,6 +2390,8 @@ export function mount(el, payload) {
       metronome = null;
     }
     if (engine) {
+      // Leaving with the lap all but finished (next section, back to the song) counts it.
+      if (playing) { try { engine.countTail?.(); } catch { /* nothing loaded */ } }
       try { engine.destroy(); } catch (err) { /* already torn down or never finished loading */ }
     }
   };

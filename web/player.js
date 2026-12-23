@@ -9,7 +9,8 @@
  * ---- The pass-detection contract, and who owns which half ----
  * A pass counts when playback reaches the section end having started
  * within 250ms of the section's beginning, with no seek and no pause in
- * between (plan, ~lines 916-923). RealtimeEngine — D4 — owns detecting
+ * between (plan, ~lines 916-923) — or when it is stopped on purpose within
+ * `tailToleranceS` of the end (`countTail`). RealtimeEngine — D4 — owns detecting
  * this against AudioContext.currentTime and fires it; screens/practice.js
  * — D6 — is a LISTENER ONLY:
  *
@@ -121,6 +122,20 @@ import { MIN_SPEED_PCT, MAX_SPEED_PCT } from './ladder.js';
  *   named one — same rule, same discipline: convert once, at this one
  *   boundary, never re-derive it elsewhere.
  */
+
+/**
+ * How far short of a section's end a deliberate stop still counts as a pass
+ * (Paolo, 2026-12-23: "there might be a tail of a second or 2"). Source
+ * seconds, since the tail belongs to the recording: 3s, or a tenth of a
+ * section shorter than 30s so a short lick has to be nearly finished.
+ */
+export function tailToleranceS(startS, endS) {
+  return Math.min(3, (endS - startS) * 0.1);
+}
+
+function inTail(section, sourceS) {
+  return !!section && sourceS != null && sourceS >= section.endS - tailToleranceS(section.startS, section.endS);
+}
 
 /**
  * `section.loudnessGainDb` (a dB value) to a linear gain multiplier a
@@ -485,8 +500,19 @@ export class RealtimeEngine extends EventTarget {
     // the section's beginning.
   }
 
+  /**
+   * Count the lap in flight if it is within `tailToleranceS` of the end. The
+   * screen calls this before a DELIBERATE pause, restart or leave; it is not
+   * part of pause() because HybridEngine pauses its engines on its own.
+   */
+  countTail() {
+    if (!this._qualified || !this._report?.playing || !inTail(this._section, this.sourcePosition())) return;
+    this._qualified = false;
+    this.dispatchEvent(new CustomEvent('pass', { detail: { sectionId: this._section.sectionId } }));
+  }
+
   /** Pause. Per the pass-detection contract, a pause before the section
-   *  end disqualifies the pass in progress. */
+   *  end disqualifies the pass in progress (bar `countTail`, above). */
   pause() {
     this._requireNode('pause');
     this._node.port.postMessage({ type: 'pause' });
@@ -1054,6 +1080,13 @@ export class BufferEngine extends EventTarget {
           || new Error('BufferEngine.play: the browser blocked audio (AudioContext stuck suspended)'),
       },
     }));
+  }
+
+  /** @see RealtimeEngine.countTail */
+  countTail() {
+    if (!this._qualified || !this._playing || !inTail(this._section, this.sourcePosition())) return;
+    this._qualified = false;
+    this.dispatchEvent(new CustomEvent('pass', { detail: { sectionId: this._section.sectionId } }));
   }
 
   /**
@@ -2147,6 +2180,11 @@ export class HybridEngine extends EventTarget {
         pending: this._buffer.pending,
       },
     }));
+  }
+
+  /** @see RealtimeEngine.countTail — the 'pass' comes out through the usual forwarding. */
+  countTail() {
+    if (this._active) this._activeEngine().countTail();
   }
 
   /** SOURCE seconds from whichever engine is audible; null before load.
