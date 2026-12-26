@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn the fretboard</title>
+<meta name="claude:search" content="A playable mockup of a guitar fretboard trainer. It calls out a note and a string, the player finds it on the neck by microphone or by tapping, and races a ghost of their own usual speed. A dark neck map lights up note by note as recall gets faster, with stages, weak spots and a tuning setting. Similar to a touch-typing tutor.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Palette and components follow web/tokens.css and web/ui.css. The app has one dark theme. */
+:root{color-scheme:dark;--ground:#0C1211;--sunken:#0F1614;--surface:#131B19;--raised:#1B2422;--hairline:#1C2523;--line:#26302E;
+--ink:#E8EEEB;--ink-2:#9CAAA4;--ink-3:#84938D;--accent:#E0913F;--hi:#F6C98A;--dim:#8A5C29;--tint:#2A2118;--on-tint:#F0C48A;--good:#5FA88F;--warn:#D98E6B;
+--mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:#060909;color:var(--ink);font:16px/1.5 Archivo,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}
+button,select{font:inherit;color:inherit;touch-action:manipulation}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+h1,h2,p{margin:0}
+.strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding:6px 16px;font-size:13px;color:var(--ink-2)}
+.strip button{min-height:36px;padding:0 12px;background:none;border:1px solid var(--line);border-radius:8px}
+.app{container-type:inline-size;background:var(--ground);min-height:calc(100dvh - 50px)}
+.phone .app{width:390px;max-width:100%;min-height:800px;margin:8px auto 32px;border:1px solid var(--line);border-radius:24px;overflow:hidden}
+.pg{padding:8px clamp(12px,3.2cqw,44px) 32px;max-width:1320px;margin:auto}
+.bar{display:flex;align-items:center;gap:10px;min-height:52px;border-bottom:1px solid var(--line);white-space:nowrap}
+.bar button{min-height:44px;padding:0;border:0;background:none;font-size:17px;color:var(--ink-2)}
+.bar button[aria-current]{color:var(--ink);font-weight:600}
+.bar button:not([aria-current]):hover{color:var(--accent)}
+.bar i{color:var(--ink-3);font-style:normal}
+.btn{min-height:48px;padding:0 20px;border-radius:8px;border:1px solid var(--line);background:var(--raised);font-weight:500}
+.btn:hover{background:#222D2A}
+.go{background:var(--accent);border-color:var(--accent);color:var(--ground);font-weight:700;font-size:17px}
+.go:hover{background:#EFA95C}
+.sub{font-size:14px;color:var(--ink-2)}
+.top{display:grid;gap:18px;padding:20px 0}
+.lit{font-size:34px;font-weight:700;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+.top .sub{margin-top:8px;font-size:15px}
+.kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--sunken);border-radius:10px;padding:4px;margin-bottom:8px}
+.kinds button{min-height:44px;border:0;background:none;border-radius:8px;color:var(--ink-2);font-size:15px}
+.kinds [aria-pressed=true]{background:var(--raised);color:var(--ink)}
+.start .btn{width:100%}
+.start .sub{min-height:42px;margin:6px 0 0}
+
+/* the neck: strings run down the screen on a phone, across it when there is room */
+.neck{display:grid;grid-template-columns:26px repeat(6,minmax(0,1fr));grid-template-rows:26px repeat(20,28px);background:var(--sunken);border-radius:10px;padding:6px 10px 10px 4px}
+.neck>*{grid-column:calc(var(--s) + 2);grid-row:calc(var(--f) + 2)}
+.neck .fn{grid-column:1;font:500 13px var(--mono);color:var(--ink-3);display:grid;place-items:center}
+.neck .fn.dot{color:var(--ink)}
+.neck .sn{grid-row:1;font:500 14px var(--mono);color:var(--ink-2);display:grid;place-items:center}
+.c{border:0;padding:0;display:grid;place-items:center;border-bottom:1px solid var(--line);
+background:linear-gradient(#4C635C,#4C635C) center/var(--w) 100% no-repeat}
+.c.nut{border-bottom:4px solid var(--ink-2)}
+.c span{display:grid;place-items:center;width:min(100% - 8px,46px);height:21px;border-radius:11px;font-size:13px;font-weight:600;background:var(--sunken);color:var(--ink-3)}
+.c.t0 span{box-shadow:inset 0 0 0 1px #5B6A64;color:var(--ink-2)}
+.c.t1 span{background:var(--tint);color:var(--on-tint);box-shadow:inset 0 0 0 1px var(--dim)}
+.c.t2 span{background:var(--dim);color:#fff}
+.c.t3 span{background:var(--accent);color:var(--ground)}
+.c.t4 span{background:var(--hi);color:var(--ground);box-shadow:0 0 14px #F6C98A88}
+.c.sel span{outline:2px solid var(--ink);outline-offset:1px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 0 0;font-size:13px;color:var(--ink-2)}
+.key b{display:inline-block;width:20px;height:12px;border-radius:6px;margin-right:6px;vertical-align:-1px}
+.info{min-height:44px;padding-top:8px;font-size:15px}
+.info em{font-style:normal;color:var(--ink-2)}
+
+.cols{display:grid;gap:32px;padding-top:24px}
+h2{font-size:19px;line-height:1.2;margin-bottom:10px}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) 84px 64px;gap:12px;align-items:center;min-height:44px;border-bottom:1px solid var(--hairline);font-size:15px}
+.ln:last-child{border:0}
+.ln .v{text-align:right;font:500 14px var(--mono);color:var(--ink-2)}
+.tr{height:6px;border-radius:3px;background:var(--hairline);overflow:hidden}
+.tr div{height:100%;background:var(--accent);border-radius:3px}
+.ln.done .tr div{background:var(--good)}
+.ln.later{color:var(--ink-3)}
+.ln.now{font-weight:600}
+.set{display:grid;gap:4px;align-content:start}
+.set label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;font-size:15px}
+.set select{min-height:44px;font-size:16px;background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.set input{width:22px;height:22px;accent-color:var(--accent)}
+.mic{display:flex;gap:12px;align-items:center;margin-top:8px}
+.mic div{flex:1;font-size:14px;color:var(--ink-2)}
+
+/* a round */
+.round{display:flex;flex-direction:column;min-height:inherit;padding-top:8px}
+.rt{display:flex;align-items:center;justify-content:space-between;font:500 16px var(--mono)}
+.rt button{width:44px;height:44px;border:1px solid var(--line);border-radius:8px;background:none;font-size:20px;color:var(--ink-2)}
+.race{position:relative;flex:none;height:56px;margin:14px 32px 0;background:linear-gradient(#4C635C,#4C635C) 0 50%/100% 2px no-repeat}
+.race u{position:absolute;top:18px;bottom:18px;width:1px;background:var(--line)}
+.race div{position:absolute;left:0;top:50%;font-size:13px;line-height:1}
+.race div::before{content:"";position:absolute;width:18px;height:18px;border-radius:50%;left:-9px;top:-9px;background:var(--ground);border:2px solid var(--ink-2)}
+.race .you::before{background:var(--accent);border-color:var(--accent)}
+.race span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.race .you span{top:-26px;color:var(--accent);font-weight:600}
+.race .gh span{top:15px;color:var(--ink-2)}
+.call{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px 0}
+.call .n{font-size:min(clamp(120px,46cqw,260px),26vh);font-weight:700;line-height:.9;letter-spacing:-.04em}
+.call .s{font-size:clamp(28px,9cqw,52px);font-weight:600;line-height:1.1;margin-top:10px}
+.call .s small{color:var(--accent);font-size:1em;font-weight:600}
+.hit .n{color:var(--good)}.bad .n{color:var(--warn)}
+.fb{min-height:56px;font-size:20px;line-height:1.35;margin-top:8px;color:var(--ink-2);text-wrap:balance}
+.hit .fb{color:var(--good)}.bad .fb{color:var(--warn)}
+.fuse{height:4px;background:var(--hairline);border-radius:2px;width:min(100%,420px);margin:0 auto 14px;overflow:hidden}
+.fuse div{height:100%;background:var(--accent);transform-origin:0 0}
+.heard{min-height:44px;display:grid;place-items:center;font-size:14px;color:var(--ink-2)}
+.tap .call .n{font-size:min(clamp(64px,20cqw,150px),20vh)}
+.tap .call{flex:none}.tap .heard{min-height:24px}.tap .fuse{margin-bottom:6px}.tap .race{margin-top:8px}
+.round.tap{height:calc(100dvh - 50px);padding-bottom:6px}.phone .round.tap{height:798px}
+.tap .neck{flex:1;grid-template-rows:22px repeat(var(--rows),minmax(18px,1fr))}.tap .c span{height:min(21px,90%)}
+.tap .call{flex-direction:row;gap:18px;flex-wrap:wrap}
+.tap .fb{flex-basis:100%;min-height:28px;font-size:17px;margin:0}
+.neck.play .c span{background:none;color:transparent;box-shadow:none}
+.neck.play .c:not(.on){opacity:.4}
+.neck.play .c.on{background-image:linear-gradient(var(--accent),var(--accent))}
+.neck.play .c.ans span{background:var(--good);color:var(--ground)}
+.neck.play .c.err span{background:var(--warn);color:var(--ground)}
+.flat{grid-template-columns:24px repeat(20,minmax(0,1fr));grid-template-rows:repeat(6,20px) 20px;padding:8px 6px 4px 2px}
+.flat>*{grid-column:calc(var(--f) + 2);grid-row:calc(6 - var(--s))}
+.flat .sn{grid-column:1;grid-row:calc(6 - var(--s));font-size:13px}
+.flat .fn{grid-column:calc(var(--f) + 2);grid-row:7}
+.flat .fn:not(.dot){visibility:hidden}
+.flat .c{border-bottom:0;border-right:1px solid var(--line);background-size:100% var(--w)}
+.flat .c.nut{border-right:3px solid var(--ink-2);border-bottom:0}
+.flat .c span{width:16px;height:16px;font-size:0}
+
+/* result */
+.res{display:grid;gap:26px;padding:28px 0}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.nums b{display:block;font-size:40px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.nums span{font-size:14px;color:var(--ink-2);line-height:1.3;display:block;margin-top:6px}
+.hist{display:flex;align-items:flex-end;gap:6px;height:130px}
+.hist div{flex:1;background:var(--dim);border-radius:3px 3px 0 0;position:relative}
+.hist div:last-child{background:var(--accent)}
+.hist span{position:absolute;top:-20px;left:0;right:0;text-align:center;font:500 13px var(--mono);color:var(--ink-2)}
+.acts{display:flex;flex-wrap:wrap;gap:10px}.acts .btn{flex:1 1 150px}
+.sk{height:58px;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:16px}
+.sk i{height:12px;border-radius:6px;background:var(--raised)}
+.ntc{border:1px solid var(--dim);border-radius:10px;padding:14px;margin:18px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+
+@container (min-width:761px){
+.lit{font-size:48px}.top{grid-template-columns:minmax(0,1fr) 400px;gap:48px;align-items:end;padding:28px 0}
+.neck{grid-template-columns:34px repeat(20,minmax(0,1fr));grid-template-rows:repeat(6,42px) 26px;padding:12px 14px 4px 4px}
+.neck>*{grid-column:calc(var(--f) + 2);grid-row:calc(6 - var(--s))}
+.neck .sn{grid-column:1;grid-row:calc(6 - var(--s))}
+.neck .fn{grid-column:calc(var(--f) + 2);grid-row:7}
+.c{border-bottom:0;border-right:1px solid var(--line);background-size:100% var(--w)}
+.c.nut{border-right:4px solid var(--ink-2);border-bottom:0}
+.c span{height:26px;border-radius:13px;font-size:14px;width:min(100% - 8px,42px)}
+.flat{grid-template-rows:repeat(6,24px) 24px}.tap .neck{flex:none;grid-template-rows:repeat(6,min(46px,6vh)) 24px;grid-template-columns:34px repeat(var(--rows),minmax(0,1fr))}
+.cols{grid-template-columns:repeat(3,minmax(0,1fr));gap:48px;padding-top:32px}
+.res{grid-template-columns:1fr 1fr;gap:40px 64px}.res .wide{grid-column:1/-1}
+.nums b{font-size:56px}
+}
+</style>
+</head>
+<body>
+<div class="strip"><span>Mockup with sample history. Nothing is saved.</span><button id="size" type="button">Show at phone size</button></div>
+<div class="app" id="app"></div>
+<script>
+{
+// ---------------------------------------------------------------- the neck
+const OPEN=[40,45,50,55,59,64], MAX=[15,16,17,17,18,19];           // low E to high E; 108 positions
+const SN=['E','A','D','G','B','e'], SL=['Low E string','A string','D string','G string','B string','High E string'];
+const SH=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'], FL=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+const u=n=>[n,n,n,n,n,n];
+const TUN={'E standard':u(0),'E♭ standard':u(-1),'D standard':u(-2),'C♯ standard':u(-3),'C standard':u(-4),'B standard':u(-5),'Drop D':[-2,0,0,0,0,0],'Drop C':[-4,-2,-2,-2,-2,-2]};
+const pc=(s,f)=>(OPEN[s]+f)%12, nat=(s,f)=>SH[pc(s,f)].length===1, id=(s,f)=>s*20+f;
+const ALL=[];for(let s=0;s<6;s++)for(let f=0;f<=MAX[s];f++)ALL.push({s,f,id:id(s,f)});
+const STAGES=[
+ ['Naturals to fret 5, low strings',p=>p.f<6&&p.s<2&&nat(p.s,p.f)],
+ ['Naturals to fret 5, all strings',p=>p.f<6&&nat(p.s,p.f)],
+ ['Sharps and flats to fret 5',p=>p.f<6],
+ ['Naturals to fret 12',p=>p.f<6||p.f<13&&nat(p.s,p.f)],
+ ['Every note to fret 12',p=>p.f<13],
+ ['The whole neck',()=>true]];
+// ---------------------------------------------------------------- sample history
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const S={};                                                         // id -> {n,miss,t}
+for(const p of ALL){
+  if(p.f<6)S[p.id]={n:6+Math.floor(rnd()*14),miss:Math.floor(rnd()*3),t:1.05+rnd()*1.2+(nat(p.s,p.f)?0:.3)+(p.s===3||p.s===4?.15:0)};
+  else if(p.f<13&&nat(p.s,p.f)&&rnd()<.82)S[p.id]={n:1+Math.floor(rnd()*7),miss:1+Math.floor(rnd()*3),t:1.7+rnd()*2.9};
+}
+const hist=[13,15,14,17,16,19,18,21,22];
+let stage=3, kind='mix', tuning='D standard', say=true, tone=true, by='guitar', view='home', sel=null, R=null, raf=0, last=null;
+const QUICK=2.5, tier=p=>{const x=S[p.id];return !x?0:x.t<1.5?4:x.t<QUICK?3:x.t<4?2:1};
+const pool=()=>ALL.filter(STAGES[stage][1]), lit=()=>ALL.filter(p=>tier(p)>=3).length;
+const slow=()=>pool().filter(p=>S[p.id]).sort((a,b)=>S[b.id].t-S[a.id].t);
+const name=p=>SH[pc(p.s,p.f)], secs=t=>t.toFixed(1)+' s', $=q=>app.querySelector(q);
+const sounding=(s,f)=>OPEN[s]+f+TUN[tuning][s];
+const app=document.getElementById('app');
+
+// ---------------------------------------------------------------- sound out
+let ac=null;const ctx=()=>{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac};
+function pluck(midi){try{const c=ctx(),t=c.currentTime,g=c.createGain(),o=c.createOscillator();o.type='triangle';o.frequency.value=440*2**((midi-69)/12);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.8);o.connect(g).connect(c.destination);o.start(t);o.stop(t+.85)}catch(e){}}
+// Speaks, and resolves when it has finished (or after 2 s where there is no voice).
+const speak=txt=>new Promise(ok=>{const y=window.speechSynthesis;if(!y||!y.getVoices().length&&!/iP|Android|Mac/.test(navigator.userAgent))return ok();
+  try{y.cancel();const m=new SpeechSynthesisUtterance(txt);m.lang='en-GB';m.rate=1.15;m.onend=m.onerror=ok;y.speak(m);setTimeout(ok,2000)}catch(e){ok()}});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+// ---------------------------------------------------------------- sound in: YIN pitch on the raw microphone
+function yin(b,sr){const W=1600,hiT=Math.min(b.length-W,Math.floor(sr/55)),loT=Math.floor(sr/1300);let e=0;for(let i=0;i<W;i++)e+=b[i]*b[i];
+  if(Math.sqrt(e/W)<.006)return null;const d=new Float32Array(hiT+1);let sum=0;d[0]=1;
+  for(let t=1;t<=hiT;t++){let x=0;for(let i=0;i<W;i++){const q=b[i]-b[i+t];x+=q*q}sum+=x;d[t]=sum?x*t/sum:1}
+  for(let t=loT;t<hiT;t++)if(d[t]<.15){while(t+1<hiT&&d[t+1]<d[t])t++;const a=d[t-1],c=d[t+1],k=(a-c)/(2*(a-2*d[t]+c)||1);return{hz:sr/(t+k),rms:Math.sqrt(e/W)}}
+  return null}
+const mic={on:false,stream:null,timer:0,run:0,cand:0,prev:0,low:0,sink:null};
+async function micOn(){if(mic.on)return true;try{
+  if(!navigator.mediaDevices)throw 0;
+  mic.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const c=ctx(),an=c.createAnalyser(),b=new Float32Array(an.fftSize=4096);c.createMediaStreamSource(mic.stream).connect(an);mic.on=true;
+  mic.timer=setInterval(()=>{an.getFloatTimeDomainData(b);frame(yin(b,c.sampleRate))},35);return true}catch(e){return false}}
+function micOff(){clearInterval(mic.timer);if(mic.stream)mic.stream.getTracks().forEach(t=>t.stop());mic.on=false;mic.prev=0}
+// One event per plucked note: steady for three frames, and either a new pitch or a fresh attack,
+// so the last answer still ringing is never taken for the next one.
+function frame(r){if(!r){mic.run=0;mic.prev=0;mic.low=0;return}
+  const m=69+12*Math.log2(r.hz/440),n=Math.round(m);if(Math.abs(m-n)>.4){mic.run=0;return}
+  if(n===mic.cand)mic.run++;else{mic.cand=n;mic.run=1}
+  if(n===mic.prev){mic.low=Math.min(mic.low,r.rms);if(r.rms>mic.low*1.8&&r.rms>.02){mic.prev=0;mic.run=1}return}
+  if(mic.run>=3){mic.prev=n;mic.low=r.rms;if(mic.sink)mic.sink(n)}}
+
+// ---------------------------------------------------------------- drawing
+const neck=(cls,cell,rows=20)=>`<div class="neck ${cls}" style="--rows:${rows}">${SN.map((n,s)=>`<div class="sn" style="--s:${s};--f:0">${n}</div>`).join('')}${
+  [...Array(rows).keys()].map(f=>`<div class="fn${[3,5,7,9,12,15,17,19].includes(f)?' dot':''}" style="--f:${f};--s:0">${f}</div>`).join('')}${
+  SN.map((_,s)=>[...Array(rows).keys()].map(f=>f<=MAX[s]?cell({s,f,id:id(s,f)}):`<div class="c" style="--s:${s};--f:${f};--w:${3.4-s*.45}px"></div>`).join('')).join('')}</div>`;
+const st=p=>`style="--s:${p.s};--f:${p.f};--w:${3.4-p.s*.45}px"`;
+const bar=here=>`<nav class="bar" aria-label="Section"><button type="button" data-v="songs"${here==='songs'?' aria-current="page"':''}>Practice</button><i>/</i><button type="button" data-v="home"${here==='home'?' aria-current="page"':''}>Learn the fretboard</button></nav>`;
+const KINDS={mix:['Mix','20 notes: half your slowest, the rest new ones and ones you haven’t seen lately.'],weak:['Weak spots','20 notes, only your ten slowest.'],sweep:['Full sweep','Every note in this stage once.']};
+function info(){const p=sel;if(!p)return 'Tap a note to hear it and see your time.';const x=S[p.id];
+  return `<b>${name(p)}</b>, ${SL[p.s]}, ${p.f?'fret '+p.f:'open'} <em>${x?`· usually ${secs(x.t)} · missed ${x.miss} of ${x.n+x.miss}`:'· not played yet'}</em>`}
+function home(){
+  const P=pool(),q=P.filter(p=>tier(p)>=3).length,un=new Set(P.map(p=>p.id));
+  app.innerHTML=`<div class="pg">${bar('home')}
+  <div class="top"><div><h1 class="lit">${lit()} of ${ALL.length} notes lit</h1><p class="sub">A note lights up when you find it in under ${QUICK} seconds. Stage ${stage+1}: ${STAGES[stage][0].toLowerCase()}, ${q} of ${P.length} lit.</p></div>
+  <div class="start"><div class="kinds">${Object.entries(KINDS).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="${k===kind}">${v[0]}</button>`).join('')}</div>
+  <button type="button" class="btn go" data-go>Start round</button><p class="sub">${KINDS[kind][1]} <span id="lis">${lis()}</span></p></div></div>
+  ${neck('',p=>`<button type="button" class="c${p.f?'':' nut'}${un.has(p.id)||S[p.id]?' t'+tier(p):''}${sel&&sel.id===p.id?' sel':''}" ${st(p)} data-p="${p.s},${p.f}" aria-label="${name(p)}, ${SL[p.s]}, fret ${p.f}"><span>${name(p)}</span></button>`)}
+  <div class="info" aria-live="polite">${info()}</div>
+  <div class="key"><span><b style="box-shadow:inset 0 0 0 1px #5B6A64"></b>Not played</span><span><b style="background:var(--tint);box-shadow:inset 0 0 0 1px var(--dim)"></b>Over 4 s</span><span><b style="background:var(--dim)"></b>Under 4 s</span><span><b style="background:var(--accent)"></b>Under 2.5 s, lit</span><span><b style="background:var(--hi)"></b>Under 1.5 s, instant</span></div>
+  <div class="cols"><section><h2>Slowest right now</h2>${slow().slice(0,6).map(p=>`<div class="ln"><span>${name(p)}, ${SL[p.s]}, ${p.f?'fret '+p.f:'open'}</span><div class="tr"><div style="width:${Math.min(100,S[p.id].t*20)}%"></div></div><span class="v">${secs(S[p.id].t)}</span></div>`).join('')}</section>
+  <section><h2>Stages</h2>${STAGES.map(([n,fn],i)=>{const a=ALL.filter(fn),k=a.filter(p=>tier(p)>=3).length;return `<div class="ln ${i<stage?'done':i===stage?'now':'later'}"><span>${n}</span><div class="tr"><div style="width:${100*k/a.length}%"></div></div><span class="v">${k}/${a.length}</span></div>`}).join('')}<p class="sub">The next stage opens when 9 in 10 are lit.</p></section>
+  <section class="set"><h2>Your guitar</h2>
+  <label>Tuned to<select id="tun">${Object.keys(TUN).map(t=>`<option${t===tuning?' selected':''}>${t}</option>`).join('')}</select></label>
+  <p class="sub" id="tunsay">${tunsay()}</p>
+  <label>Answer with<select id="by"><option value="guitar"${by==='guitar'?' selected':''}>My guitar</option><option value="tap"${by==='tap'?' selected':''}>Taps on the neck</option></select></label>
+  <label>Say the note aloud<input type="checkbox" id="say"${say?' checked':''}></label>
+  <label>Play the note when called<input type="checkbox" id="tone"${tone?' checked':''}></label>
+  <div class="mic"><button type="button" class="btn" data-mic>${mic.on?'Stop':'Check mic'}</button><div id="heard">See what the app hears before you start.</div></div></section></div></div>`}
+const lis=()=>by==='guitar'?`Listening for ${tuning}.`:'Answer by tapping the neck.';
+const tunsay=()=>{const o=TUN[tuning];return o.every(x=>!x)?'Notes sound as they are called.':`Calls keep their standard names. Open strings sound ${OPEN.map((n,i)=>FL[(n+o[i])%12]).join(' ')}.`};
+// Every place a sounding pitch can be on this tuning. The mic knows the pitch, never the string.
+const places=m=>ALL.filter(p=>sounding(p.s,p.f)===m);
+function songs(){app.innerHTML=`<div class="pg">${bar('songs')}<div class="ntc"><span>The setlists page stays as it is. The only addition is the title link above.</span><button type="button" class="btn" data-v="home">Learn the fretboard</button></div>${[42,30,55,36,48,33].map(w=>`<div class="sk"><i style="width:18px"></i><i style="width:${w}%"></i><i style="width:12%;margin-left:auto"></i></div>`).join('')}</div>`}
+
+// ---------------------------------------------------------------- a round
+function pick(){const P=pool(),shuf=a=>a.map(x=>[rnd(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);let q;
+  if(kind==='sweep')q=shuf(P);
+  else if(kind==='weak'){const w=slow().slice(0,10);q=[...shuf(w),...shuf(w)]}
+  else{const w=slow().slice(0,10),fresh=shuf(P.filter(p=>!S[p.id])).slice(0,5),used=new Set([...w,...fresh].map(p=>p.id));
+    q=shuf([...w,...fresh,...shuf(P.filter(p=>!used.has(p.id))).slice(0,10-fresh.length)])}
+  return q.map(p=>({...p,label:rnd()<.5?SH[pc(p.s,p.f)]:FL[pc(p.s,p.f)]}))}
+const usual=p=>S[p.id]?S[p.id].t:4;
+async function begin(){rnd();ctx();if(by==='guitar'&&!await micOn()){by='tap';R={note:'No microphone here, so tap the neck instead.'}}else R={};
+  Object.assign(R,{q:pick(),i:0,clock:0,clean:0,miss:[],before:lit(),state:'call',t0:0,run:Math.random()});R.gh=R.q.map(usual);view='round';
+  app.innerHTML=`<div class="pg round ${by==='tap'?'tap':''}"><div class="rt"><button type="button" data-quit aria-label="Stop the round">✕</button><span id="npm"></span><span id="cnt"></span></div>
+  <div class="race" aria-hidden="true">${R.q.map((_,i)=>`<u style="left:${100*i/R.q.length}%"></u>`).join('')}<u style="left:100%"></u><div class="gh"><span>usual you</span></div><div class="you"><span>you</span></div></div>
+  <div class="call" id="call"><div class="n"></div><div class="s"></div><div class="fb" aria-live="polite"></div></div><div class="fuse"><div></div></div>
+  ${neck('play '+(by==='tap'?'':'flat'),p=>by==='tap'?`<button type="button" class="c${p.f?'':' nut'}" ${st(p)} data-p="${p.s},${p.f}" aria-label="${SL[p.s]}, fret ${p.f}"><span></span></button>`:`<div class="c${p.f?'':' nut'}" ${st(p)} data-p="${p.s},${p.f}"><span></span></div>`,by==='tap'?1+Math.max(...pool().map(p=>p.f)):20)}
+  <div class="heard" id="hd">${R.note||(by==='tap'?'Tap where the note is.':'Listening')}</div></div>`;
+  scrollTo(0,0);mic.sink=m=>answer(m);cancelAnimationFrame(raf);tick();call()}
+const cell=(s,f)=>$(`[data-p="${s},${f}"]`);
+function mark(c,s,f,t){const e=cell(s,f);if(e){e.classList.add(c);e.firstChild.textContent=t}}
+async function call(){const me=R,p=R.q[R.i];if(!p)return finish();
+  Object.assign(R,{state:'call',missed:false,shown:false,wrong:0});
+  const c=$('#call'),reach=Math.max(...pool().filter(x=>x.s===p.s).map(x=>x.f)),two=p.f>11||p.f+12<=reach;
+  c.className='call';$('.call .n').textContent=p.label;$('.call .s').innerHTML=SL[p.s]+(two?`<small>, ${p.f>11?'high':'low'}</small>`:'');$('.fb').textContent='';
+  $('#cnt').textContent=`${R.i+1}/${R.q.length}`;$('#npm').textContent=R.i?`${Math.round(60*R.i/R.clock)} notes/min`:'';
+  app.querySelectorAll('.play .c').forEach(e=>{e.classList.remove('ans','err');e.classList.toggle('on',e.style.getPropertyValue('--s')==p.s);if(e.firstChild)e.firstChild.textContent=''});
+  // The app's own voice and tone would be heard as an answer, so it listens only once they stop.
+  const out=[];if(say)out.push(speak(`${p.label.replace('♯',' sharp').replace('♭',' flat')}. ${SL[p.s]}${two?p.f>11?', high':', low':''}`));if(tone){pluck(sounding(p.s,p.f));out.push(wait(850))}
+  if(by==='guitar'&&out.length)await Promise.all(out);
+  if(R!==me||view!=='round')return;R.state='on';R.t0=performance.now();R.limit=Math.max(4,Math.min(9,2.5*usual(p)))}
+function answer(m,tap){if(!R||R.state!=='on'||view!=='round')return;const p=R.q[R.i],want=sounding(p.s,p.f),t=(performance.now()-R.t0)/1000;
+  const c=$('#call'),fb=$('.fb');if(!tap)$('#hd').textContent='Heard '+SH[(m-TUN[tuning][p.s])%12];
+  if(tap?tap.s===p.s&&tap.f===p.f:m===want){R.state='gap';R.clock+=t;const x=S[p.id]||(S[p.id]={n:0,miss:0,t:Math.max(t,2.6)}),me=R;
+    x.t=x.t*.6+(R.missed?Math.max(t,x.t)+1:t)*.4;if(R.missed)x.miss++;else{x.n++;R.clean++}
+    c.className='call hit';fb.textContent=R.missed?'There it is':`${secs(t)}${t<1.5?', instant':t<usual(p)?', faster than usual':''}`;mark('ans',p.s,p.f,p.label);
+    if(tap)pluck(want);R.i++;setTimeout(()=>{if(R===me&&view==='round')call()},R.missed?1000:420);return}
+  if((m-want)%12===0&&(!tap||tap.s===p.s)){fb.textContent=`Right note, wrong octave. Go ${m<want?'higher':'lower'}.`;return}
+  const s=tap?tap.s:p.s,f=tap?tap.f:m-TUN[tuning][s]-OPEN[s];app.querySelectorAll('.err').forEach(e=>e.classList.remove('err'));
+  if(f>=0&&f<=MAX[s])mark('err',s,f,SH[pc(s,f)]);
+  miss(tap&&m===want?'Right note, wrong string.':`That was ${SH[(m-TUN[tuning][s])%12]}.`,++R.wrong>1)}
+function miss(txt,show){const p=R.q[R.i];$('#call').className='call bad';
+  if(!R.missed){R.missed=true;R.miss.push(p);if(kind!=='sweep'&&R.i+3<R.q.length){R.q[R.i+3]={...p};R.gh[R.i+3]=usual(p)}}
+  if(show){R.shown=true;mark('ans',p.s,p.f,p.label)}$('.fb').textContent=txt+(show?` It’s at ${p.f?'fret '+p.f:'the open string'}.`:' Try again.')}
+function tick(){if(view!=='round'||!R)return;raf=requestAnimationFrame(tick);const n=R.q.length,live=R.state==='on'?(performance.now()-R.t0)/1000:0;
+  let t=R.clock+live,i=0;while(i<n&&t>=R.gh[i])t-=R.gh[i++];
+  $('.gh').style.left=100*Math.min(n,i+(i<n?t/R.gh[i]:0))/n+'%';$('.you').style.left=100*R.i/n+'%';
+  $('.fuse div').style.transform=`scaleX(${R.state==='on'&&!R.shown?Math.max(0,1-live/R.limit):R.state==='call'?1:0})`;
+  if(R.state==='on'&&!R.shown&&live>R.limit)miss('Time.',true)}
+function finish(){const n=R.q.length,g=R.gh.reduce((a,b)=>a+b,0),d=g-R.clock,npm=Math.round(60*n/R.clock),nl=lit()-R.before;view='result';hist.push(npm);if(hist.length>10)hist.shift();
+  const old=stage;while(stage<STAGES.length-1&&pool().filter(p=>tier(p)>=3).length>=.9*pool().length)stage++;
+  const m=[...new Map(R.miss.map(p=>[p.id,p])).values()].slice(0,5),mx=Math.max(...hist);
+  if(mic.on)micOff();
+  app.innerHTML=`<div class="pg">${bar('home')}<div class="res"><div><h1 class="lit">${d>=0?`You beat your usual self by ${secs(d)}`:`Your usual self won by ${secs(-d)}`}</h1>
+  <p class="sub" style="margin-top:10px">${stage>old?`Stage ${stage+1} is open: ${STAGES[stage][0].toLowerCase()}.`:'Same notes, at the speed you normally find each one.'}</p></div>
+  <div class="nums"><div><b>${npm}</b><span>notes a minute</span></div><div><b>${R.clean}/${n}</b><span>right first time</span></div><div><b>${nl>0?'+':''}${nl}</b><span>notes lit, now ${lit()}</span></div></div>
+  <section><h2>Notes a minute, last ${hist.length} rounds</h2><div style="padding-top:20px"><div class="hist">${hist.map(h=>`<div style="height:${100*h/mx}%"><span>${h}</span></div>`).join('')}</div></div></section>
+  <section><h2>${m.length?'Missed, and coming back next round':'Nothing missed'}</h2>${m.map(p=>`<div class="ln" style="grid-template-columns:1fr auto"><span>${name(p)}, ${SL[p.s]}</span><span class="v">${p.f?'fret '+p.f:'open'}</span></div>`).join('')}</section>
+  <div class="acts wide"><button type="button" class="btn go" data-go>Next round</button><button type="button" class="btn" data-v="home">See the neck</button></div></div></div>`;scrollTo(0,0);R=null}
+function show(v){view=v;R=null;cancelAnimationFrame(raf);if(window.speechSynthesis)speechSynthesis.cancel();if(mic.on)micOff();v==='songs'?songs():home();scrollTo(0,0)}
+
+// ---------------------------------------------------------------- events
+app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.v)show(d.v);else if('go' in d)begin();else if('quit' in d)show('home');
+  else if(d.k){kind=d.k;home();$(`[data-k=${kind}]`).focus()}
+  else if('mic' in d){if(mic.on){micOff();b.textContent='Check mic';$('#heard').textContent='Stopped.';return}
+    $('#heard').textContent='Waiting for permission.';if(!await micOn()){$('#heard').textContent='No microphone available here. Open this page in a browser and allow it, or answer with taps.';return}
+    b.textContent='Stop';$('#heard').textContent='Play any note.';
+    mic.sink=m=>{const h=$('#heard'),p=places(m);if(h)h.textContent=p.length?`Heard ${name(p[0])}: ${p.map(x=>`${SL[x.s]} ${x.f||'open'}`).join(', or ')}.`:'Heard a note outside this range.'}}
+  else if(d.p){const[s,f]=d.p.split(',').map(Number);if(view==='round'){if(by==='tap')answer(sounding(s,f),{s,f});return}
+    sel={s,f,id:id(s,f)};pluck(sounding(s,f));app.querySelectorAll('.sel').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');$('.info').innerHTML=info()}});
+app.addEventListener('change',e=>{const t=e.target;if(t.id==='tun'){tuning=t.value;$('#tunsay').textContent=tunsay()}if(t.id==='by')by=t.value;$('#lis').textContent=lis();if(t.id==='say')say=t.checked;if(t.id==='tone')tone=t.checked});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&view==='round')show('home')});
+document.getElementById('size').onclick=e=>{const p=document.body.classList.toggle('phone');e.target.textContent=p?'Show at full width':'Show at phone size'};
+if(innerWidth<800)document.getElementById('size').hidden=true;
+home();
+}
+</script>
+</body>
+</html>
