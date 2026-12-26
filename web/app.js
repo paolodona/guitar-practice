@@ -222,6 +222,15 @@ export const ROUTES = [
     loadPayload: async () => ({}),
   },
   {
+    // Learn the fretboard (2026-12-26): not about a song or a setlist, so it takes neither.
+    pattern: /^\/fretboard$/,
+    loadModule: () => import('./screens/fretboard.js'),
+    loadPayload: async () => {
+      const [state, settings] = await Promise.all([get('/fretboard'), get('/me/settings')]);
+      return { state, settings: settings.fretboard };
+    },
+  },
+  {
     pattern: /^\/capture$/,
     requires: 'capture',
     loadModule: () => import('./screens/capture.js'),

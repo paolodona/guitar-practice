@@ -1,0 +1,90 @@
+// web/tests/test_pitch.mjs — the trainer's ear, against synthetic plucks: every note it can be
+// asked for, in every tuning, at both common sample rates. A real guitar through a real phone
+// microphone is NOT covered here.
+
+import assert from 'node:assert/strict';
+import { detect, listen, midiOf, NoteTracker } from '../pitch.js';
+
+let failures = 0;
+async function test(name, fn) {
+  try { await fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
+}
+
+let seed = 1;
+const noise = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+function pluck(midi, sr, harmonics = [1, 0.7, 0.5, 0.3, 0.2], gain = 0.1) {
+  const f = 440 * 2 ** ((midi - 69) / 12);
+  return Float32Array.from({ length: 8192 }, (_, i) => gain * (noise() * 0.05
+    + harmonics.reduce((x, a, k) => x + a * Math.sin((2 * Math.PI * f * (k + 1) * i) / sr + k), 0)));
+}
+
+await test('every note from B standard\'s low string to fret 19, with a strong or a weak fundamental', () => {
+  for (const sr of [44100, 48000]) {
+    for (let midi = 35; midi <= 83; midi++) {
+      for (const h of [[1, 0.7, 0.5, 0.3, 0.2], [0.25, 1, 0.8, 0.4, 0.3]]) {
+        const got = detect(pluck(midi, sr, h), sr);
+        assert.ok(got && Math.abs(midiOf(got.hz) - midi) < 0.2, `${sr} Hz, note ${midi}: ${got && midiOf(got.hz)}`);
+      }
+    }
+  }
+});
+
+await test('silence and noise are not notes', () => {
+  assert.equal(detect(new Float32Array(8192), 48000), null);
+  assert.equal(detect(Float32Array.from({ length: 8192 }, () => noise() * 0.4), 48000), null);
+});
+
+function tracked() {
+  const notes = [];
+  const tracker = new NoteTracker((n, since) => notes.push([n, since]));
+  let now = 0;
+  const play = (midi, frames, rms = 0.1) => {
+    for (let i = 0; i < frames; i++) { now += 35; tracker.frame(midi === null ? null : { hz: 440 * 2 ** ((midi - 69) / 12), rms }, now); }
+  };
+  return { notes, tracker, play };
+}
+
+await test('the note waited for counts after 3 frames, any other after 6', () => {
+  const { notes, tracker, play } = tracked();
+  tracker.expect = 57;
+  play(55, 5); // sliding through
+  play(57, 3);
+  assert.deepEqual(notes.map((n) => n[0]), [57]);
+  play(60, 5);
+  assert.equal(notes.length, 1);
+  play(60, 1);
+  assert.deepEqual(notes.map((n) => n[0]), [57, 60]);
+});
+
+await test('a ringing note is reported once; struck again, or after silence, it is a new one', () => {
+  const { notes, play } = tracked();
+  play(57, 10, 0.1);
+  play(57, 10, 0.03);
+  assert.equal(notes.length, 1);
+  play(57, 8, 0.1); // struck again
+  assert.equal(notes.length, 2);
+  play(null, 1);
+  play(57, 6);
+  assert.equal(notes.length, 3);
+});
+
+await test('a note says when it was first heard, not when it was believed', () => {
+  const { notes, play } = tracked();
+  play(57, 6);
+  assert.deepEqual(notes, [[57, 35]]);
+});
+
+await test('no microphone is an error to catch, and stopping lets the microphone go', async () => {
+  await assert.rejects(listen({}, new NoteTracker(() => {}), { mediaDevices: undefined }));
+  let stopped = 0;
+  const asked = [];
+  const mediaDevices = { getUserMedia: async (c) => { asked.push(c); return { getTracks: () => [{ stop: () => { stopped += 1; } }] }; } };
+  const node = { connect() {}, disconnect() {} };
+  const ctx = { sampleRate: 48000, createAnalyser: () => ({ getFloatTimeDomainData() {} }), createMediaStreamSource: () => node };
+  const stop = await listen(ctx, new NoteTracker(() => {}), { mediaDevices });
+  stop();
+  assert.equal(stopped, 1);
+  assert.deepEqual(asked[0].audio, { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+});
+
+if (failures) process.exitCode = 1;

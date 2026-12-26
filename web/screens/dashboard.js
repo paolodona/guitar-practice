@@ -213,6 +213,9 @@ function headHtml() {
       </div>`;
 }
 
+/** The title's second half: the other thing to practise here (web/screens/fretboard.js). */
+const FRETBOARD_LINK = '<a class="d-logo-other" href="#/fretboard">/ Learn the fretboard</a>';
+
 /** The ⋯ menu's entries (docs/11 E): one menu on every width. */
 export function menuHtml({ canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user }) {
   const people = `${canEdit ? 'Share' : 'People'}${memberCount > 1 ? ` &middot; ${memberCount}` : ''}`;
@@ -773,7 +776,7 @@ function renderEmpty(el) {
   current = null;
   el.innerHTML = `
     <div class="ws-dash ui-page d-empty">
-      <div class="mono d-logo">PRACTICE</div>
+      <div class="mono d-logo">PRACTICE</div>${FRETBOARD_LINK}
       <div class="ui-prose">No setlists yet. Create your first one.</div>
       <div data-create-setlist>${createSetlistFormHtml()}</div>
       ${capabilities().capture === true ? `<a href="#/capture" class="ui-btn ui-btn--ghost">
@@ -908,7 +911,7 @@ function render(el, payload) {
   el.innerHTML = `
     <div class="ws-dash ui-page">
       <header class="ui-bar d-bar">
-        <div class="mono d-logo">PRACTICE</div>
+        <div class="mono d-logo">PRACTICE</div>${FRETBOARD_LINK}
         <div class="ui-menu-wrap">
           <button type="button" class="ui-more" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false">&#8943;</button>
           <div class="ui-menu d-menu" data-menu-list hidden>${menuHtml({

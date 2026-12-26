@@ -67,11 +67,11 @@ not "unset" (`setlist.resolve` tests `is None`). The `−`/`+` stepper (or `-`/`
 writes the **user's own override**, never the entry default; only the setlist's
 owner edits entry defaults. Shown as a number, range-limited to ±6.
 
-**The ledger is append-only, and four things are irreplaceable.** The ledger is
+**The ledger is append-only, and five things are irreplaceable.** The ledger is
 the `reps` table: SQLite triggers refuse `UPDATE` and `DELETE` on it, and a
 retraction is an appended row, not a deletion. Every count on every screen is an
 aggregate of it. What cannot be regenerated is: `reps`, the declarations (songs,
-sections, setlists), the uploaded audio, and `setlist_changes`. The nightly
+sections, setlists), the uploaded audio, `setlist_changes` and `fret_answers`. The nightly
 snapshot covers the database, Hetzner backups cover the blobs. **Never store a
 summary** (counts, readiness, "best speed") in any table or file — the moment a
 count lives in two places they can disagree and nothing says which is right.
@@ -79,8 +79,9 @@ The local app's `practice/reps.jsonl` stays as the frozen archive of the
 pre-hosted ledger and is what `migrate-local` reads.
 
 **The database is the database.** Every screen is derived per request from
-SQLite plus the content-addressed blob store. The server writes six things:
+SQLite plus the content-addressed blob store. The server writes seven things:
 deliberate declaration edits, one appended `reps` row per rep, one appended
+`fret_answers` row per note found in the fretboard trainer, one appended
 `setlist_changes` row per setlist edit, uploaded audio blobs (immutable, named by
 their sha256), auth and session rows, and `cache/` files, which are always safe to
 delete. Nothing derived is stored. If the UI and the database disagree, the
@@ -164,6 +165,15 @@ wrong". A pass is counted; whether it was *clean* is something a human confirms.
 Inventing a measurement the tool cannot make is the failure mode `gx100/CLAUDE.md`
 spends a page on and it applies here unchanged.
 
+**One exception, and it is one page: "Learn the fretboard" (`#/fretboard`).** Paolo asked for it
+(2026-12-26) and lifted two rules there and nowhere else: it listens for a pitch, and it is a
+game (no badges, no streaks). `web/pitch.js` answers only *what pitch is sounding*; it cannot
+hear which string made it, and the page must never claim to. Calls keep their **standard names
+whatever the tuning**; a tuning moves only the sound played and listened for. `fretboard.py`
+replays everything (usual times, lit, faded, stage) from `fret_answers`, an append-only ledger
+under the same rules as `reps`. The app must not listen while it is itself calling a note.
+Being about a fretboard, this page is also the one place that may assume a six-string guitar.
+
 ## Layering
 
 `library` / `manifest` / `sections` / `ladder` / `ledger` / `practice` / `server`
@@ -174,7 +184,7 @@ above the line below. **Pydantic is scoped to the parsing boundary.** `manifest.
 and `setlist.py` import it, because schemas are Pydantic models in the module that
 owns them (see Conventions) and the validators that matter — a bare-string or mapping
 setlist entry, the shift range, `end_s > start_s` — are exactly what it does well.
-`sections`, `ladder`, `ledger`, `clock` and `tuning` import stdlib and numpy and
+`sections`, `ladder`, `ledger`, `clock`, `tuning` and `fretboard` import stdlib and numpy and
 nothing else, so the hard maths stays provably pure whatever happens to the
 dependency (`tests/test_layering.py` imports them with fastapi and sqlmodel
 blocked). A **hosted layer** (`src/woodshed/hosted/`, which becomes

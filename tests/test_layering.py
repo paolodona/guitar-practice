@@ -14,7 +14,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
-PURE = ("sections", "ladder", "ledger", "clock", "tuning")
+PURE = ("sections", "ladder", "ledger", "clock", "tuning", "fretboard")
 BLOCKED = ("fastapi", "sqlmodel", "httpx", "alembic", "starlette", "pydantic_settings")
 
 _SCRIPT = """

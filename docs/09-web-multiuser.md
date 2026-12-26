@@ -1096,3 +1096,31 @@ my reps, so two members of one setlist see different numbers.
   Parts under 80 % are drilled before the song is suggested as a full run.
 * **The owner sets** the gig date and runs per song on the card
   (`PATCH /setlists/{id}` `{date, runs_target}`, migration 0003).
+
+## Learn the fretboard (2026-12-26)
+
+`#/fretboard`, linked from the dashboard's title. A note and a string are called ("A, G string"),
+I find it, and the time it took is one row in `fret_answers` (migration 0004, append-only, private
+to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows on every
+`GET /fretboard`; the round is `web/fretboard.js`, the ear `web/pitch.js`, the screen
+`web/screens/fretboard.js`. `design/Fretboard.mockup.html` is the mockup Paolo approved.
+
+* **The neck** is 108 positions: fret 15 on the low E up to 19 on the high E. My **usual time** for
+  a position is a moving average (each answer replaces 40 %); a wrong first try always makes it
+  worse. A new position starts at 4 s, so one lucky answer does not light it.
+* **Lit** is a usual time under 2.5 s (instant: under 1.5 s). It **fades** after 21 days unplayed,
+  and one quick answer brings it back.
+* **Six stages**, each containing the last, from naturals to fret 5 to the whole neck. The next one
+  opens when 90 % of a stage is lit, and an open stage never closes, faded or not.
+* **A round** is 20 calls: mixed (ten slowest, up to five new or faded, the rest those I have gone
+  longest without), weak spots, or a sweep of the whole stage. A missed note is called again three
+  calls later. I race "usual me": the same notes at my usual time for each.
+* **Tuning** is a per-user setting (`settings.fretboard`), stored per answer. Names stay standard;
+  only the pitch played and listened for moves, string by string, so drop tunings are exact.
+* **The microphone hears a pitch, not a string**, so the same note elsewhere on the neck also
+  passes. Tapping the neck is the alternative and does check the string. An octave out is a hint,
+  not a miss. Audio is analysed in the browser and never sent or stored.
+* **The app does not listen while it is speaking or playing the call**; the clock starts after. A
+  note already ringing by then counts, timed from when the call appeared.
+* **The play/pause foot switch or Space** starts a round.
+* `GET /export` carries the rows as `practice/fretboard.jsonl`.

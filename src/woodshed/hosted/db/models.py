@@ -303,6 +303,25 @@ class Rep(SQLModel, table=True):
     rewind_to: float | None = None  # a "go back to" mark, not a rep (migration 0002)
 
 
+class FretAnswer(SQLModel, table=True):
+    """The fretboard trainer's ledger (migration 0004). Append-only (triggers), like `reps`;
+    `woodshed.fretboard` replays it."""
+
+    __tablename__ = "fret_answers"
+    __table_args__ = (Index("fret_answers_by_user", "user_id", "t"),)
+    id: str = Field(primary_key=True)  # client-generated uuid hex
+    user_id: str = Field(foreign_key="users.id")
+    round_id: str
+    t: str
+    received_at: str = Field(default_factory=now_iso)
+    string: int  # 0 is the lowest
+    fret: int
+    seconds: float
+    missed: int = 0
+    source: str
+    tuning: str | None = None
+
+
 # devices (Phase 5) ----------------------------------------------------------
 
 

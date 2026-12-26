@@ -16,7 +16,7 @@ TABLES = {
     "users", "oauth_states", "auth_sessions", "pairing_codes", "audio_blobs", "songs",
     "setlists", "setlist_members", "setlist_entries", "setlist_invites", "setlist_changes",
     "sections", "user_song_settings", "user_entry_overrides", "cues", "reps",
-    "agent_devices", "cache_entries", "purge_grants",
+    "agent_devices", "cache_entries", "purge_grants", "fret_answers",
 }
 
 
@@ -169,9 +169,9 @@ def test_upgrade_head_is_idempotent_on_a_file(tmp_path) -> None:
     raw = sqlite3.connect(path)
     try:
         assert raw.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            ("0003_setlist_runs_target",)]
+            ("0004_fret_answers",)]
         n = raw.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0]
-        assert n == 4
+        assert n == 6  # update and delete, on reps, setlist_changes and fret_answers
     finally:
         raw.close()
 

@@ -49,6 +49,10 @@ crash on the song screen, render requests answered 429, an always-visible empty 
    waveform panel appears), dashboard drag-to-reorder and drag-to-create sections, dialog focus and
    Escape, the wizard's Back button hidden on step 1, double-click rename opening the edit form.
 
+8. **Learn the fretboard** (docs/09, 2026-12-26). Tested with synthetic plucks in Chromium only. Try a
+   real guitar on a real phone (iOS Safari and Android Chrome): low strings, quiet unplugged
+   playing, the spoken call, and that the call itself is never taken for an answer.
+
 ## Decisions waiting on Paolo
 
 - **Q7, what "default tempo" means** (docs/09 §10). Built as `tempo_pct`, "the band plays it at X % of

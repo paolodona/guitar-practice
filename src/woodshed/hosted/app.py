@@ -23,6 +23,7 @@ from .routers import (
     auth,
     dashboard,
     devices,
+    fretboard,
     health,
     imports,
     invites,
@@ -129,6 +130,7 @@ def create_app(
     app.include_router(sections.router, prefix="/api/v1")
     app.include_router(reps.router, prefix="/api/v1")
     app.include_router(dashboard.router, prefix="/api/v1")
+    app.include_router(fretboard.router, prefix="/api/v1")
     app.include_router(setlists.router, prefix="/api/v1")
     app.include_router(invites.router, prefix="/api/v1")
     app.include_router(invites.page_router)

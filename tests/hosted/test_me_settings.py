@@ -21,7 +21,7 @@ def test_signed_out_is_401(client) -> None:
 def test_get_returns_every_group_with_defaults(client, login) -> None:
     login(client)
     body = client.get(URL).json()
-    assert set(body) == {"defaults", "midi", "gx100"}
+    assert set(body) == {"defaults", "midi", "gx100", "fretboard"}
     assert body["defaults"]["start_speed"] == 50.0 and body["defaults"]["reps_to_advance"] == 3
     assert body["midi"] == {"input": "", "channel": 1, "map": {}}
     assert body["gx100"] == {"send_program_changes": False, "midi_output": ""}

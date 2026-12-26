@@ -216,7 +216,8 @@ motivating.
 * **Do not design a mobile layout.** Desktop and full-screen only. He is not
   practising off a phone.
 * **Do not gamify.** No badges, no levels, no streak fire icons, no "you're on a
-  roll!". He is a working musician preparing for a gig.
+  roll!". He is a working musician preparing for a gig. (One page is excepted,
+  "Learn the fretboard", 2026-12-26: `docs/09-web-multiuser.md`.)
 * **Assume a light theme is not needed.** One theme, done properly, beats two
   done adequately.
 * **Transpose is a control, not a label.** A `−` / value / `+` stepper, showing

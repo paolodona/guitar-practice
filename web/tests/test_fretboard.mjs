@@ -1,0 +1,134 @@
+// web/tests/test_fretboard.mjs — the fretboard trainer's round (web/fretboard.js) and how the
+// page is reached. What a note's usual time IS lives in tests/test_fretboard.py.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { comeBack, judge, pacer, patience, pickRound, pool, ROUND, slowest, sounding, spoken } from '../fretboard.js';
+import { matchRoute, normalizeCapabilities } from '../app.js';
+
+let failures = 0;
+function test(name, fn) {
+  try { fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
+}
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+const OPEN = [40, 45, 50, 55, 59, 64];
+const LAST = [15, 16, 17, 17, 18, 19];
+const SHARP = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const FLAT = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+/** A state like the server's, with every position answered as *known(p)* says. */
+function stateAt(stage, known = () => ({})) {
+  const positions = [];
+  OPEN.forEach((open, string) => {
+    for (let fret = 0; fret <= LAST[string]; fret++) {
+      const midi = open + fret;
+      const natural = SHARP[midi % 12].length === 1;
+      const p = { string, fret, midi, sharp: SHARP[midi % 12], flat: FLAT[midi % 12],
+        stage: fret <= 5 ? (natural ? (string < 2 ? 0 : 1) : 2) : fret <= 12 ? (natural ? 3 : 4) : 5,
+        lit: false, faded: false, usual_s: null, answers: 0, last: null };
+      positions.push({ ...p, ...known(p) });
+    }
+  });
+  return { positions, stage, limits: { start_s: 4 } };
+}
+function rndFrom(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+const E = [0, 0, 0, 0, 0, 0];
+const D = [-2, -2, -2, -2, -2, -2];
+
+test('a round is 20 calls from the stage and never the same sound twice running', () => {
+  for (let stage = 0; stage < 6; stage++) {
+    const state = stateAt(stage, (p) => (p.fret % 2 ? { answers: 3, usual_s: 1 + p.fret / 5, last: '2026-12-01' } : {}));
+    for (const kind of ['mix', 'weak']) {
+      for (let seed = 1; seed < 60; seed++) {
+        const calls = pickRound(state, kind, rndFrom(seed));
+        assert.equal(calls.length, ROUND);
+        assert.ok(calls.every((c) => c.stage <= stage));
+        const twice = calls.findIndex((c, i) => i && c.midi === calls[i - 1].midi);
+        assert.equal(twice, -1, `stage ${stage}, ${kind}, seed ${seed}`);
+      }
+    }
+  }
+});
+
+test('a mixed round holds my ten slowest and brings in notes never played', () => {
+  const state = stateAt(3, (p) => (p.fret <= 5 ? { answers: 3, usual_s: p.string === 3 ? 5 : 1.2, lit: p.string !== 3, last: '2026-12-01' } : {}));
+  const calls = pickRound(state, 'mix', rndFrom(5));
+  const has = (p) => calls.some((c) => c.string === p.string && c.fret === p.fret);
+  assert.ok(slowest(state).slice(0, 10).every(has));
+  assert.equal(calls.filter((c) => c.answers === 0).length, 5);
+});
+
+test('a faded note counts as one to bring back', () => {
+  const state = stateAt(3, (p) => ({ answers: 3, usual_s: p.fret === 7 ? 1 : 2, lit: p.fret !== 7, faded: p.fret === 7, last: '2026-12-01' }));
+  assert.ok(pickRound(state, 'mix', rndFrom(3)).some((c) => c.fret === 7));
+});
+
+test('a full sweep is every note of the stage exactly once', () => {
+  for (let stage = 0; stage < 6; stage++) {
+    const state = stateAt(stage);
+    const calls = pickRound(state, 'sweep', rndFrom(9));
+    assert.equal(new Set(calls.map((c) => `${c.string}.${c.fret}`)).size, pool(state).length);
+    assert.equal(calls.length, pool(state).length);
+  }
+});
+
+test('weak spots with no history yet is an ordinary round, not an empty one', () => {
+  assert.equal(pickRound(stateAt(0), 'weak', rndFrom(2)).length, ROUND);
+});
+
+test('high and low are said only where the string has the note twice in this stage', () => {
+  const at = (stage, string, fret) => pickRound(stateAt(stage), 'sweep', rndFrom(4)).find((c) => c.string === string && c.fret === fret);
+  assert.equal(at(3, 3, 2).octave, ''); // A on the G string: fret 14 is not asked yet
+  assert.equal(at(5, 3, 2).octave, 'low');
+  assert.equal(at(5, 3, 14).octave, 'high');
+  assert.equal(at(3, 0, 12).octave, 'high');
+  assert.equal(spoken({ label: 'B♭', octave: 'high' }, 'A string'), 'B flat. A string, high');
+});
+
+test('in D standard, A on the G string is listened for two semitones down', () => {
+  const a = { string: 3, fret: 2, midi: 57 };
+  assert.equal(sounding(a, D), 55);
+  assert.equal(judge(a, D, { midi: 55 }).kind, 'hit');
+  assert.equal(judge(a, D, { midi: 57 }).kind, 'wrong');
+  assert.equal(judge(a, E, { midi: 57 }).kind, 'hit');
+});
+
+test('an octave out is a hint, with the way to go; a tap also knows the string', () => {
+  const a = { string: 3, fret: 2, midi: 57 };
+  assert.deepEqual(judge(a, E, { midi: 69 }), { kind: 'octave', higher: false });
+  assert.deepEqual(judge(a, E, { midi: 45 }), { kind: 'octave', higher: true });
+  assert.equal(judge(a, E, { midi: 57, tap: { string: 3, fret: 2 } }).kind, 'hit');
+  assert.equal(judge(a, E, { midi: 57, tap: { string: 2, fret: 7 } }).kind, 'string');
+  assert.equal(judge(a, E, { midi: 45, tap: { string: 1, fret: 0 } }).kind, 'wrong');
+});
+
+test('a missed note is called again three later, but not in a sweep or past the end', () => {
+  const calls = Array.from({ length: 6 }, (_, i) => ({ midi: 40 + i }));
+  assert.equal(comeBack(calls, 0, 'mix'), true);
+  assert.equal(calls[3].midi, 40);
+  assert.equal(comeBack(calls, 4, 'mix'), false);
+  assert.equal(comeBack(calls, 1, 'sweep'), false);
+  assert.equal(comeBack([{ midi: 1 }, { midi: 2 }, { midi: 1 }, { midi: 3 }], 0, 'mix'), false);
+});
+
+test('the pacer moves at my usual speed for each note', () => {
+  const calls = [{ expected: 2 }, { expected: 4 }];
+  assert.deepEqual([0, 1, 2, 4, 6, 99].map((t) => pacer(calls, t)), [0, 0.5, 1, 1.5, 2, 2]);
+  assert.deepEqual([1, 3, 8].map((expected) => patience({ expected })), [4, 7.5, 9]);
+});
+
+test('the page is a route, linked from the dashboard title in both its states', () => {
+  assert.ok(matchRoute('#/fretboard', normalizeCapabilities(null)));
+  const dash = read('../screens/dashboard.js');
+  assert.equal((dash.match(/\$\{FRETBOARD_LINK\}/g) || []).length, 2);
+  assert.match(dash, /FRETBOARD_LINK = '<a [^']*href="#\/fretboard"/);
+  assert.match(read('../index.html'), /\/web\/css\/fretboard\.css/);
+});
+
+test('the microphone is let go on leaving the page and when it goes to the background', () => {
+  const src = read('../screens/fretboard.js');
+  assert.match(src, /visibilitychange/);
+  assert.match(src, /return \(\) => \{[^}]*stopMic\(\)/s);
+});
+
+if (failures) process.exitCode = 1;

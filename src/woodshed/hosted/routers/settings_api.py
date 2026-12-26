@@ -1,12 +1,14 @@
 """`GET/PUT /me/settings`: per-user settings, the hosted stand-in for the old `/api/config`.
 
-Three groups, shaped exactly like `woodshed.config` so `web/midi.js` (`midi.input`, `midi.map`)
-and `web/gx100.js` (`gx100.send_program_changes`, `gx100.midi_output`) read the same keys:
+Four groups, the first three shaped exactly like `woodshed.config` so `web/midi.js`
+(`midi.input`, `midi.map`) and `web/gx100.js` (`gx100.send_program_changes`,
+`gx100.midi_output`) read the same keys:
 
     {"defaults": {start_speed, ladder_step, reps_to_advance, pre_roll_beats, auto_confirm,
                   weight_gap, weight_cold, weight_gig},
      "midi":     {input, channel, map: {"<cc>": "<action>"}},
-     "gx100":    {send_program_changes, midi_output}}
+     "gx100":    {send_program_changes, midi_output},
+     "fretboard": {tuning, answer_with, say, play}}
 
 Stored in `users.settings_json`, only the groups the user has set; GET fills the rest from the
 model defaults, so a default can change without a migration. PUT takes any subset of the
@@ -17,11 +19,13 @@ turns it on (CLAUDE.md: no Program Change without an explicit toggle)."""
 from __future__ import annotations
 
 import json
+from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from woodshed.config import Defaults, Gx100, Midi
+from woodshed.tuning import KNOWN_TUNINGS
 
 from ..auth.deps import CurrentUser, Db, require_same_origin
 from ..db.models import User
@@ -48,14 +52,33 @@ class Gx100In(Gx100):
     send_program_changes: bool = False
 
 
+class FretboardIn(BaseModel):
+    """How I use the fretboard trainer. `tuning` is how my instrument is tuned, not a song's."""
+
+    model_config = ConfigDict(extra="forbid")
+    tuning: str = "E standard"
+    answer_with: Literal["mic", "tap"] = "mic"
+    say: bool = True
+    play: bool = True
+
+    @field_validator("tuning")
+    @classmethod
+    def _known(cls, v: str) -> str:
+        if v not in KNOWN_TUNINGS:
+            raise ValueError(f"tuning must be one of {', '.join(KNOWN_TUNINGS)}")
+        return v
+
+
 class SettingsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     defaults: DefaultsIn | None = None
     midi: MidiIn | None = None
     gx100: Gx100In | None = None
+    fretboard: FretboardIn | None = None
 
 
-GROUPS = {"defaults": DefaultsIn, "midi": MidiIn, "gx100": Gx100In}
+GROUPS = {"defaults": DefaultsIn, "midi": MidiIn, "gx100": Gx100In,
+          "fretboard": FretboardIn}
 
 
 def _stored(user: User) -> dict:

@@ -3,6 +3,7 @@
     songs/<slug>/song.yaml
     setlists/<slug>.yaml
     practice/reps.jsonl
+    practice/fretboard.jsonl   (only if I have used the fretboard trainer)
 
 No audio (the originals are the user's own files, and a zip of them would be the server
 handing back commercial recordings), no `cache/`, nothing of anyone else's: songs I own,
@@ -140,6 +141,15 @@ def _ledger(db: Session, user: models.User, by_song: dict[str, str],
     return "".join(f"{line}\n" for line in lines)
 
 
+def _fret_answers(db: Session, user: models.User) -> str:
+    rows = db.exec(select(models.FretAnswer).where(models.FretAnswer.user_id == user.id)
+                   .order_by(models.FretAnswer.received_at, text("fret_answers.rowid")))
+    return "".join(json.dumps({
+        "id": r.id, "round": r.round_id, "t": r.t, "string": r.string, "fret": r.fret,
+        "seconds": r.seconds, "missed": bool(r.missed), "source": r.source, "tuning": r.tuning,
+    }, separators=(",", ":")) + "\n" for r in rows)
+
+
 def build_export(db: Session, user: models.User) -> bytes:
     by_song = song_slugs(db, user)
     files: dict[str, str] = {}
@@ -150,6 +160,8 @@ def build_export(db: Session, user: models.User) -> bytes:
     setlist_files, setlist_slugs = _setlists(db, user, by_song)
     files.update(setlist_files)
     files["practice/reps.jsonl"] = _ledger(db, user, by_song, setlist_slugs)
+    if answers := _fret_answers(db, user):
+        files["practice/fretboard.jsonl"] = answers
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name in sorted(files):
