@@ -33,12 +33,12 @@ button{font-family:inherit}
 .fb .f-head{margin:22px 0 0;font-size:22px;font-weight:700;line-height:1.2}
 .f-tell{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;color:var(--ink-2);font-size:15px}
 .f-tell .ui-btn{min-width:48px;padding:0 10px}
-.f-list{margin-top:14px;border-top:1px solid var(--line)}
-.f-scale{border-bottom:1px solid var(--line)}
-.f-scale>button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:54px;padding:0;border:0;background:none;color:var(--ink);font-size:17px;font-weight:600;text-align:left;cursor:pointer}
-.f-notes{display:flex;gap:7px;color:var(--ink-3);font-weight:500;font-size:15px}
+.f-list{display:grid;gap:2px;margin-top:10px}
+.f-scale{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:none;color:var(--ink-2);font-size:16px;font-weight:600;text-align:left;cursor:pointer}
+.f-scale[aria-pressed=true]{background:var(--raised);border-color:var(--accent);color:var(--ink)}
+.f-notes{display:flex;align-items:baseline;gap:6px;color:var(--ink-3);font-weight:500;font-size:14px;line-height:1}
 .f-notes b{color:var(--accent);font-weight:600}
-.f-open{padding:0 0 16px}
+.f-open{padding:10px 0 16px}
 .f-chords{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .f-chords button{min-height:56px;padding:4px 2px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px;font-weight:600;line-height:1.25;cursor:pointer}
 .f-chords small{display:block;color:var(--ink-3);font-size:13px;font-weight:500}
@@ -183,9 +183,9 @@ function finder() {
   ${st.mic ? '<p class="ui-sub">In the app you would now play your notes one at a time. This preview can’t use the microphone.</p>' : ''}`;
   if (!notes.length) return `${top}<p class="f-head">Tap a few notes</p><p class="ui-sub">The first one is home, unless they spell a chord. Then its root is.</p>`;
   let list = fits(notes, home); let head; const near = !list.length;
-  if (near) { list = fits(notes, home, 1); head = list.length ? 'No scale holds them all. These miss one note.' : 'No scale is close to these notes.'; } else {
+  if (near) { list = fits(notes, home, 1); head = list.length ? 'No scale has them all. These miss one note:' : 'No scale is close to these notes.'; } else {
     const is = commonTriad(notes);
-    head = `${is ? `That’s ${chordName(is)}. ` : ''}${list.length === 1 ? 'One scale fits.' : `${list.length} scales fit.`}`;
+    head = `${is ? `That’s the chord ${chordName(is)}. ` : ''}${list.length === 1 ? 'One scale has' : `These ${list.length} scales have`} ${is ? 'it' : notes.length === 1 ? 'that note' : 'all your notes'}:`;
   }
   if (!list.includes(st.open)) { [st.open] = list; st.chord = null; }
   // the note that splits the full scales still standing most evenly
@@ -193,16 +193,16 @@ function finder() {
   const split = NAMES.map((_, n) => [n, full.filter((id) => pitches(id, home).has(n)).length]).filter(([n, k]) => !notes.includes(n) && k > 0 && k < full.length)
     .sort((a, b) => Math.abs(a[1] - full.length / 2) - Math.abs(b[1] - full.length / 2))[0]?.[0];
   const pair = split === undefined ? [] : [...new Set([split, ...[-1, 1].map((d) => mod(split + d)).filter((m) => !notes.includes(m) && full.every((id) => pitches(id, home).has(m) !== pitches(id, home).has(split)))])].slice(0, 2).sort((a, b) => a - b);
+  const chords = chordsOf(st.open, home); const title = `${spell(st.open, home)[0]} ${SHORT[st.open]}`;
   return `${top}<p class="f-head" role="status">${head}</p>
-  ${pair.length ? `<div class="f-tell"><span>To narrow it down, try</span>${pair.map((n) => `<button type="button" class="ui-btn" data-note="${n}">${NAMES[n]}</button>`).join('')}</div>` : ''}
-  <div class="f-list">${list.map((id) => {
-    const names = spell(id, home); const at = SCALES[id].steps.map((s) => mod(home + s)); const open = id === st.open;
-    const miss = near ? notes.find((n) => !at.includes(n)) : null;
-    const chords = open ? chordsOf(id, home) : [];
-    return `<div class="f-scale"><button type="button" data-open="${id}" aria-expanded="${open}"><span>${names[0]} ${SHORT[id]}</span><span class="f-notes">${near ? `without ${NAMES[miss]}` : names.map((n, i) => (notes.includes(at[i]) ? `<b>${n}</b>` : n)).join(' ')}</span></button>
-    ${open ? `<div class="f-open">${chordGrid(chords, notes)}${said()}${chords.length === 7 ? PROGRESSIONS.map((p) => `<button type="button" class="f-prog" data-prog="${p}"><i>${p.map((d) => chords[d - 1].numeral).join(' ')}</i>${p.map((d) => `<span>${chords[d - 1].name}</span>`).join('')}<em>Play</em></button>`).join('') : ''}
-    <button type="button" class="ui-btn ui-btn--primary f-go" data-see-scale>See ${names[0]} ${SHORT[id]} on the neck</button></div>` : ''}</div>`;
-  }).join('')}</div>`;
+  <div class="f-list" role="group" aria-label="Scales">${list.map((id) => {
+    const names = spell(id, home); const at = SCALES[id].steps.map((s) => mod(home + s));
+    return `<button type="button" class="f-scale" data-open="${id}" aria-pressed="${id === st.open}"><span>${names[0]} ${SHORT[id]}</span><span class="f-notes">${near ? `without ${NAMES[notes.find((n) => !at.includes(n))]}` : names.map((n, i) => (notes.includes(at[i]) ? `<b>${n}</b>` : `<span>${n}</span>`)).join('')}</span></button>`;
+  }).join('')}</div>
+  ${pair.length ? `<div class="f-tell"><span>To narrow it down, add</span>${pair.map((n) => `<button type="button" class="ui-btn" data-note="${n}">${NAMES[n]}</button>`).join('<span>or</span>')}</div>` : ''}
+  <p class="f-head">Chords in ${title}</p>
+  <div class="f-open">${chordGrid(chords, notes)}${said()}${chords.length === 7 ? PROGRESSIONS.map((p) => `<button type="button" class="f-prog" data-prog="${p}"><i>${p.map((d) => chords[d - 1].numeral).join(' ')}</i>${p.map((d) => `<span>${chords[d - 1].name}</span>`).join('')}<em>Play</em></button>`).join('') : ''}
+  <button type="button" class="ui-btn ui-btn--primary f-go" data-see-scale>See ${title} on the neck</button></div>`;
 }
 
 function scales() {
@@ -251,7 +251,7 @@ app.addEventListener('click', (ev) => {
   const el = ev.target.closest('button'); if (!el) return; const d = el.dataset;
   if (!d.bar) st.bar = '';
   if (d.bar) { st.bar = d.bar; draw(); } else if (d.tab) { st.tab = d.tab; st.chord = null; draw(); } else if (d.note) {
-    const n = Number(d.note);
+    const n = Number(d.note); st.open = null; // new notes: back to the likeliest
     st.notes = st.notes.includes(n) ? st.notes.filter((x) => x !== n) : [...st.notes, n];
     if (!st.notes.includes(st.moved)) st.moved = null;
     st.home = st.moved ?? commonTriad(st.notes)?.root ?? st.notes[0] ?? null;
@@ -270,7 +270,7 @@ app.addEventListener('click', (ev) => {
   } else if (d.tone) { const [string, fret] = d.tone.split('.').map(Number); tone({ string, fret }); }
 });
 function tone(p) { playTone(out(), STRINGS[p.string].open + p.fret); app.querySelector('.fb-cell--now')?.classList.remove('fb-cell--now'); app.querySelector(`[data-tone="${p.string}.${p.fret}"]`)?.classList.add('fb-cell--now'); }
-app.addEventListener('change', (ev) => { const k = ev.target.dataset.set; if (!k) return; const v = ev.target.value; st[k] = ['scale', 'type'].includes(k) ? v : Number(v); if (k === 'home') st.moved = st.home; st.chord = null; draw(); app.querySelector(`[data-set=${k}]`)?.focus(); });
+app.addEventListener('change', (ev) => { const k = ev.target.dataset.set; if (!k) return; const v = ev.target.value; st[k] = ['scale', 'type'].includes(k) ? v : Number(v); if (k === 'home') { st.moved = st.home; st.open = null; } st.chord = null; draw(); app.querySelector(`[data-set=${k}]`)?.focus(); });
 draw();
 </script>
 </body>
