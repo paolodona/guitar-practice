@@ -147,6 +147,7 @@ def _fret_answers(db: Session, user: models.User) -> str:
     return "".join(json.dumps({
         "id": r.id, "round": r.round_id, "t": r.t, "string": r.string, "fret": r.fret,
         "seconds": r.seconds, "missed": bool(r.missed), "source": r.source, "tuning": r.tuning,
+        "instrument": r.instrument,
     }, separators=(",", ":")) + "\n" for r in rows)
 
 

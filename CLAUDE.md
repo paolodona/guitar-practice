@@ -172,8 +172,9 @@ hear which string made it, and the page must never claim to. Calls keep their **
 whatever the tuning**; a tuning moves only the sound played and listened for. `fretboard.py`
 replays everything (usual times, lit, faded, stage) from `fret_answers`, an append-only ledger
 under the same rules as `reps`. The app must not listen while it is itself calling a note.
-Being about a fretboard, this page and Scales (`#/scales`)
-are also the only places that may assume a six-string guitar.
+This page and Scales (`#/scales`)
+are also the only places that may assume a fretted instrument: a guitar, or a bass with 4, 5 or 6
+strings (`fretboard.INSTRUMENTS`, one setting for both pages, each learnt separately).
 
 ## Layering
 

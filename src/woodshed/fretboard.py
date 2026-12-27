@@ -9,6 +9,9 @@ instrument is tuned: that is the name a player thinks in. A tuning only moves th
 plays and listens for (`offsets`), string by string, so a drop tuning is exact here even though
 `tuning.pitch_of` rightly refuses to turn one into a single transpose number.
 
+**Each instrument is learnt separately.** The rules are one set, the necks are `INSTRUMENTS`, and
+an answer belongs to the instrument it was given on.
+
 **Lit fades** (Paolo, 2026-12-26). A note is lit when my usual time for it is under `QUICK_S`, and
 stops being lit when I have not played it for `FADE_DAYS`; one more quick answer lights it again.
 A stage, once open, never closes: fading says what has gone quiet, not what was never learnt.
@@ -45,15 +48,6 @@ STAGE_SHARE = 0.9
 MIN_ROUND = 8
 ROUNDS_SHOWN = 10
 
-#: Lowest string first: name, open pitch (MIDI), last fret asked.
-STRINGS: tuple[tuple[str, int, int], ...] = (
-    ("Low E string", 40, 15),
-    ("A string", 45, 16),
-    ("D string", 50, 17),
-    ("G string", 55, 17),
-    ("B string", 59, 18),
-    ("High E string", 64, 19),
-)
 SHARPS = ("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
 FLATS = ("C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B")
 DROP = "Drop "
@@ -73,11 +67,8 @@ class Answer:
 class Position:
     string: int
     fret: int
+    midi: int
     stage: int  # the first stage that asks for it
-
-    @property
-    def midi(self) -> int:
-        return STRINGS[self.string][1] + self.fret
 
 
 @dataclass
@@ -106,8 +97,8 @@ STAGES: tuple[str, ...] = (
 )
 
 
-def _stage(string: int, fret: int) -> int:
-    natural = len(SHARPS[(STRINGS[string][1] + fret) % 12]) == 1
+def _stage(string: int, midi: int, fret: int) -> int:
+    natural = len(SHARPS[midi % 12]) == 1
     if fret <= 5:
         if not natural:
             return 2
@@ -117,32 +108,73 @@ def _stage(string: int, fret: int) -> int:
     return 5
 
 
-POSITIONS: tuple[Position, ...] = tuple(
-    Position(s, f, _stage(s, f)) for s, (_, _, last) in enumerate(STRINGS) for f in range(last + 1)
-)
-_BY_PLACE = {(p.string, p.fret): p for p in POSITIONS}
+@dataclass(frozen=True)
+class String:
+    name: str  # as called: "Low E string"
+    short: str  # as written beside the neck
+    open: int  # MIDI
+    last_fret: int  # the last one asked
 
 
-def is_position(string: int, fret: int) -> bool:
-    return (string, fret) in _BY_PLACE
+class Instrument:
+    """A neck: its strings, lowest first, and every place on it the trainer asks for."""
+
+    def __init__(self, name: str, *strings: String) -> None:
+        self.name = name
+        self.strings = strings
+        self.positions = tuple(
+            Position(s, f, x.open + f, _stage(s, x.open + f, f))
+            for s, x in enumerate(strings) for f in range(x.last_fret + 1))
+        self.by_place = {(p.string, p.fret): p for p in self.positions}
 
 
-def offsets(name: str) -> list[int]:
+def _bass(name: str, opens: str) -> Instrument:
+    pitch = {"B": (23, 15), "E": (28, 15), "A": (33, 16), "D": (38, 17), "G": (43, 19),
+             "C": (48, 19)}
+    return Instrument(name, *(String(f"{o} string", o, *pitch[o]) for o in opens))
+
+
+GUITAR = "guitar"
+INSTRUMENTS: dict[str, Instrument] = {
+    GUITAR: Instrument(
+        "Guitar",
+        String("Low E string", "E", 40, 15),
+        String("A string", "A", 45, 16),
+        String("D string", "D", 50, 17),
+        String("G string", "G", 55, 17),
+        String("B string", "B", 59, 18),
+        String("High E string", "e", 64, 19),
+    ),
+    "bass4": _bass("Bass, 4 strings", "EADG"),
+    "bass5": _bass("Bass, 5 strings", "BEADG"),
+    "bass6": _bass("Bass, 6 strings", "BEADGC"),
+}
+
+
+def is_position(string: int, fret: int, instrument: str = GUITAR) -> bool:
+    return (string, fret) in INSTRUMENTS[instrument].by_place
+
+
+def offsets(name: str, instrument: str = GUITAR) -> list[int]:
     """Semitones each string sounds from standard, lowest string first. A drop tuning is its
-    parent standard tuning with the lowest string a further tone down."""
-    moved = [tuning.pitch_of(name)] * len(STRINGS)
+    parent standard tuning with the low E string a further tone down: that is the string "Drop D"
+    names, also on a bass with a low B below it."""
+    strings = INSTRUMENTS[instrument].strings
+    moved = [tuning.pitch_of(name)] * len(strings)
     if name.startswith(DROP):
-        moved[0] -= 2
+        moved[next(i for i, x in enumerate(strings) if x.short == "E")] -= 2
     return moved
 
 
-def replay(answers: Iterable[Answer]) -> tuple[dict[tuple[int, int], Known], int]:
+def replay(answers: Iterable[Answer],
+           instrument: str = GUITAR) -> tuple[dict[tuple[int, int], Known], int]:
     """My usual time for every position I have answered, and the furthest stage I have opened."""
+    neck = INSTRUMENTS[instrument]
     known: dict[tuple[int, int], Known] = {}
     stage = 0
     for a in sorted(answers, key=lambda a: a.t):
         place = (a.string, a.fret)
-        if place not in _BY_PLACE:
+        if place not in neck.by_place:
             continue  # a range that was narrowed later: the row stays, it just asks nothing
         k = known.setdefault(place, Known())
         was_lit = k.lit(a.t)
@@ -155,15 +187,16 @@ def replay(answers: Iterable[Answer]) -> tuple[dict[tuple[int, int], Known], int
         k.last = a.t
         # Only a note newly lit can complete a stage, so only then is the stage counted.
         while not was_lit and k.lit(a.t) and stage < len(STAGES) - 1:
-            lit, total = _count(known, stage, a.t)
+            lit, total = _count(neck, known, stage, a.t)
             if lit < STAGE_SHARE * total:
                 break
             stage += 1
     return known, stage
 
 
-def _count(known: dict[tuple[int, int], Known], stage: int, now: datetime) -> tuple[int, int]:
-    asked = [p for p in POSITIONS if p.stage <= stage]
+def _count(neck: Instrument, known: dict[tuple[int, int], Known], stage: int,
+           now: datetime) -> tuple[int, int]:
+    asked = [p for p in neck.positions if p.stage <= stage]
     lit = sum(1 for p in asked if (k := known.get((p.string, p.fret))) and k.lit(now))
     return lit, len(asked)
 
@@ -193,12 +226,13 @@ def rounds(answers: Iterable[Answer]) -> list[dict]:
     return out[-ROUNDS_SHOWN:]
 
 
-def state(answers: Iterable[Answer], now: datetime) -> dict:
-    """Everything the screen draws."""
+def state(answers: Iterable[Answer], now: datetime, instrument: str = GUITAR) -> dict:
+    """Everything the screen draws, from the answers given on *instrument*."""
+    neck = INSTRUMENTS[instrument]
     answers = list(answers)
-    known, stage = replay(answers)
+    known, stage = replay(answers, instrument)
     positions = []
-    for p in POSITIONS:
+    for p in neck.positions:
         k = known.get((p.string, p.fret))
         positions.append({
             "string": p.string, "fret": p.fret, "midi": p.midi, "stage": p.stage,
@@ -211,10 +245,12 @@ def state(answers: Iterable[Answer], now: datetime) -> dict:
             "misses": k.misses if k else 0,
             "last": k.last.isoformat() if k and k.last else None,
         })
-    counts = [_count(known, i, now) for i in range(len(STAGES))]
+    counts = [_count(neck, known, i, now) for i in range(len(STAGES))]
     return {
-        "strings": [{"name": name, "open": midi, "last_fret": last}
-                    for name, midi, last in STRINGS],
+        "instrument": instrument,
+        "instruments": {key: x.name for key, x in INSTRUMENTS.items()},
+        "strings": [{"name": x.name, "short": x.short, "open": x.open, "last_fret": x.last_fret}
+                    for x in neck.strings],
         "positions": positions,
         "stage": stage,
         "stages": [{"name": name, "lit": lit, "total": total}
@@ -224,5 +260,5 @@ def state(answers: Iterable[Answer], now: datetime) -> dict:
         "rounds": rounds(answers),
         "limits": {"instant_s": INSTANT_S, "quick_s": QUICK_S, "slow_s": SLOW_S,
                    "start_s": START_S, "fade_days": FADE_DAYS},
-        "tunings": {name: offsets(name) for name in tuning.KNOWN_TUNINGS},
+        "tunings": {name: offsets(name, instrument) for name in tuning.KNOWN_TUNINGS},
     }

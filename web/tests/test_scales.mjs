@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchRoute, normalizeCapabilities } from '../app.js';
-import { OPEN, SCALES, everyNote, keyName, notesFor, runOf, shape, shapes, spell, toggled } from '../scales.js';
+import { SCALES, everyNote, keyName, notesFor, runOf, shape, shapes, spell, toggled } from '../scales.js';
 
+const OPEN = [40, 45, 50, 55, 59, 64];
 let failures = 0;
 function test(name, fn) {
   try { fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
@@ -101,6 +102,29 @@ test('chips add up, and all or none of them is All', () => {
   assert.deepEqual(toggled([3], 2, 6), [2, 3]);
   assert.deepEqual(toggled([2], 2, 6), []);
   assert.deepEqual(toggled([1, 2, 3, 4], 5, 5), []);
+});
+
+const BASSES = { 4: [28, 33, 38, 43], 5: [23, 28, 33, 38, 43], 6: [23, 28, 33, 38, 43, 48] };
+test('on a bass: a shape is the same climb over its own strings, and fits', () => {
+  const box = shape('minor-pentatonic', A, 1, BASSES[4]);
+  assert.deepEqual(BASSES[4].map((_, s) => box.filter((n) => n.string === s).map((n) => n.fret).join(' ')), ['5 8', '5 7', '5 7', '5 7']);
+  for (const open of Object.values(BASSES)) {
+    for (const [id, s] of Object.entries(SCALES)) {
+      for (let key = 0; key < 12; key++) {
+        for (let n = 1; n <= s.steps.length; n++) {
+          const notes = shape(id, key, n, open);
+          assert.equal(notes.length, open.length * s.perString);
+          for (const p of notes) {
+            assert.ok(p.fret >= 1 && p.fret <= 19, `${open.length} strings, ${id} ${key} shape ${n}: fret ${p.fret}`);
+            assert.equal((open[p.string] + p.fret - key + 120) % 12, s.steps[p.degree]);
+          }
+          const pair = shapes(id, key, [n, (n % s.steps.length) + 1], open).map((p) => p.fret);
+          assert.ok(Math.max(...pair) - Math.min(...pair) <= 9);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...new Set(notesFor('major', C, [], [3], BASSES[4]).map((n) => n.string))], [3]);
 });
 
 test('the page is a route, linked from the dashboard title', () => {

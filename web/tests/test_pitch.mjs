@@ -29,6 +29,15 @@ await test('every note from B standard\'s low string to fret 19, with a strong o
   }
 });
 
+await test('every note of a bass, a low B in C standard included, heard as a phone hears it', () => {
+  for (const sr of [44100, 48000]) {
+    for (let midi = 19; midi <= 67; midi++) { // the fundamental all but gone
+      const got = detect(pluck(midi, sr, [0.05, 1, 0.8, 0.5, 0.3, 0.2]), sr, [17, 69]);
+      assert.ok(got && Math.abs(midiOf(got.hz) - midi) < 0.25, `${sr} Hz, note ${midi}: ${got && midiOf(got.hz)}`);
+    }
+  }
+});
+
 await test('silence and noise are not notes', () => {
   assert.equal(detect(new Float32Array(8192), 48000), null);
   assert.equal(detect(Float32Array.from({ length: 8192 }, () => noise() * 0.4), 48000), null);

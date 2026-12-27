@@ -1,12 +1,13 @@
 /**
- * scales.js — where a scale's notes are on a six-string neck, for the Scales page. Pure.
+ * scales.js — where a scale's notes are on a neck, for the Scales page. Pure.
  *
  * A shape is not a stored diagram: it is the scale climbing from one of its notes on the low
  * string, with two notes on each string (pentatonic) or three (the seven modes). Shape 1 starts on
  * the root, shape 2 on the next note of the scale, and so on, for every scale alike.
  */
 
-export const OPEN = [40, 45, 50, 55, 59, 64];
+/** The open strings, lowest first, of the neck used when none is given: a guitar's. */
+const GUITAR = [40, 45, 50, 55, 59, 64];
 const LAST_FRET = 19;
 const FLAT = '\u266d';
 const SHARP = '\u266f';
@@ -56,25 +57,25 @@ export function keyName(id, key) { return spell(id, key)[0]; }
 
 /** Shape *n* (from 1), lowest note first: `{string, fret, degree}`. As low on the neck as
  * it goes without an open string, so that it is the movable shape. */
-export function shape(id, key, n) {
+export function shape(id, key, n, open = GUITAR) {
   const { steps, perString } = SCALES[id];
   const start = steps[n - 1];
-  const first = (((key + start - OPEN[0]) % 12) + 12) % 12;
+  const first = (((key + start - open[0]) % 12) + 12) % 12;
   const notes = [];
-  for (let i = 0; i < OPEN.length * perString; i++) {
+  for (let i = 0; i < open.length * perString; i++) {
     const at = n - 1 + i;
     const string = Math.floor(i / perString);
-    const pitch = OPEN[0] + first + steps[at % steps.length] - start + 12 * Math.floor(at / steps.length);
-    notes.push({ string, fret: pitch - OPEN[string], degree: at % steps.length });
+    const pitch = open[0] + first + steps[at % steps.length] - start + 12 * Math.floor(at / steps.length);
+    notes.push({ string, fret: pitch - open[string], degree: at % steps.length });
   }
   const up = notes.some((p) => p.fret < 1) ? 12 : 0;
   return notes.map((p) => ({ ...p, fret: p.fret + up }));
 }
 
 /** Every place on the neck the scale has a note. */
-export function everyNote(id, key) {
-  return OPEN.flatMap((open, string) => Array.from({ length: LAST_FRET + 1 }, (_, fret) => ({
-    string, fret, degree: SCALES[id].steps.indexOf((((open + fret - key) % 12) + 12) % 12),
+export function everyNote(id, key, open = GUITAR) {
+  return open.flatMap((low, string) => Array.from({ length: LAST_FRET + 1 }, (_, fret) => ({
+    string, fret, degree: SCALES[id].steps.indexOf((((low + fret - key) % 12) + 12) % 12),
   }))).filter((p) => p.degree >= 0);
 }
 
@@ -83,10 +84,10 @@ export function everyNote(id, key) {
  * sit closest together (4 and 5 of A minor pentatonic at frets 12 to 17, not 12 and 3); among
  * equals, without open strings, then lowest.
  */
-export function shapes(id, key, ns) {
+export function shapes(id, key, ns, open = GUITAR) {
   let sets = [[]];
   for (const n of ns) {
-    const at = shape(id, key, n);
+    const at = shape(id, key, n, open);
     const places = [-12, 0, 12].map((up) => at.map((p) => ({ ...p, fret: p.fret + up })))
       .filter((notes) => notes.every((p) => p.fret >= 0 && p.fret <= LAST_FRET));
     sets = sets.flatMap((set) => places.map((notes) => [...set, ...notes]));
@@ -101,8 +102,8 @@ export function shapes(id, key, ns) {
 }
 
 /** What to show: the shapes and strings picked, where an empty list means all of them. */
-export function notesFor(id, key, ns, strings) {
-  const all = ns.length ? shapes(id, key, ns) : everyNote(id, key);
+export function notesFor(id, key, ns, strings, open = GUITAR) {
+  const all = ns.length ? shapes(id, key, ns, open) : everyNote(id, key, open);
   return strings.length ? all.filter((p) => strings.includes(p.string)) : all;
 }
 
@@ -114,8 +115,8 @@ export function toggled(list, item, count) {
 
 /** The notes as one climb and back down: each pitch once, at the place nearest the last one, so
  * it goes along a string for as long as there are notes there. */
-export function runOf(notes) {
-  const pitch = (p) => OPEN[p.string] + p.fret;
+export function runOf(notes, open = GUITAR) {
+  const pitch = (p) => open[p.string] + p.fret;
   const up = [];
   for (const at of [...new Set(notes.map(pitch))].sort((x, y) => x - y)) {
     const last = up.at(-1);

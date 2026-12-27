@@ -320,6 +320,7 @@ class FretAnswer(SQLModel, table=True):
     missed: int = 0
     source: str
     tuning: str | None = None
+    instrument: str = "guitar"  # migration 0005; `string` counts from its lowest
 
 
 # devices (Phase 5) ----------------------------------------------------------

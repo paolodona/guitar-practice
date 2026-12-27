@@ -9,6 +9,7 @@ import pytest
 from woodshed import fretboard as fb
 from woodshed.errors import WoodshedError
 
+GUITAR = fb.INSTRUMENTS["guitar"]
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 
 
@@ -18,7 +19,7 @@ def ans(string, fret, seconds=1.0, *, ago_days=0.0, missed=False, round="r", at=
 
 def learnt(stage, *, ago_days=0.0):
     """Every note up to *stage* answered instantly, often enough to be lit."""
-    return [ans(p.string, p.fret, ago_days=ago_days) for p in fb.POSITIONS if p.stage <= stage
+    return [ans(p.string, p.fret, ago_days=ago_days) for p in GUITAR.positions if p.stage <= stage
             for _ in range(4)]
 
 
@@ -27,9 +28,9 @@ def cell(state, string, fret):
 
 
 def test_the_neck_runs_to_15_on_the_low_e_and_19_on_the_high_e() -> None:
-    assert len(fb.POSITIONS) == 108
-    assert max(p.fret for p in fb.POSITIONS if p.string == 0) == 15
-    assert max(p.fret for p in fb.POSITIONS if p.string == 5) == 19
+    assert len(GUITAR.positions) == 108
+    assert max(p.fret for p in GUITAR.positions if p.string == 0) == 15
+    assert max(p.fret for p in GUITAR.positions if p.string == 5) == 19
     assert fb.is_position(5, 19) and not fb.is_position(0, 16) and not fb.is_position(6, 0)
     assert not fb.is_position(0, -1)
 
@@ -93,7 +94,7 @@ def test_a_note_that_was_never_quick_is_slow_not_faded() -> None:
 
 
 def test_the_next_stage_opens_at_nine_in_ten() -> None:
-    first = [p for p in fb.POSITIONS if p.stage == 0]
+    first = [p for p in GUITAR.positions if p.stage == 0]
     seven = [ans(p.string, p.fret) for p in first[:7] for _ in range(4)]
     assert fb.state(seven, NOW)["stage"] == 0  # 7 of 8 is under 90 %
     assert fb.state(learnt(0), NOW)["stage"] == 1
@@ -123,7 +124,33 @@ def test_a_long_history_replays_quickly() -> None:
     """Replayed on every request: 20,000 answers is years of daily rounds."""
     import time
     many = [ans(p.string, p.fret, 1 + (i % 5), at=NOW - timedelta(minutes=i))
-            for i, p in zip(range(20000), fb.POSITIONS * 200, strict=False)]
+            for i, p in zip(range(20000), GUITAR.positions * 200, strict=False)]
     start = time.perf_counter()
     fb.state(many, NOW)
     assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize(("key", "opens", "total"), [
+    ("bass4", "E A D G", 71), ("bass5", "B E A D G", 87), ("bass6", "B E A D G C", 107)])
+def test_a_bass_is_its_own_neck_in_fourths(key, opens, total) -> None:
+    s = fb.state([], NOW, key)
+    assert " ".join(x["short"] for x in s["strings"]) == opens
+    pitches = [x["open"] for x in s["strings"]]
+    assert all(b - a == 5 for a, b in zip(pitches, pitches[1:], strict=False))
+    assert pitches[opens.split().index("E")] == 28  # an octave below a guitar's low E
+    assert (s["total"], s["instrument"]) == (total, key)
+    totals = [x["total"] for x in s["stages"]]
+    assert totals == sorted(set(totals)) and totals[0] == 8 and totals[-1] == total
+
+
+def test_drop_d_drops_the_e_string_on_every_instrument() -> None:
+    assert fb.offsets("Drop D", "bass4") == [-2, 0, 0, 0]
+    assert fb.offsets("Drop D", "bass5") == [0, -2, 0, 0, 0]
+    assert fb.offsets("D standard", "bass6") == [-2] * 6
+
+
+def test_every_stage_of_a_bass_can_be_opened() -> None:
+    everything = [ans(p.string, p.fret) for p in fb.INSTRUMENTS["bass5"].positions
+                  for _ in range(4)]
+    s = fb.state(everything, NOW, "bass5")
+    assert (s["stage"], s["lit"]) == (5, 87)

@@ -2,7 +2,8 @@
 appends my own rows (nobody else's are ever visible, so there is nothing to authorize beyond
 being signed in).
 
-* `GET /fretboard`: everything the screen draws, replayed from my answers.
+* `GET /fretboard`: everything the screen draws, replayed from my answers on one instrument:
+  `?instrument=`, or else the one in my settings.
 * `POST /fretboard/answers`: one note found. The client supplies the id, so a retry after a lost
   connection is a no-op 200, exactly as `POST /reps`. An id that is someone else's is a 409.
 """
@@ -24,6 +25,7 @@ from ..auth.deps import CurrentUser, Db, require_same_origin
 from ..db import models
 from ..errors import ApiError
 from .reps import _checked_t
+from .settings_api import settings_payload
 
 router = APIRouter(tags=["fretboard"], dependencies=[Depends(require_same_origin)])
 
@@ -38,10 +40,18 @@ class AnswerBody(BaseModel):
     missed: bool = False
     source: Literal["mic", "tap"]
     tuning: str | None = None
+    instrument: str = fretboard.GUITAR
 
 
-def _answers(db: Session, user: models.User) -> list[fretboard.Answer]:
-    rows = db.exec(select(models.FretAnswer).where(models.FretAnswer.user_id == user.id)
+def _known(instrument: str) -> str:
+    if instrument not in fretboard.INSTRUMENTS:
+        raise ApiError(400, f"instrument must be one of {', '.join(fretboard.INSTRUMENTS)}")
+    return instrument
+
+
+def _answers(db: Session, user: models.User, instrument: str) -> list[fretboard.Answer]:
+    rows = db.exec(select(models.FretAnswer).where(models.FretAnswer.user_id == user.id,
+                                                  models.FretAnswer.instrument == instrument)
                    .order_by(models.FretAnswer.t, models.FretAnswer.received_at))
     return [fretboard.Answer(string=r.string, fret=r.fret, t=datetime.fromisoformat(r.t),
                              seconds=r.seconds, missed=bool(r.missed), round=r.round_id)
@@ -49,8 +59,11 @@ def _answers(db: Session, user: models.User) -> list[fretboard.Answer]:
 
 
 @router.get("/fretboard")
-def get_fretboard(db: Db, user: CurrentUser) -> dict:
-    return fretboard.state(_answers(db, user), datetime.now(UTC))
+def get_fretboard(db: Db, user: CurrentUser, instrument: str | None = None) -> dict:
+    if instrument is None:
+        instrument = settings_payload(user)["fretboard"]["instrument"]
+    answers = _answers(db, user, _known(instrument))
+    return fretboard.state(answers, datetime.now(UTC), instrument)
 
 
 def _duplicate(db: Session, user: models.User, answer_id: str) -> dict | None:
@@ -64,7 +77,7 @@ def _duplicate(db: Session, user: models.User, answer_id: str) -> dict | None:
 
 @router.post("/fretboard/answers", status_code=201)
 def post_answer(body: AnswerBody, response: Response, db: Db, user: CurrentUser) -> dict:
-    if not fretboard.is_position(body.string, body.fret):
+    if not fretboard.is_position(body.string, body.fret, _known(body.instrument)):
         raise ApiError(400, "that string has no such fret in this trainer")
     if body.tuning is not None and body.tuning not in KNOWN_TUNINGS:
         raise ApiError(400, f"tuning must be one of {', '.join(KNOWN_TUNINGS)}")
@@ -76,7 +89,7 @@ def post_answer(body: AnswerBody, response: Response, db: Db, user: CurrentUser)
     db.add(models.FretAnswer(
         id=body.id, user_id=user_id, round_id=body.round, t=t, string=body.string,
         fret=body.fret, seconds=body.seconds, missed=int(body.missed), source=body.source,
-        tuning=body.tuning))
+        tuning=body.tuning, instrument=body.instrument))
     try:
         db.commit()
     except IntegrityError:  # the same id, posted twice at once

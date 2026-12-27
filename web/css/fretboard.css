@@ -25,16 +25,16 @@
 .fb-neck {
   display: grid; background: var(--sunken); border-radius: 10px; padding: 8px 8px 4px 0;
   grid-template-columns: 26px repeat(var(--frets), minmax(var(--fret-min, 44px), 1fr));
-  grid-template-rows: repeat(6, var(--string-gap, 44px)) 24px;
+  grid-template-rows: repeat(var(--strings), var(--string-gap, 44px)) 24px;
   overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
 }
 .fb-string, .fb-fret { display: grid; place-items: center; font: 500 13px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
-.fb-string { grid-column: 1; grid-row: calc(6 - var(--s)); color: var(--ink-2); position: sticky; left: 0; z-index: 1; background: var(--sunken); }
-.fb-fret { grid-column: calc(var(--f) + 2); grid-row: 7; color: var(--ink-3); }
+.fb-string { grid-column: 1; grid-row: calc(var(--strings) - var(--s)); color: var(--ink-2); position: sticky; left: 0; z-index: 1; background: var(--sunken); }
+.fb-fret { grid-column: calc(var(--f) + 2); grid-row: calc(var(--strings) + 1); color: var(--ink-3); }
 .fb-fret--marked { color: var(--ink); }
 .fb-cell {
-  --thick: calc(3.4px - var(--s) * .45px);
-  grid-column: calc(var(--f) + 2); grid-row: calc(6 - var(--s));
+  --thick: calc(var(--gauge) - var(--s) * .45px);
+  grid-column: calc(var(--f) + 2); grid-row: calc(var(--strings) - var(--s));
   display: grid; place-items: center; padding: 0; border: 0; border-right: 2px solid var(--fret, var(--ink-4));
   background: linear-gradient(var(--string, var(--recessive)), var(--string, var(--recessive))) center / 100% var(--thick) no-repeat;
 }

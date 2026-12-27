@@ -169,7 +169,7 @@ def test_upgrade_head_is_idempotent_on_a_file(tmp_path) -> None:
     raw = sqlite3.connect(path)
     try:
         assert raw.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            ("0004_fret_answers",)]
+            ("0005_fret_answers_instrument",)]
         n = raw.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0]
         assert n == 6  # update and delete, on reps, setlist_changes and fret_answers
     finally:
@@ -207,5 +207,34 @@ def test_0002_keeps_every_existing_rep_and_the_append_only_triggers(tmp_path) ->
         for sql in ("UPDATE reps SET speed = 1", "DELETE FROM reps"):
             with pytest.raises(sqlite3.DatabaseError):
                 raw.execute(sql)
+    finally:
+        raw.close()
+
+
+def test_0005_makes_every_earlier_answer_a_guitar_one(tmp_path) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    from woodshed.hosted.db.session import MIGRATIONS_DIR
+
+    path = tmp_path / "practice.db"
+    eng = make_engine(path)
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with eng.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0004_fret_answers")
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO users (id, google_sub, email) VALUES ('u1', 'g1', 'a@x')"))
+        c.execute(text("INSERT INTO fret_answers (id, user_id, round_id, t, string, fret, seconds,"
+                       " source) VALUES ('a1', 'u1', 'r', '2026-12-26T10:00:00Z', 3, 2, 1.2, "
+                       "'mic')"))
+    migrate(eng)
+    raw = sqlite3.connect(path)
+    try:
+        assert raw.execute("SELECT id, seconds, instrument FROM fret_answers").fetchall() == [
+            ("a1", 1.2, "guitar")]
+        with pytest.raises(sqlite3.DatabaseError):
+            raw.execute("UPDATE fret_answers SET instrument = 'bass4'")
     finally:
         raw.close()

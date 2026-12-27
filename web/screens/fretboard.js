@@ -13,9 +13,12 @@
  */
 
 import { on } from '../actions.js';
-import { get, post, put } from '../app.js';
+import { get, post } from '../app.js';
 import { ApiError } from '../api.js';
 import { randomHex } from '../ids.js';
+import {
+  changeSetting, fieldsHtml, offsetsOf, sheetHtml, tuningText,
+} from '../instrument.js';
 import { cellAttrs, neckHtml, playTone } from '../neck.js';
 import { listen, NoteTracker } from '../pitch.js';
 import { barHtml, escapeHtml } from '../ui.js';
@@ -65,7 +68,7 @@ export function mount(el, payload) {
   let wakeLock = null;
 
   const $ = (q) => el.querySelector(q);
-  const offsets = () => state.tunings[settings.tuning] ?? state.tunings['E standard'];
+  const offsets = () => offsetsOf(state, settings);
   const stringName = (p) => state.strings[p.string].name;
 
   // ---------------------------------------------------------------- sound
@@ -100,10 +103,16 @@ export function mount(el, payload) {
   const tracker = new NoteTracker((midi, since) => heard(midi, since));
   let heard = () => {};
 
+  /** The pitches this instrument can make, tuned as it is, with a tone to spare. */
+  function heardRange() {
+    const pitches = state.positions.map((p) => sounding(p, offsets()));
+    return [Math.min(...pitches) - 2, Math.max(...pitches) + 2];
+  }
+
   async function startMic() {
     if (micOn) return true;
     try {
-      const stop = await listen(context(), tracker);
+      const stop = await listen(context(), tracker, { range: heardRange });
       if (gone) { stop(); return false; }
       micOn = true;
       stopMic = () => { micOn = false; stopMic = () => {}; stop(); };
@@ -138,14 +147,7 @@ export function mount(el, payload) {
   const bar = () => barHtml({ back: '#/', title: 'Learn the fretboard',
     end: '<button type="button" class="ui-btn ui-btn--ghost" data-sheet="stats">Stats</button><button type="button" class="ui-btn ui-btn--ghost" data-sheet="settings">Settings</button>' });
 
-  function tuningText() {
-    const moved = offsets();
-    if (moved.every((n) => n === 0)) return 'Notes sound as they are called.';
-    const flats = new Map(state.positions.map((p) => [p.midi % 12, p.flat]));
-    return `Calls keep their standard names. Your open strings sound ${state.strings.map((s, i) => flats.get((s.open + moved[i]) % 12)).join(' ')}.`;
-  }
-
-  const answerText = () => (settings.answer_with === 'mic' ? `Listening, ${settings.tuning}` : 'Answering with taps');
+  const answerText = () => (settings.answer_with === 'mic' ? `Listening, ${state.instruments[state.instrument].toLowerCase()}, ${settings.tuning}` : 'Answering with taps');
 
   function page(html, cls = '') {
     el.innerHTML = `<div class="fb ui-page ${cls}">${html}</div>`;
@@ -162,7 +164,7 @@ export function mount(el, payload) {
         <div><button type="button" class="ui-btn ui-btn--primary fb-go" data-go="mix">Start</button>
           <button type="button" class="fb-how ui-sub" data-sheet="settings" data-answer-text>${escapeHtml(answerText())}</button></div>
       </div>
-      ${neckHtml({ to: lastFret(), cell: lookup(noteCell) })}
+      ${neckHtml({ strings: state.strings, to: lastFret(), cell: lookup(noteCell) })}
       <div class="fb-about ui-sub" data-about aria-live="polite">Tap a note to hear it.</div>`, 'fb-home');
   }
 
@@ -172,9 +174,7 @@ export function mount(el, payload) {
   function openSheet(which) {
     opener = document.activeElement;
     const title = which === 'stats' ? 'Stats' : 'Settings';
-    $('.fb').insertAdjacentHTML('beforeend', `<div class="ui-sheet-back" data-sheet-back><div class="ui-sheet fb-sheet" role="dialog" aria-modal="true" aria-label="${title}">
-      <div class="ui-sheet-head"><span>${title}</span><button type="button" class="ui-btn ui-btn--ghost" data-close>Done</button></div>
-      <div class="ui-sheet-body">${which === 'stats' ? statsHtml() : settingsHtml()}</div></div></div>`);
+    $('.fb').insertAdjacentHTML('beforeend', sheetHtml(title, which === 'stats' ? statsHtml() : settingsHtml()));
     $('[data-close]').focus();
   }
 
@@ -202,8 +202,7 @@ export function mount(el, payload) {
   }
 
   const settingsHtml = () => `<div class="fb-set">
-      <label>Tuned to<select class="ui-field" data-set="tuning">${Object.keys(state.tunings).map((t) => `<option${t === settings.tuning ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select></label>
-      <p class="ui-sub" data-tuning-text>${tuningText()}</p>
+      ${fieldsHtml(state, settings)}
       <label>Answer with<select class="ui-field" data-set="answer_with"><option value="mic"${settings.answer_with === 'mic' ? ' selected' : ''}>My instrument</option><option value="tap"${settings.answer_with === 'tap' ? ' selected' : ''}>Taps on the neck</option></select></label>
       <label>Say the note aloud<input type="checkbox" data-set="say"${settings.say ? ' checked' : ''}></label>
       <label>Play the note when called<input type="checkbox" data-set="play"${settings.play ? ' checked' : ''}></label>
@@ -252,7 +251,7 @@ export function mount(el, payload) {
       <div class="fb-race" aria-hidden="true">${calls.map((_, i) => `<i style="left:${(100 * i) / calls.length}%"></i>`).join('')}<i style="left:100%"></i>
         <div class="fb-usual"><span>${raced ? 'usual you' : 'pace'}</span></div><div class="fb-you"><span>you</span></div></div>
       <div class="fb-call" data-call><div class="fb-note"></div><div class="fb-on"></div><div class="fb-said" aria-live="polite"></div></div>
-      ${neckHtml({ cls: `fb-neck--play${tap ? '' : ' fb-neck--flat'}`, to, cell: lookup(cell) })}
+      ${neckHtml({ strings: state.strings, cls: `fb-neck--play${tap ? '' : ' fb-neck--flat'}`, to, cell: lookup(cell) })}
       <div class="fb-heard ui-sub" data-heard>${note || (tap ? 'Tap where the note is.' : '')}</div>`, `fb-round${tap ? ' fb-round--tap' : ''}`);
     window.scrollTo(0, 0);
   }
@@ -343,6 +342,7 @@ export function mount(el, payload) {
     unsent.push({
       id: randomHex(16), round: mine.id, t: new Date().toISOString(), string: c.string, fret: c.fret,
       seconds: Math.round(took * 1000) / 1000, missed: mine.missed, source: mine.tap ? 'tap' : 'mic', tuning: settings.tuning,
+      instrument: state.instrument,
     });
     flush();
     mine.at += 1;
@@ -389,7 +389,7 @@ export function mount(el, payload) {
     let saved = await flush();
     if (saved && unsent.length) saved = await flush(); // one that arrived as the last send ended
     if (saved) {
-      try { state = await get('/fretboard'); } catch (err) { console.warn('fretboard.js: could not re-read the neck', err); saved = false; }
+      try { state = await get(`/fretboard?instrument=${state.instrument}`); } catch (err) { console.warn('fretboard.js: could not re-read the neck', err); saved = false; }
     }
     if (gone || round !== mine) return;
     round = null;
@@ -427,8 +427,8 @@ export function mount(el, payload) {
     // what was answered before stopping still counts
     flush().then(async (ok) => {
       if (!ok) return;
-      const fresh = await get('/fretboard');
-      if (gone || round || !$('[data-go]') || $('.fb-result')) return;
+      const fresh = await get(`/fretboard?instrument=${state.instrument}`);
+      if (gone || round || fresh.instrument !== state.instrument || !$('[data-go]') || $('.fb-result')) return;
       state = fresh;
       if (!$('[data-sheet-back]')) home();
     }).catch((err) => console.warn('fretboard.js: could not re-read the neck', err));
@@ -501,22 +501,35 @@ export function mount(el, payload) {
   }
 
   async function onChange(ev) {
-    const key = ev.target.dataset.set;
+    const field = ev.target;
+    const key = field.dataset.set;
     if (!key) return;
-    settings[key] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
-    $('[data-tuning-text]').textContent = tuningText();
-    const how = $('[data-answer-text]'); // not on the result page
-    if (how) how.textContent = answerText();
+    const another = key === 'instrument';
+    if (another) { field.disabled = true; stopMic(); }
+    const pending = changeSetting(state, settings, key, field.type === 'checkbox' ? field.checked : field.value);
+    showSettings();
+    const changed = await pending;
+    if (gone || round) return;
+    state = changed.state;
+    const sheet = $('[data-sheet-back]');
+    if (another && !changed.error) { // another neck: the page behind is about the old one
+      home();
+      if (sheet) { openSheet('settings'); $('[data-set=instrument]').focus(); }
+    } else if (another && sheet) { field.disabled = false; field.value = state.instrument; }
+    showSettings();
     const error = $('[data-set-error]');
-    try {
-      await put('/me/settings', { fretboard: settings });
-      error.textContent = '';
-    } catch (err) {
-      error.textContent = `Used for now, but not saved: ${err.message}`;
-    }
+    if (error) error.textContent = changed.error;
   }
 
-  function onKey(ev) { 
+  /** What the page says about the settings, wherever it is showing. */
+  function showSettings() {
+    const text = $('[data-tuning-text]');
+    if (text) text.textContent = tuningText(state, settings);
+    const how = $('[data-answer-text]'); // not on the result page
+    if (how) how.textContent = answerText();
+  }
+
+  function onKey(ev) {
     if (ev.key !== 'Escape') return;
     if ($('[data-sheet-back]')) closeSheet(); else if (round) quit();
   }

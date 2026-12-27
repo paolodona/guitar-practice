@@ -9,8 +9,8 @@
  * `detect` and `NoteTracker` are pure, so web/tests/test_pitch.mjs runs them under node.
  */
 
-const LOWEST_HZ = 55; // B standard's low string is 61.7
-const HIGHEST_HZ = 1300; // fret 19 of the high E is 988
+/** What to listen for when nobody says: a guitar in B standard up to its fret 19, as MIDI notes. */
+const GUITAR = [33, 85];
 const WINDOW_S = 0.05;
 const SETTLE_S = 0.03; // for the filters to forget where the buffer began
 const SILENCE_RMS = 0.0003; // only digital silence: an unplugged electric is barely above the room
@@ -45,18 +45,21 @@ function filter(x, sampleRate, hz, high) {
 /**
  * YIN pitch detection over the newest samples of *samples*, after removing what is below a guitar
  * (mains hum, handling) and above its fundamentals (hiss, pick noise, consonants).
+ * @param {[number, number]} [range] the lowest and highest note there can be: a bass is looked for
+ *   further down, and its overtones not at all
  * @returns {{hz: number, rms: number} | null} null for silence or no clear pitch
  */
-export function detect(samples, sampleRate) {
-  const need = Math.ceil((WINDOW_S + SETTLE_S + 1 / LOWEST_HZ) * sampleRate);
+export function detect(samples, sampleRate, range = GUITAR) {
+  const [lowest, highest] = range.map(hzOf);
+  const need = samplesNeeded(sampleRate, lowest);
   const x = Float32Array.from(samples.subarray(Math.max(0, samples.length - need)));
   filter(x, sampleRate, 70, true);
   filter(x, sampleRate, 70, true);
   filter(x, sampleRate, 1500, false);
   filter(x, sampleRate, 1500, false);
   const window = Math.round(WINDOW_S * sampleRate);
-  const longest = Math.floor(sampleRate / LOWEST_HZ);
-  const shortest = Math.floor(sampleRate / HIGHEST_HZ);
+  const longest = Math.floor(sampleRate / lowest);
+  const shortest = Math.floor(sampleRate / highest);
   const from = x.length - window - longest;
   let energy = 0;
   for (let i = 0; i < window; i++) energy += x[from + longest + i] ** 2;
@@ -82,6 +85,10 @@ export function detect(samples, sampleRate) {
   }
   return null;
 }
+
+function hzOf(midi) { return 440 * 2 ** ((midi - 69) / 12); }
+
+function samplesNeeded(sampleRate, lowest) { return Math.ceil((WINDOW_S + SETTLE_S + 1 / lowest) * sampleRate); }
 
 export function midiOf(hz) { return 69 + 12 * Math.log2(hz / 440); }
 
@@ -164,20 +171,21 @@ export class NoteTracker {
   }
 }
 
-/** The microphone, unprocessed: a phone's voice clean-up would gate and bend a guitar. */
-export async function listen(ctx, tracker, { mediaDevices = globalThis.navigator?.mediaDevices } = {}) {
+/** The microphone, unprocessed: a phone's voice clean-up would gate and bend a string. *range* is
+ * asked every time, so a change of tuning counts at once. */
+export async function listen(ctx, tracker, { range = () => GUITAR, mediaDevices = globalThis.navigator?.mediaDevices } = {}) {
   if (!mediaDevices || !mediaDevices.getUserMedia) throw new Error('no microphone');
   const stream = await mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 8192;
+  analyser.fftSize = 2 ** Math.ceil(Math.log2(samplesNeeded(ctx.sampleRate, 20))); // for any instrument
   const source = ctx.createMediaStreamSource(stream);
   source.connect(analyser);
   const buffer = new Float32Array(analyser.fftSize);
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(buffer);
-    tracker.frame(detect(buffer, ctx.sampleRate), performance.now());
+    tracker.frame(detect(buffer, ctx.sampleRate, range()), performance.now());
   }, FRAME_MS);
   return () => {
     clearInterval(timer);

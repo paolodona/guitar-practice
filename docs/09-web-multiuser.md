@@ -1149,3 +1149,20 @@ what is shown up and down, in the trainer's tuning.
 no diagram is stored. **Shape 1 starts on the root of the chosen scale**, so A major pentatonic's
 shape 1 is the box many books call shape 2 of its relative minor. The server knows nothing about this page:
 the last choice is kept in the browser.
+
+## Guitar or bass (2026-12-28)
+
+One setting, `settings.fretboard.instrument`, for the trainer and Scales: guitar, or a bass with 4
+(EADG), 5 (BEADG) or 6 (BEADGC) strings. The necks are `fretboard.INSTRUMENTS`; the server sends
+the chosen one's strings, and the browser draws, plays and listens from those.
+
+* **Each instrument is learnt separately.** `fret_answers.instrument` (migration 0005) defaults to
+  `guitar`, which is what every earlier row was. `string` counts from that instrument's lowest.
+  `GET /fretboard` takes `?instrument=`, else the setting.
+* **The tuning is shared between instruments**, because a band tunes together. A drop tuning lowers
+  the low E string on all of them, also on a bass with a B below it.
+* **The ear is told the range** the instrument can make, so a bass is looked for down to its low B
+  and its overtones are not. Measured with four sampled basses from B0 up, also with everything
+  under about 110 Hz filtered away as a phone's microphone does: 44 of 44 notes each, at a tenth of
+  a normal level too.
+* The app's own tone for low notes has overtones, because a phone's speaker cannot make a 41 Hz one.
