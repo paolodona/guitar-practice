@@ -1129,8 +1129,21 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
   minute that pass as the right one. Talk as loud as the guitar still hides notes (about a third).
 * **Home is the neck and Start** (Paolo, 2026-12-27: less on screen). The neck reaches only as far
   as the stages opened so far; numbers, stages, weak spots and the sweep are behind Stats, and
-  tuning, answer mode, sounds and the mic check behind Settings.
+  tuning, answer mode, sounds and the mic check behind Settings. The neck always runs across the
+  screen: upright, a phone scrolls along it; held sideways it shows the whole neck without scrolling.
 * **The app does not listen while it is speaking or playing the call**; the clock starts after. A
   note already ringing by then counts, timed from when the call appeared.
 * **The play/pause foot switch or Space** starts a round.
 * `GET /export` carries the rows as `practice/fretboard.jsonl`.
+
+## Scales (2026-12-27)
+
+`#/scales`, beside the trainer in the dashboard's title. Key, scale (minor and major pentatonic, the
+seven modes), and a shape: 1 to 5 with two notes a string, 1 to 7 with three, or the whole neck.
+Roots are filled; the notes read as names or as degrees; Play (or the play/pause foot switch) walks
+the shape up and down, in the trainer's tuning.
+
+`web/scales.js` computes every shape by climbing the scale from one of its notes on the low string;
+no diagram is stored. **Shape 1 starts on the root of the chosen scale**, so A major pentatonic's
+shape 1 is the box many books call shape 2 of its relative minor. The server knows nothing about this page:
+the last choice is kept in the browser.

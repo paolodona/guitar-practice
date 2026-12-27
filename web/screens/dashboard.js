@@ -213,8 +213,8 @@ function headHtml() {
       </div>`;
 }
 
-/** The title's second half: the other thing to practise here (web/screens/fretboard.js). */
-const FRETBOARD_LINK = '<a class="d-logo-other" href="#/fretboard">/ Learn the fretboard</a>';
+/** The rest of the title: the other things to practise here (screens/fretboard.js, scales.js). */
+const FRETBOARD_LINK = '<nav class="d-logo-other"><a href="#/fretboard">/ Fretboard</a><a href="#/scales">/ Scales</a></nav>';
 
 /** The ⋯ menu's entries (docs/11 E): one menu on every width. */
 export function menuHtml({ canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user }) {

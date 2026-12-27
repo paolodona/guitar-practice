@@ -121,7 +121,7 @@ test('the page is a route, linked from the dashboard title in both its states', 
   assert.ok(matchRoute('#/fretboard', normalizeCapabilities(null)));
   const dash = read('../screens/dashboard.js');
   assert.equal((dash.match(/\$\{FRETBOARD_LINK\}/g) || []).length, 2);
-  assert.match(dash, /FRETBOARD_LINK = '<a [^']*href="#\/fretboard"/);
+  assert.match(dash, /FRETBOARD_LINK = '[^']*<a [^']*href="#\/fretboard"/);
   assert.match(read('../index.html'), /\/web\/css\/fretboard\.css/);
 });
 

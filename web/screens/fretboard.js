@@ -16,16 +16,13 @@ import { on } from '../actions.js';
 import { get, post, put } from '../app.js';
 import { ApiError } from '../api.js';
 import { randomHex } from '../ids.js';
-import { isPhone } from '../layout.js';
+import { cellAttrs, neckHtml, playTone } from '../neck.js';
 import { listen, NoteTracker } from '../pitch.js';
 import { barHtml, escapeHtml } from '../ui.js';
 import {
   comeBack, judge, pacer, patience, pickRound, pool, slowest, sounding, spoken,
 } from '../fretboard.js';
 
-const MARKED = new Set([3, 5, 7, 9, 12, 15, 17, 19]);
-const SHORT = ['E', 'A', 'D', 'G', 'B', 'e'];
-const TONE_S = 0.6;
 const TONE_MS = 850; // the tone, and time for a slow speaker and the room to be done with it
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const secs = (s) => `${s.toFixed(1)} s`;
@@ -79,20 +76,7 @@ export function mount(el, payload) {
   }
 
   function playNote(midi) {
-    try {
-      const ctx = context();
-      const t = ctx.currentTime;
-      const gain = ctx.createGain();
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.35, t + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + TONE_S);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + TONE_S);
-    } catch (err) { console.warn('fretboard.js: no sound', err); }
+    try { playTone(context(), midi); } catch (err) { console.warn('fretboard.js: no sound', err); }
   }
 
   const voice = window.speechSynthesis;
@@ -131,29 +115,18 @@ export function mount(el, payload) {
   }
 
   // ---------------------------------------------------------------- drawing
-  const at = (p) => `style="--s:${p.string};--f:${p.fret}"`;
-
-  /** The neck: strings run down the screen on an upright phone, across it otherwise. */
-  function neckHtml(cls, cell, frets) {
-    const labels = [...Array(frets).keys()].map((f) => `<div class="fb-fret${MARKED.has(f) ? ' fb-fret--marked' : ''}" style="--f:${f}">${f}</div>`).join('');
-    const names = SHORT.map((n, s) => `<div class="fb-string" style="--s:${s}">${n}</div>`).join('');
-    const known = new Map(state.positions.map((p) => [`${p.string}.${p.fret}`, p]));
-    const cells = SHORT.map((_, s) => [...Array(frets).keys()].map((f) => {
-      const p = known.get(`${s}.${f}`);
-      return p ? cell(p) : `<div class="fb-cell" ${at({ string: s, fret: f })}></div>`;
-    }).join('')).join('');
-    return `<div class="fb-neck ${cls}" style="--frets:${frets}">${names}${labels}${cells}</div>`;
-  }
+  const lookup = (cell) => (place) => cell(state.positions.find((p) => p.string === place.string && p.fret === place.fret));
 
   /** Only as much neck as I have got to: more of it appears as stages open. */
-  const fretsShown = () => 1 + Math.max(...state.positions
+  const lastFret = () => Math.max(...state.positions
     .filter((p) => p.stage <= state.stage || p.answers > 0).map((p) => p.fret));
 
   function noteCell(p) {
+    if (!p) return '';
     const asked = p.stage <= state.stage || p.answers > 0;
-    if (!asked) return `<div class="fb-cell${p.fret ? '' : ' fb-cell--open'}" ${at(p)}></div>`;
+    if (!asked) return '';
     const look = p.faded ? ' fb-cell--faded' : ` fb-cell--${p.level}`;
-    return `<button type="button" class="fb-cell${p.fret ? '' : ' fb-cell--open'}${look}" ${at(p)} data-place="${p.string}.${p.fret}" aria-label="${p.sharp}, ${stringName(p)}, ${fretName(p)}"><span>${p.sharp}</span></button>`;
+    return `<button type="button" ${cellAttrs(p, look)} data-place="${p.string}.${p.fret}" aria-label="${p.sharp}, ${stringName(p)}, ${fretName(p)}"><span>${p.sharp}</span></button>`;
   }
 
   function aboutHtml(p) {
@@ -176,12 +149,6 @@ export function mount(el, payload) {
 
   function page(html, cls = '') {
     el.innerHTML = `<div class="fb ui-page ${cls}">${html}</div>`;
-    orient();
-  }
-
-  /** Lay the neck across the screen when the screen is wider than a held-up phone. */
-  function orient() {
-    $('.fb')?.classList.toggle('fb--across', !isPhone() || window.innerWidth > window.innerHeight);
   }
 
   function home() {
@@ -195,7 +162,7 @@ export function mount(el, payload) {
         <div><button type="button" class="ui-btn ui-btn--primary fb-go" data-go="mix">Start</button>
           <button type="button" class="fb-how ui-sub" data-sheet="settings" data-answer-text>${escapeHtml(answerText())}</button></div>
       </div>
-      ${neckHtml('', noteCell, fretsShown())}
+      ${neckHtml({ to: lastFret(), cell: lookup(noteCell) })}
       <div class="fb-about ui-sub" data-about aria-live="polite">Tap a note to hear it.</div>`, 'fb-home');
   }
 
@@ -277,15 +244,15 @@ export function mount(el, payload) {
 
   function drawRound() {
     const { calls, tap, note, raced } = round;
-    const frets = 1 + Math.max(...pool(state).map((p) => p.fret), ...calls.map((c) => c.fret));
-    const cell = (p) => (tap
-      ? `<button type="button" class="fb-cell${p.fret ? '' : ' fb-cell--open'}" ${at(p)} data-place="${p.string}.${p.fret}" aria-label="${stringName(p)}, ${fretName(p)}"><span></span></button>`
-      : `<div class="fb-cell${p.fret ? '' : ' fb-cell--open'}" ${at(p)} data-place="${p.string}.${p.fret}"><span></span></div>`);
+    const to = Math.max(...pool(state).map((p) => p.fret), ...calls.map((c) => c.fret));
+    const cell = (p) => (!p ? '' : tap
+      ? `<button type="button" ${cellAttrs(p)} data-place="${p.string}.${p.fret}" aria-label="${stringName(p)}, ${fretName(p)}"><span></span></button>`
+      : `<div ${cellAttrs(p)} data-place="${p.string}.${p.fret}"><span></span></div>`);
     page(`<div class="fb-head mono"><button type="button" class="ui-back" data-quit aria-label="Stop the round">&#10005;</button><span data-count></span></div>
       <div class="fb-race" aria-hidden="true">${calls.map((_, i) => `<i style="left:${(100 * i) / calls.length}%"></i>`).join('')}<i style="left:100%"></i>
         <div class="fb-usual"><span>${raced ? 'usual you' : 'pace'}</span></div><div class="fb-you"><span>you</span></div></div>
       <div class="fb-call" data-call><div class="fb-note"></div><div class="fb-on"></div><div class="fb-said" aria-live="polite"></div></div>
-      ${neckHtml(`fb-neck--play${tap ? '' : ' fb-neck--flat'}`, cell, frets)}
+      ${neckHtml({ cls: `fb-neck--play${tap ? '' : ' fb-neck--flat'}`, to, cell: lookup(cell) })}
       <div class="fb-heard ui-sub" data-heard>${note || (tap ? 'Tap where the note is.' : '')}</div>`, `fb-round${tap ? ' fb-round--tap' : ''}`);
     window.scrollTo(0, 0);
   }
@@ -300,6 +267,7 @@ export function mount(el, payload) {
     if (!cell) return;
     cell.classList.add(cls);
     cell.firstChild.textContent = text;
+    cell.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // an upright phone shows part of the neck
   }
 
   async function callNext() {
@@ -504,7 +472,6 @@ export function mount(el, payload) {
   el.addEventListener('change', onChange);
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', onHide);
-  window.addEventListener('resize', orient);
   // The play/pause foot switch or Space starts a round, so the hands stay on the instrument.
   const offPlay = on('play_pause', () => { if (!round && !$('[data-sheet-back]')) begin('mix'); });
 
@@ -580,7 +547,6 @@ export function mount(el, payload) {
     el.removeEventListener('change', onChange);
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onHide);
-    window.removeEventListener('resize', orient);
     offPlay();
   };
 }

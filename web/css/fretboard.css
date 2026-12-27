@@ -1,10 +1,11 @@
 /**
- * css/fretboard.css — learn the fretboard (web/screens/fretboard.js).
+ * css/fretboard.css — learn the fretboard and Scales (web/screens/fretboard.js, scales.js).
  *
- * MOBILE-FIRST like the rest: the base is an upright phone, a wide screen only adds. The neck has
- * one other shape: `.fb--across` (set by the screen, on a wide window or a phone held sideways)
- * lays the strings across instead of down. Every cell carries --s (string, 0 the lowest) and --f
- * (fret), and each shape turns those into a grid place.
+ * MOBILE-FIRST like the rest: the base is an upright phone, a wide screen only adds. The neck
+ * always runs across, as you see it looking down at it (Paolo, 2026-12-27: upright was hard to
+ * read). Held upright a phone shows part of a long neck, which scrolls sideways; held sideways it
+ * shows all of it and the page fits the screen. Every cell carries --s (string, 0 the lowest) and
+ * --f (the column).
  */
 
 /* the title and its two buttons fit one line, so they never wrap */
@@ -22,25 +23,26 @@
 
 /* ---------------------------------------------------------------- the neck */
 .fb-neck {
-  display: grid; background: var(--sunken); border-radius: 10px; padding: 6px 10px 10px 4px;
-  grid-template-columns: 26px repeat(6, minmax(0, 1fr));
-  grid-template-rows: 26px repeat(var(--frets), 28px);
+  display: grid; background: var(--sunken); border-radius: 10px; padding: 8px 8px 4px 0;
+  grid-template-columns: 26px repeat(var(--frets), minmax(var(--fret-min, 44px), 1fr));
+  grid-template-rows: repeat(6, var(--string-gap, 44px)) 24px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
 }
 .fb-string, .fb-fret { display: grid; place-items: center; font: 500 13px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
-.fb-string { grid-column: calc(var(--s) + 2); grid-row: 1; color: var(--ink-2); }
-.fb-fret { grid-column: 1; grid-row: calc(var(--f) + 2); color: var(--ink-3); }
+.fb-string { grid-column: 1; grid-row: calc(6 - var(--s)); color: var(--ink-2); position: sticky; left: 0; z-index: 1; background: var(--sunken); }
+.fb-fret { grid-column: calc(var(--f) + 2); grid-row: 7; color: var(--ink-3); }
 .fb-fret--marked { color: var(--ink); }
 .fb-cell {
   --thick: calc(3.4px - var(--s) * .45px);
-  grid-column: calc(var(--s) + 2); grid-row: calc(var(--f) + 2);
-  display: grid; place-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line);
-  background: linear-gradient(var(--recessive), var(--recessive)) center / var(--thick) 100% no-repeat;
+  grid-column: calc(var(--f) + 2); grid-row: calc(6 - var(--s));
+  display: grid; place-items: center; padding: 0; border: 0; border-right: 1px solid var(--line);
+  background: linear-gradient(var(--recessive), var(--recessive)) center / 100% var(--thick) no-repeat;
 }
 button.fb-cell { cursor: pointer; }
-.fb-cell--open { border-bottom: 4px solid var(--ink-2); }
+.fb-cell--open { border-right: 3px solid var(--ink-2); }
 .fb-cell span {
-  display: grid; place-items: center; width: min(100% - 8px, 46px); height: 21px; border-radius: 11px;
-  font-size: 13px; font-weight: 600; background: var(--sunken); color: var(--ink-3);
+  display: grid; place-items: center; width: min(100% - 6px, 46px); height: 26px; border-radius: 13px;
+  font-size: 14px; font-weight: 600; background: var(--sunken); color: var(--ink-3);
 }
 .fb-cell--0 span { box-shadow: inset 0 0 0 1px var(--ink-4); color: var(--ink-2); }
 .fb-cell--1 span { background: var(--accent-tint); color: var(--on-tint); box-shadow: inset 0 0 0 1px var(--accent-dim); }
@@ -50,6 +52,7 @@ button.fb-cell { cursor: pointer; }
 .fb-cell--faded span { color: var(--accent); border: 1px dashed var(--accent); }
 .fb-cell--selected span { outline: 2px solid var(--ink); outline-offset: 1px; }
 
+.fb-turn { text-align: center; }
 .fb-about { min-height: 44px; padding-top: 10px; text-align: center; }
 .fb-about b { color: var(--ink); }
 .fb-key { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-2); }
@@ -81,7 +84,6 @@ button.fb-cell { cursor: pointer; }
 
 /* ---------------------------------------------------------------- a round */
 .fb-round { display: flex; flex-direction: column; }
-.fb-round--tap { height: 100vh; height: 100dvh; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
 .fb-head { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
 .fb-head .ui-back { font-size: 18px; }
 .fb-race {
@@ -107,13 +109,10 @@ button.fb-cell { cursor: pointer; }
 .fb-call--miss .fb-note, .fb-call--miss .fb-said { color: var(--warn); }
 .fb-heard { min-height: 32px; display: grid; place-items: center; text-align: center; }
 
-.fb-round--tap .fb-race { margin-top: 6px; }
-.fb-round--tap .fb-call { flex: none; flex-flow: row wrap; gap: 0 18px; padding: 0; }
-.fb-round--tap .fb-note { font-size: min(20vw, 14vh); }
-.fb-round--tap .fb-said { flex-basis: 100%; min-height: 26px; margin: 0; font-size: 17px; }
-.fb-round--tap .fb-round--tap .fb-neck { flex: 1; min-height: 0; grid-template-rows: 22px repeat(var(--frets), minmax(0, 1fr)); }
-.fb-round--tap .fb-cell span { height: min(21px, 90%); }
-
+.fb-round--tap .fb-race { margin-top: 4px; }
+.fb-round--tap .fb-note { font-size: 15vh; }
+.fb-round--tap .fb-said { min-height: 30px; margin-top: 4px; }
+.fb-round--tap .fb-neck { --string-gap: min(44px, 6.4vh); }
 .fb-neck--play .fb-cell span { background: none; color: transparent; }
 .fb-neck--play .fb-cell { opacity: .4; }
 .fb-neck--play .fb-cell--on { opacity: 1; background-image: linear-gradient(var(--accent), var(--accent)); }
@@ -122,24 +121,21 @@ button.fb-cell { cursor: pointer; }
 .fb-neck--play .fb-cell--wrong span { background: var(--warn); color: var(--ground); }
 .fb-neck--play .fb-cell--answer span { background: var(--good); color: var(--ground); }
 
-/* ---------------------------------------------------------------- the neck laid across */
-.fb--across .fb-neck, .fb-neck--flat {
-  grid-template-columns: 26px repeat(var(--frets), minmax(0, 1fr));
-  grid-template-rows: repeat(6, var(--string-gap, 30px)) 22px;
-  padding: 8px 8px 4px 2px;
-}
-.fb--across .fb-string, .fb-neck--flat .fb-string { grid-column: 1; grid-row: calc(6 - var(--s)); }
-.fb--across .fb-fret, .fb-neck--flat .fb-fret { grid-column: calc(var(--f) + 2); grid-row: 7; }
-.fb--across .fb-cell, .fb-neck--flat .fb-cell {
-  grid-column: calc(var(--f) + 2); grid-row: calc(6 - var(--s));
-  border-bottom: 0; border-right: 1px solid var(--line); background-size: 100% var(--thick);
-}
-.fb--across .fb-cell--open, .fb-neck--flat .fb-cell--open { border-right: 3px solid var(--ink-2); }
 /* only to show where an answer was, so on a phone it is small and has no names */
-.fb-neck--flat { --string-gap: 20px; }
+.fb-neck--flat { --string-gap: 20px; --fret-min: 0px; }
 .fb-neck--flat .fb-cell span { width: 16px; height: 16px; font-size: 0; }
 .fb-neck--flat .fb-fret:not(.fb-fret--marked) { visibility: hidden; }
-.fb--across.fb-round--tap .fb-neck { flex: none; --string-gap: min(46px, 8vh); }
+
+/* ---------------------------------------------------------------- scales */
+.fb-pick { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; padding-top: 14px; }
+.fb-shapes { display: flex; gap: 4px; padding: 10px 0; }
+.fb-shapes .ui-chip { flex: 1; min-width: 0; padding: 0; }
+.fb-neck--shape { --fret-min: 0px; --string-gap: 50px; }
+.fb-neck--shape .fb-cell span { height: 30px; border-radius: 15px; font-size: 16px; }
+.fb-scales .fb-cell--0 span { color: var(--ink); }
+.fb-scales .fb-cell--now span { outline: 3px solid var(--ink); outline-offset: 1px; }
+.fb-under { display: flex; gap: 10px; padding: 14px 0; }
+.fb-under .ui-btn { flex: 1; min-height: 50px; }
 
 /* ---------------------------------------------------------------- the result */
 .fb-result { display: grid; gap: 28px; padding: 24px 0; }
@@ -153,30 +149,62 @@ button.fb-cell { cursor: pointer; }
 .fb-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .fb-actions .ui-btn { flex: 1 1 150px; min-height: 50px; }
 
-/* ---------------------------------------------------------------- a phone held sideways: the call beside the neck */
+/* ---------------------------------------------------------------- a phone held sideways: all of it on one screen */
 @media (orientation: landscape) and (max-height: 500px) {
-  .fb-round { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto auto 1fr auto; gap: 0 20px; height: 100vh; height: 100dvh; }
-  .fb-head { grid-column: 1; }
-  .fb-race { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .fb-round .fb-call { grid-column: 1; grid-row: 2 / 5; flex-flow: column; gap: 0; }
-  .fb-round .fb-note { font-size: 34vh; }
-  .fb-round .fb-on { font-size: 28px; }
-  .fb-round .fb-said { font-size: 17px; flex-basis: auto; min-height: 48px; }
-  .fb-round   .fb-round .fb-neck { grid-column: 2; grid-row: 3; align-self: center; }
-  .fb-round .fb-heard { grid-column: 2; grid-row: 4; }
+  .fb-turn { display: none; }
+  .fb { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .fb-neck, .fb-round--tap .fb-neck { --fret-min: 0px; --string-gap: clamp(22px, 7.6vh, 40px); }
+  .fb-neck--flat { --string-gap: 20px; }
+  .fb-cell span, .fb-neck--shape .fb-cell span { height: min(26px, 6.8vh); font-size: 14px; }
+  .fb .ui-bar { padding-bottom: 4px; }
+  .fb-home { display: flex; flex-direction: column; }
+  .fb-top { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 6px 0; }
+  .fb-top > div { display: flex; align-items: center; gap: 14px; }
+  .fb-top > div:last-child { flex-direction: row-reverse; }
+  .fb-big { font-size: 24px; }
+  .fb-top p { margin: 0; }
+  .fb-go { width: 150px; min-height: 44px; }
+  .fb-about { min-height: 0; padding-top: 4px; }
+
+  .fb-scales { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) 120px; gap: 0 12px; }
+  .fb-scales .ui-bar { grid-column: 1 / -1; }
+  .fb-pick { padding: 6px 0; }
+  .fb-shapes { grid-column: 2 / -1; padding: 6px 0; }
+  .fb-scales [data-neck] { grid-column: 1 / 3; }
+  .fb-under { flex-direction: column; justify-content: center; padding: 0; }
+  .fb-under .ui-btn { flex: none; }
+
+  .fb-round { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto 1fr auto; gap: 0 20px; height: 100vh; height: 100dvh; }
+  .fb-race { margin-top: 0; }
+  .fb-call { grid-row: 2 / 4; }
+  .fb-note { font-size: 34vh; }
+  .fb-on { font-size: 28px; }
+  .fb-said { font-size: 17px; min-height: 48px; }
+  .fb-round .fb-neck { align-self: center; }
+
+  /* tapping needs the whole width for the neck, so the call is one line above it */
+  .fb-round--tap { grid-template-rows: auto 1fr auto auto; }
+  .fb-round--tap .fb-call { grid-column: 1 / -1; grid-row: 2; flex-direction: row; gap: 16px; padding: 0; }
+  .fb-round--tap .fb-note { font-size: 15vh; }
+  .fb-round--tap .fb-on, .fb-round--tap .fb-said { margin: 0; }
+  .fb-round--tap .fb-said { min-height: 0; }
+  .fb-round--tap .fb-neck { grid-column: 1 / -1; }
+  .fb-round--tap .fb-heard { grid-column: 1 / -1; min-height: 24px; }
 }
 
 /* ---------------------------------------------------------------- wide screens add */
 @media (min-width: 761px) and (min-height: 501px) {
   .fb-big { font-size: 46px; }
   .fb-top { grid-template-columns: minmax(0, 1fr) 260px; gap: 48px; align-items: end; padding: 24px 0; }
-  .fb-neck { --string-gap: 42px; }
+  .fb-turn { display: none; }
+  .fb-neck { --string-gap: 42px; --fret-min: 0px; }
   .fb-neck--flat { --string-gap: min(26px, 3.4vh); }
-  .fb-cell span { height: 26px; border-radius: 13px; font-size: 14px; }
-  .fb-round { padding-top: 12px; padding-bottom: 8px; }
-  .fb-round--tap .fb-note { font-size: 18vh; }
-  .fb-round--tap .fb-call { flex: 1; align-content: center; }
+  .fb-round { padding-top: 12px; padding-bottom: 0; }
   .fb-result { max-width: 640px; }
   .fb-figures b { font-size: 52px; }
+  .fb-pick { grid-template-columns: 100px 300px; }
+  .fb-shapes { max-width: 520px; }
+  .fb-neck--shape { --string-gap: 54px; }
+  .fb-under .ui-btn { flex: none; min-width: 160px; }
   .fb-actions .ui-btn { flex: none; min-width: 200px; }
 }
