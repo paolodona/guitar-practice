@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Finder and Chords</title>
-<meta name="claude:search" content="A clickable mockup of two music theory tools for guitar and bass, with the plan beside it. Enter a few notes and the finder lists the scales that hold them, their chords and common progressions. A chords page shows triads and their inversions on a drawn neck. Similar to a scale finder, chord finder or key finder.">
+<title>Finder and Triads</title>
+<meta name="claude:search" content="A clickable mockup of two music theory tools for guitar and bass, with the plan beside it. Enter a few notes and the finder lists the scales that hold them, their chords and common progressions. A triads page shows three-note chords and their inversions on a drawn neck. Similar to a scale finder, chord finder or key finder.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../web/tokens.css">
 <link rel="stylesheet" href="../web/ui.css">
@@ -79,8 +79,8 @@ button{font-family:inherit}
 <ul>
 <li><b>Notes</b><span>Where is this note? Today’s fretboard trainer, unchanged, under a shorter name.</span></li>
 <li><b>Scales</b><span>Where does this scale lie? Today’s page, plus a row with <strong>the chords in the scale</strong>.</span></li>
-<li><b>Chords</b><span>Where does this chord lie? New. Triads on any three neighbouring strings, in all three inversions, and <strong>the scales each chord belongs to</strong>.</span></li>
-<li><b>Finder</b><span>What goes with these notes? New. It ends in a link: <strong>this scale in Scales, this chord in Chords</strong>.</span></li>
+<li><b>Triads</b><span>Where does this chord lie? New. Three-note shapes on any three neighbouring strings, in all three inversions, and <strong>the scales each chord belongs to</strong>.</span></li>
+<li><b>Finder</b><span>What goes with these notes? New. It ends in a link: <strong>this scale in Scales, this chord in Triads</strong>.</span></li>
 </ul>
 <p>Practice stays the home page, because that is where the songs are. The four share one row of tabs, and one instrument and tuning.</p>
 <h2>What comes from The Matrix</h2>
@@ -94,8 +94,8 @@ button{font-family:inherit}
 <h2>Order to build</h2>
 <ul>
 <li><b>First</b><span>Finder, the tabs, and the chord row in Scales.</span></li>
-<li><b>Second</b><span>Chords, with triads: major, minor, diminished, augmented.</span></li>
-<li><b>Later, if you miss them</b><span>Sevenths. A “find this triad” drill in the style of the trainer. A key on each song, so a song opens its scale and chords, moved with your transpose.</span></li>
+<li><b>Second</b><span>Triads: major, minor, diminished, augmented.</span></li>
+<li><b>Later, if you miss them</b><span>Sevenths and full chord shapes, and then the tab becomes Chords. A “find this triad” drill in the style of the trainer. A key on each song, so a song opens its scale and chords, moved with your transpose.</span></li>
 </ul>
 </article>
 </div>
@@ -173,7 +173,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const options = (list, chosen) => list.map(([v, n]) => `<option value="${v}"${String(v) === String(chosen) ? ' selected' : ''}>${esc(n)}</option>`).join('');
 const chip = (d, on, text) => `<button type="button" class="ui-chip" ${d} aria-pressed="${on}">${text}</button>`;
 const chordGrid = (chords, has = []) => `<div class="f-chords">${chords.map((c) => `<button type="button" data-chord="${c.root}.${c.type}.${c.name}" class="${has.length && has.every((n) => chordTones(c).includes(n)) ? 'has' : ''}">${c.name}<small>${c.numeral}</small></button>`).join('')}</div>`;
-const said = () => `<div class="f-said">${st.chord ? `<span>${st.chord.name}: ${chordNotes(st.chord).join(' ')}</span><button type="button" class="ui-btn" data-see-chord>Shapes</button>` : '<span>Tap a chord to hear it.</span>'}</div>`;
+const said = () => `<div class="f-said">${st.chord ? `<span>${st.chord.name}: ${chordNotes(st.chord).join(' ')}</span><button type="button" class="ui-btn" data-see-chord>See triads</button>` : '<span>Tap a chord to hear it.</span>'}</div>`;
 
 function finder() {
   const { notes, home } = st;
@@ -240,7 +240,7 @@ const trainer = () => `<p class="f-head">The trainer you have today</p><p class=
 
 function draw(scroll) {
   timers.forEach(clearTimeout); timers = [];
-  app.innerHTML = `<div class="fb ui-page fb-scales"><header class="ui-bar"><button type="button" class="ui-back" data-bar="Back to your songs" aria-label="Back">‹</button><nav class="t-tabs" aria-label="Tools">${[['notes', 'Notes'], ['scales', 'Scales'], ['chords', 'Chords'], ['finder', 'Finder']].map(([id, n]) => chip(`data-tab="${id}"`, st.tab === id, n)).join('')}</nav><button type="button" class="ui-more" data-bar="Settings: instrument and tuning, for all four tools" aria-label="Settings">⋯</button></header>${st.bar ? `<p class="ui-sub">${st.bar}. Not in this mockup.</p>` : ''}${{ finder, scales, chords, notes: trainer }[st.tab]()}</div>`;
+  app.innerHTML = `<div class="fb ui-page fb-scales"><header class="ui-bar"><button type="button" class="ui-back" data-bar="Back to your songs" aria-label="Back">‹</button><nav class="t-tabs" aria-label="Tools">${[['notes', 'Notes'], ['scales', 'Scales'], ['chords', 'Triads'], ['finder', 'Finder']].map(([id, n]) => chip(`data-tab="${id}"`, st.tab === id, n)).join('')}</nav><button type="button" class="ui-more" data-bar="Settings: instrument and tuning, for all four tools" aria-label="Settings">⋯</button></header>${st.bar ? `<p class="ui-sub">${st.bar}. Not in this mockup.</p>` : ''}${{ finder, scales, chords, notes: trainer }[st.tab]()}</div>`;
   if (scroll) app.scrollIntoView({ block: 'start' });
   const first = app.querySelector('.fb-cell--3'); const box = app.querySelector('.fb-neck');
   if (first && box && st.tab === 'chords') box.scrollLeft = Math.min(...[...box.querySelectorAll('button')].map((e) => e.offsetLeft)) - box.offsetLeft - 60;
