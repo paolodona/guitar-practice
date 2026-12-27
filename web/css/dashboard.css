@@ -112,6 +112,8 @@
 .d-artist { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .d-row--na .d-title { color: var(--ink-3); }
 .d-speed { grid-area: speed; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.d-row--na .d-speed { grid-column: speed-start / practised-end; }
+.d-upload { margin-left: 4px; }
 .d-track { display: block; flex: 1; height: 6px; border-radius: 3px; background: var(--hairline); overflow: hidden; }
 .d-fill { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
 .d-fill--done { background: var(--good); }

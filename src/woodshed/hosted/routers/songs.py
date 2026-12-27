@@ -1,7 +1,8 @@
 """Songs (docs/09 section 4.3; tasks 1.6, 2.4 and 2.7).
 
 * `GET /songs`, `POST /songs` (multipart = upload with audio, json = metadata only, a song
-  that "needs audio"), `GET /songs/{id}`, `PATCH`, `DELETE` (owner, soft).
+  that "needs audio"), `POST /songs/{id}/audio` (owner: the recording for such a song),
+  `GET /songs/{id}`, `PATCH`, `DELETE` (owner, soft).
 * `GET /songs/{id}/audio|proxy|peaks` and `/sections/{key}/beats`: media (see `media.py`).
 
 Every authorization check is `access.py`'s, and every denial is its 404. `GET /songs/{id}`
@@ -13,6 +14,8 @@ speed and readiness, and `shift` resolved member override > entry default > deri
 from __future__ import annotations
 
 import mimetypes
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -30,7 +33,7 @@ from pydantic import (
 )
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 
 from woodshed import ledger, practice, sections, tuning
 from woodshed import loudness as loudness_module
@@ -58,7 +61,7 @@ from ..db.models import (
 )
 from ..errors import ApiError
 from ..jobs import enqueue_analysis
-from ..storage.blobs import blob_path, ingest_upload
+from ..storage.blobs import attach_upload, blob_path, ingest_upload
 from .settings_api import settings_payload
 
 router = APIRouter(prefix="/songs", tags=["songs"], dependencies=[Depends(require_same_origin)])
@@ -185,9 +188,10 @@ def _create_metadata_only(db: Session, user: User, data: object) -> dict:
     return _row(song, None, user)
 
 
-async def _upload_song(request: Request, db: Db, user: User) -> dict:
-    settings = request.app.state.settings
-    max_bytes = settings.max_upload_mb * 1024 * 1024
+@asynccontextmanager
+async def _uploaded(request: Request) -> AsyncIterator[tuple[FormData, UploadFile, int]]:
+    """The multipart form, its `file` part and the size limit; closes the form afterwards."""
+    max_bytes = request.app.state.settings.max_upload_mb * 1024 * 1024
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > max_bytes + _FORM_OVERHEAD:
         raise ApiError(413, "too_large", max_bytes=max_bytes)  # before reading any of it
@@ -199,6 +203,13 @@ async def _upload_song(request: Request, db: Db, user: User) -> dict:
         upload = form.get("file")
         if not isinstance(upload, UploadFile):
             raise ApiError(400, "file_required")
+        yield form, upload, max_bytes
+    finally:
+        await form.close()
+
+
+async def _upload_song(request: Request, db: Db, user: User) -> dict:
+    async with _uploaded(request) as (form, upload, max_bytes):
 
         def text(name: str) -> str | None:
             value = form.get(name)
@@ -207,19 +218,32 @@ async def _upload_song(request: Request, db: Db, user: User) -> dict:
         # A `sha256` field, if sent, is never read: the server hashes the bytes itself.
         song, blob = await run_in_threadpool(
             ingest_upload, db, user, upload.file,
-            data_dir=Path(settings.data_dir), max_bytes=max_bytes,
+            data_dir=Path(request.app.state.settings.data_dir), max_bytes=max_bytes,
             probe=request.app.state.probe, filename=upload.filename,
             title=text("title"), artist=text("artist"),
             recording_tuning=text("recording_tuning"),
         )
-    finally:
-        await form.close()
     enqueue_analysis(request.app, blob.sha256, blob.analysis_state)
     return {
         "id": song.id, "title": song.title, "artist": song.artist, "album": song.album,
         "recording_tuning": song.recording_tuning, "needs_audio": False,
         "blob_sha8": blob.sha256[:8], "bytes": blob.bytes, "duration_s": blob.duration_s,
     }
+
+
+@router.post("/{song_id}/audio")
+async def attach_audio(song_id: str, request: Request, db: Db, user: CurrentUser) -> dict:
+    """The recording for a song that has none. Checked before the body is read."""
+    song = await run_in_threadpool(access.get_owned_song, db, user, song_id)
+    if song.blob_sha256 is not None:
+        raise ApiError(409, "has_audio")
+    async with _uploaded(request) as (_, upload, max_bytes):
+        song, blob = await run_in_threadpool(
+            attach_upload, db, user, song_id, upload.file,
+            data_dir=Path(request.app.state.settings.data_dir), max_bytes=max_bytes,
+            probe=request.app.state.probe)
+    enqueue_analysis(request.app, blob.sha256, blob.analysis_state)
+    return _row(song, blob, user)
 
 
 # the per-user payload ----------------------------------------------------------------------

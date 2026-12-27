@@ -36,12 +36,10 @@ from woodshed import manifest
 from .db import models
 from .errors import ApiError
 from .storage.blobs import (
-    NotAudio,
     Probe,
-    ProbeUnavailable,
-    blob_path,
+    bind_blob,
+    holds_blob,
     stage_upload,
-    used_bytes,
 )
 
 TOMBSTONE_PREFIX = "tombstone"
@@ -161,39 +159,6 @@ def _add_settings(db: Session, user: models.User, song: models.Song,
             practice_json=json.dumps(meta.practice.model_dump(mode="json"), sort_keys=True)))
 
 
-def bind_blob(
-    db: Session, user: models.User, staged: tuple[Path, str, int], *, data_dir: Path,
-    probe: Probe, holds_it: bool,
-) -> models.AudioBlob:
-    """Store already-staged bytes as a blob (the half of `storage.blobs.ingest_upload` that
-    does not create a song). The caller owns `staged` and deletes the temp file afterwards."""
-    tmp, sha, size = staged
-    blob = db.get(models.AudioBlob, sha)
-    used = used_bytes(db, user.id)
-    if not holds_it and used + size > user.upload_quota_bytes:
-        raise ApiError(413, "quota", used=used, quota=user.upload_quota_bytes)
-    info = None
-    if blob is None:
-        try:
-            info = probe(tmp)
-        except NotAudio as exc:
-            raise ApiError(415, "not_audio") from exc
-        except ProbeUnavailable as exc:
-            raise ApiError(503, "audio_check_unavailable") from exc
-    final = blob_path(data_dir, sha)
-    if not final.exists():
-        final.parent.mkdir(parents=True, exist_ok=True)
-        tmp.replace(final)  # same filesystem as <data>/tmp: atomic, and the bytes are untouched
-    if blob is None:
-        assert info is not None
-        blob = models.AudioBlob(
-            sha256=sha, bytes=size, ext=info.ext, duration_s=info.duration_s,
-            sample_rate=info.sample_rate, channels=info.channels, analysis_state="pending")
-        db.add(blob)
-        db.flush()
-    return blob
-
-
 def import_song(
     db: Session, user: models.User, meta: manifest.Song, *, upload: BinaryIO | None,
     data_dir: Path, max_bytes: int, probe: Probe,
@@ -228,7 +193,7 @@ def import_song(
                 assert staged is not None
                 try:
                     blob = bind_blob(db, user, staged, data_dir=data_dir, probe=probe,
-                                     holds_it=_holds(db, user, sha))
+                                     holds_it=holds_blob(db, user, sha))
                 except IntegrityError:  # pragma: no cover - a concurrent import of the same bytes
                     db.rollback()
                     raise
@@ -251,12 +216,6 @@ def import_song(
     finally:
         if staged is not None:
             staged[0].unlink(missing_ok=True)
-
-
-def _holds(db: Session, user: models.User, sha: str) -> bool:
-    return db.exec(select(models.Song.id).where(
-        models.Song.owner_id == user.id, models.Song.blob_sha256 == sha,
-        models.Song.deleted_at.is_(None))).first() is not None
 
 
 # setlists ---------------------------------------------------------------------------------

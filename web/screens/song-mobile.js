@@ -316,9 +316,10 @@ export function wireEditForm(scope, h) {
  * It is called "tuning", never a key: D standard says how the instrument is tuned, and a song in
  * D standard can be in any key.
  *
- * @param {{owned: boolean, tuning?: string|null}} opts `tuning` the declared tuning, or null.
+ * @param {{owned: boolean, tuning?: string|null, needsAudio?: boolean}} opts `tuning` the declared
+ *   tuning, or null; `needsAudio` offers the owner the upload a song without a recording needs.
  */
-export function songMenuHtml({ owned, tuning = null }) {
+export function songMenuHtml({ owned, tuning = null, needsAudio = false }) {
   const choices = [['', 'Not set'], ...KNOWN_TUNINGS.map((t) => [t, prettyTuning(t)])];
   const known = !tuning || KNOWN_TUNINGS.includes(tuning) ? choices : [...choices, [tuning, tuning]];
   const tuningRow = `
@@ -326,7 +327,9 @@ export function songMenuHtml({ owned, tuning = null }) {
       known.map(([v, label]) => `<option value="${escapeHtml(v)}"${v === (tuning ?? '') ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')
     }</select></label>
     <div class="ui-err" data-song-err role="status"></div>`;
-  return `
+  const attach = owned !== false && needsAudio
+    ? '<button type="button" class="ui-btn ui-btn--primary s-big" data-attach>Upload a recording&hellip;</button>' : '';
+  return `${attach}
     <button type="button" class="ui-btn s-big" data-history>Practice history</button>${owned === false ? '' : tuningRow}
     <button type="button" class="ui-btn s-big" data-close>Close</button>${owned === false ? '' : `
     <div class="ui-sub">Delete song: removes the song from your library and from every setlist you own. Your practice history is kept.</div>

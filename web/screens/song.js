@@ -134,8 +134,9 @@
  * deselected the tile mid-edit while the inspector carried on showing it.
  * One piece of state, one owner.
  */
-import { del, get, patch, post, put, route, currentSetlist } from '../app.js';
+import { del, get, patch, post, postForm, put, route, currentSetlist } from '../app.js';
 import { confirmDialog, alertDialog } from '../confirm.js';
+import { attachAudio, attachErrorText, chooseAudioFile } from '../attach-audio.js';
 import { deleteSong, deleteSongErrorText } from '../song-delete.js';
 import { overrideBody, sourceLabel } from '../overrides.js';
 import { barHtml, escapeHtml } from '../ui.js';
@@ -500,7 +501,7 @@ export function mount(el, payload) {
   // song that no longer exists). The one dialog (web/song-delete.js: asked exactly once, with the
   // count of other people who lose it) is the only guard against a misclick; there is no undo.
   root.querySelector('[data-more]').addEventListener('click', () => {
-    const sheet = overlays.openSheet('Song settings', songMenuHtml({ owned: payload.owned, tuning: knownRecordingTuning(payload.recording) }));
+    const sheet = overlays.openSheet('Song settings', songMenuHtml({ owned: payload.owned, tuning: knownRecordingTuning(payload.recording), needsAudio: payload.needs_audio }));
     // The owner's correction of the recording's tuning (PATCH, owner-only on the server too). It
     // changes the transpose a setlist derives, so the page is read again rather than patched up.
     const tuningSel = sheet.querySelector('[data-song-tuning]');
@@ -514,6 +515,24 @@ export function mount(el, payload) {
       } catch (err) {
         if (errEl) errEl.textContent = `Could not save: ${(err && err.message) || 'unknown error'}`;
       }
+    });
+    const attachBtn = sheet.querySelector('[data-attach]');
+    attachBtn?.addEventListener('click', async () => {
+      const file = await chooseAudioFile();
+      if (!file) return;
+      attachBtn.disabled = true;
+      attachBtn.textContent = 'Uploading\u2026';
+      try {
+        await attachAudio(slug, file, postForm);
+      } catch (err) {
+        await alertDialog({ title: 'Not uploaded', body: attachErrorText(err, payload.title) });
+        attachBtn.disabled = false;
+        attachBtn.textContent = 'Upload a recording\u2026';
+        return;
+      }
+      if (!root.isConnected) return; // left the screen while it uploaded
+      overlays.closeAny();
+      route();
     });
     sheet.querySelector('[data-history]').addEventListener('click', () => {
       overlays.closeAny();

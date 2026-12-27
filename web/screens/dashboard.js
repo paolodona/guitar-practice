@@ -88,6 +88,7 @@ import {
 import {
   withAffected, confirmOnce, dialogModel, alertDialog, peopleWord,
 } from '../confirm.js';
+import { attachAudio, attachErrorText, chooseAudioFile } from '../attach-audio.js';
 import { onSetlistChanged, onReconnect } from '../live.js';
 import { noticeView, seenVersionFor, withoutUnseen, liveAction } from '../changed-notice.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
@@ -178,7 +179,8 @@ export function rowHtml(row, number, canEdit, runsTarget = 20) {
         ${gripHtml(canEdit)}
         <span class="d-main"><span class="d-title">${escapeHtml(row.title)}</span><span class="d-artist">${
           escapeHtml(row.artist ?? '')}</span></span>
-        <span class="d-speed"><span class="ui-badge">No recording yet</span></span>
+        <span class="d-speed"><span class="ui-badge">No recording yet</span>${canEdit
+          ? `<button type="button" class="ui-btn d-upload" data-attach aria-label="Upload a recording of ${escapeHtml(row.title)}">Upload</button>` : ''}</span>
         <span class="d-end">${removeButtonHtml(canEdit)}</span>
       </div>`;
   }
@@ -444,6 +446,28 @@ export function removalModel(kind, { title, name, others }) {
       others > 0 ? ` ${others} other ${peopleWord(others)} lose${others === 1 ? 's' : ''} it too.` : ''}`,
     confirmLabel: 'Delete setlist',
   });
+}
+
+/** The owner's Upload on a row with no recording (web/attach-audio.js). */
+function wireAttachAudio(el, payload) {
+  for (const button of el.querySelectorAll('[data-attach]')) {
+    button.addEventListener('click', async () => {
+      const songId = button.closest('[data-song]').dataset.song;
+      const { title } = payload.rows.find((r) => r.slug === songId);
+      const file = await chooseAudioFile();
+      if (!file) return;
+      button.disabled = true;
+      button.dataset.attaching = ''; // holds back a live redraw (attachLive)
+      button.textContent = 'Uploading\u2026';
+      try {
+        await attachAudio(songId, file, postForm);
+      } catch (err) {
+        await alertDialog({ title: 'Not uploaded', body: attachErrorText(err, title) });
+      }
+      // The person may have left, or opened another setlist, while it uploaded.
+      if (button.isConnected) await refresh(el, payload.currentSetlist);
+    });
+  }
 }
 
 /** The owner's per-row remove: one question (with the count when others are in the setlist),
@@ -820,7 +844,7 @@ function attachLive(el) {
     timer = null;
     if (!alive) return;
     const dashboard = wantDashboard;
-    if (el.querySelector('[data-add-song] :disabled, .row.dragging, [data-gig-form]:not([hidden])')) { schedule(dashboard, 1500); return; }
+    if (el.querySelector('[data-add-song] :disabled, [data-attaching], .row.dragging, [data-gig-form]:not([hidden])')) { schedule(dashboard, 1500); return; }
     wantDashboard = false;
     try {
       if (!current || dashboard) {
@@ -971,6 +995,7 @@ function render(el, payload) {
   wireReorder(el, setlists, currentSetlist, canEdit);
   wireGigCard(el, payload, setlists);
   wireRemoveEntry(el, payload);
+  wireAttachAudio(el, payload);
   wireDeleteSetlist(el, payload);
   wireNotice(el, payload);
 

@@ -42,8 +42,9 @@ crash on the song screen, render requests answered 429, an always-visible empty 
    Hosted renders use Opus only where the probe proves the seam sample-exact, FLAC otherwise.
 4. **The new Devices card** ("Move your local library here") and the server-side dashboard.
 5. **GX-100 on real hardware** through the agent (`agent/`): the driver has only run against fakes.
-6. `songs/no-farts-in-the-car` has **no audio file**. It cannot be added in the UI yet (see "Attach
-   audio to an existing song" below); until then, delete and re-add the song with its file.
+6. `songs/no-farts-in-the-car` has **no audio file**. Once this is deployed, press **Upload** on its
+   row (2026-12-27: `POST /songs/{id}/audio`, also in the song screen's ⋯ menu). Try it on a phone
+   too: the file picker has only been driven in headless Chromium.
 7. **The UX unification** (`docs/11-ux-review.md`, commit 3661aec): every screen at phone and laptop
    widths (especially 1366×768 on the practice screen), the song screen crossing 760 px (the
    waveform panel appears), dashboard drag-to-reorder and drag-to-create sections, dialog focus and
@@ -72,12 +73,6 @@ crash on the song screen, render requests answered 429, an always-visible empty 
   no copying between users (2026-12-22).
 
 ## Small follow-ups (no decision needed)
-
-- **Attach audio to an existing song.** `routers/songs.py` accepts audio only when a song is created,
-  and its PATCH has no audio field, so a song with no recording shows only "No recording yet" (the
-  "· Upload" half of docs/11 A was deferred for this). Needs: an owner-only upload route on the song
-  (same blob store and `analyze_after_bind` path as create, and the same `hosted/access.py` checks),
-  then an "Upload" link on that row and in the song screen's ⋯ menu.
 
 - The dashboard's empty state (no setlists at all) shows no Devices link.
 - `GET /auth/me` reports `capabilities.devices` only for a user with a live agent that has reported a

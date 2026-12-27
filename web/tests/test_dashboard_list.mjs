@@ -68,9 +68,7 @@ test('a song with no recording is a plain row with no link and says so', () => {
   const html = rowHtml(na, 3, true);
   assert.match(html, />No recording yet</);
   assert.ok(!/href=/.test(html), 'nothing to open yet');
-  // there is no attach-audio route (routers/songs.py: POST '' creates, PATCH has no audio), and a
-  // member cannot upload at all: the row must not point at an action nobody can take
-  assert.ok(!/[Uu]pload/.test(rowHtml({ ...na, artist: '' }, 3, true)));
+  // a member cannot upload: only the owner's row offers it (test_attach_audio.mjs)
   assert.ok(!/[Uu]pload/.test(rowHtml({ ...na, artist: '' }, 3, false)));
   assert.match(html, /data-remove/, 'the owner can still take it out');
   assert.match(html, /data-grip/, 'and move it in the running order');

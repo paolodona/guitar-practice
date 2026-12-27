@@ -238,7 +238,7 @@ test('song settings: practice history for all; the owner also gets the tuning an
 });
 
 test('song.js saves the tuning as the song\'s own (owner PATCH) and re-reads the page', () => {
-  assert.match(song, /songMenuHtml\(\{ owned: payload\.owned, tuning: knownRecordingTuning\(payload\.recording\) \}\)/);
+  assert.match(song, /songMenuHtml\(\{ owned: payload\.owned, tuning: knownRecordingTuning\(payload\.recording\), needsAudio: payload\.needs_audio \}\)/);
   assert.match(song, /patch\(`\/songs\/\$\{encodeURIComponent\(slug\)\}`, \{ recording_tuning: [^}]*\|\| null \}\)/);
 });
 

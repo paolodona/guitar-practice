@@ -24,17 +24,20 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
 
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from woodshed import sections
 from woodshed.errors import WoodshedError
 from woodshed.tools import locate_tool
 
-from ..db.models import AudioBlob, Song, User, now_iso
+from .. import domain
+from ..db.models import AudioBlob, Section, Song, User, now_iso
 from ..errors import ApiError
 
 CHUNK = 1024 * 1024
+TRIM_S = 1.0  # how far past a new recording's end a section may reach and just be trimmed
 _EXT_BY_FORMAT = {"mp3": "mp3", "flac": "flac", "wav": "wav", "ogg": "ogg", "mov": "m4a",
                   "aiff": "aiff", "matroska": "mka", "asf": "wma", "aac": "aac"}
 
@@ -208,3 +211,102 @@ def ingest_upload(
         return song, blob
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def holds_blob(db: Session, user: User, sha: str) -> bool:
+    """One of this user's live songs already uses these bytes, so they cost no more quota."""
+    return db.exec(select(Song.id).where(
+        Song.owner_id == user.id, Song.blob_sha256 == sha, Song.deleted_at.is_(None),
+    )).first() is not None
+
+
+def bind_blob(
+    db: Session, user: User, staged: tuple[Path, str, int], *, data_dir: Path,
+    probe: Probe, holds_it: bool,
+) -> AudioBlob:
+    """Store already-staged bytes as a blob (the half of `ingest_upload` that does not create
+    a song). The caller owns `staged` and deletes the temp file afterwards."""
+    tmp, sha, size = staged
+    blob = db.get(AudioBlob, sha)
+    used = used_bytes(db, user.id)
+    if not holds_it and used + size > user.upload_quota_bytes:
+        raise ApiError(413, "quota", used=used, quota=user.upload_quota_bytes)
+    info = None
+    if blob is None:
+        try:
+            info = probe(tmp)
+        except NotAudio as exc:
+            raise ApiError(415, "not_audio") from exc
+        except ProbeUnavailable as exc:
+            raise ApiError(503, "audio_check_unavailable") from exc
+    final = blob_path(data_dir, sha)
+    if not final.exists():
+        final.parent.mkdir(parents=True, exist_ok=True)
+        tmp.replace(final)  # same filesystem as <data>/tmp: atomic, and the bytes are untouched
+    if blob is None:
+        assert info is not None
+        blob = AudioBlob(
+            sha256=sha, bytes=size, ext=info.ext, duration_s=info.duration_s,
+            sample_rate=info.sample_rate, channels=info.channels, analysis_state="pending")
+        db.add(blob)
+        db.flush()
+    return blob
+
+
+def _fit_sections(db: Session, song_id: str, duration_s: float | None) -> None:
+    """Make every user's sections fit a recording of `duration_s`, or refuse it (409).
+
+    Sections can exist before the audio does (an import). One past the end would make
+    `sections.validate` refuse every later edit, so an overrun of up to `TRIM_S`, another
+    encoding of the same record, is trimmed; anything more is a different recording."""
+    if not duration_s:
+        return
+    by_user: dict[str, list[Section]] = {}
+    for row in db.exec(select(Section).where(Section.song_id == song_id)):
+        by_user.setdefault(row.user_id, []).append(row)
+    for mine in by_user.values():
+        for row in mine:
+            if duration_s < row.end_s <= duration_s + TRIM_S:
+                row.end_s = duration_s
+                db.add(row)
+        try:
+            sections.validate([domain.section_from_row(r) for r in mine], duration_s)
+        except (WoodshedError, ValueError) as exc:  # ValueError: the model's own start < end
+            raise ApiError(409, "too_short", duration_s=duration_s) from exc
+
+
+def attach_upload(
+    db: Session, user: User, song_id: str, fileobj: BinaryIO, *,
+    data_dir: Path, max_bytes: int, probe: Probe,
+) -> tuple[Song, AudioBlob]:
+    """Give an existing song its recording. The caller has checked that `user` owns the song.
+    Only ever fills an empty place: replacing a recording would move the ground under
+    everybody's sections, so a song that has one answers 409 `has_audio`."""
+    staged = stage_upload(fileobj, data_dir / "tmp", max_bytes)
+    sha = staged[1]
+    try:
+        try:
+            blob = bind_blob(db, user, staged, data_dir=data_dir, probe=probe,
+                             holds_it=holds_blob(db, user, sha))
+        except IntegrityError:  # a concurrent upload of the same bytes inserted the blob row
+            db.rollback()
+            blob = bind_blob(db, user, staged, data_dir=data_dir, probe=probe,
+                             holds_it=holds_blob(db, user, sha))
+        # The condition is in the UPDATE itself: another tab may have filled it, or deleted the
+        # song, while this file was streaming.
+        done = db.exec(update(Song).where(
+            Song.id == song_id, Song.owner_id == user.id, Song.blob_sha256.is_(None),
+            Song.deleted_at.is_(None),
+        ).values(blob_sha256=sha, updated_at=now_iso()))
+        if done.rowcount != 1:
+            raise ApiError(409, "has_audio")
+        _fit_sections(db, song_id, blob.duration_s)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:
+        staged[0].unlink(missing_ok=True)
+    song = db.get(Song, song_id)
+    assert song is not None
+    return song, blob

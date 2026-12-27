@@ -293,7 +293,9 @@ GET    /api/v1/me/storage                             {used_bytes, quota_bytes, 
 GET    /api/v1/songs                                  mine + readable-via-setlist, flag owned
 POST   /api/v1/songs                 multipart(file, title?, artist?, recording_tuning?) -> 201
 POST   /api/v1/songs                 json (metadata only = needs audio)                    -> 201
-POST   /api/v1/songs/{id}/audio      multipart: bind or replace (owner)
+POST   /api/v1/songs/{id}/audio      multipart: bind (owner). A song that has a recording: 409 has_audio
+                                     (no replacing). Shorter than sections already marked: an overrun of
+                                     up to 1 s is trimmed, more is 409 too_short
 GET    /api/v1/songs/{id}?setlist=   today's `_song` payload, per user: my sections + lanes + ancestors,
                                      starting_speed_pct, clean_at_speed, readiness, shift{value,source},
                                      tempo_pct, gain_db, loudness_gain_db, audio_url, proxy_url, peaks_url
