@@ -132,7 +132,6 @@ button.fb-cell { cursor: pointer; }
 .fb-shapes .ui-chip { flex: 1; min-width: 0; padding: 0; }
 .fb-neck--shape { --fret-min: 0px; --string-gap: 50px; }
 .fb-neck--shape .fb-cell span { height: 30px; border-radius: 15px; font-size: 16px; }
-.fb-scales .fb-cell--0 span { color: var(--ink); }
 .fb-scales .fb-cell--now span { outline: 3px solid var(--ink); outline-offset: 1px; }
 .fb-under { display: flex; gap: 10px; padding: 14px 0; }
 .fb-under .ui-btn { flex: 1; min-height: 50px; }

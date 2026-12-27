@@ -64,7 +64,7 @@ export function mount(el, payload) {
         const p = at.get(`${place.string}.${place.fret}`);
         if (!p) return '';
         const root = p.degree === 0;
-        return `<button type="button" ${cellAttrs(p, root ? ' fb-cell--3' : ' fb-cell--0', from)} data-place="${p.string}.${p.fret}" aria-label="${names[p.degree]}${root ? ', root' : ''}, fret ${p.fret}"><span>${pick.degrees ? degrees[p.degree] : names[p.degree]}</span></button>`;
+        return `<button type="button" ${cellAttrs(p, root ? ' fb-cell--3' : ' fb-cell--2', from)} data-place="${p.string}.${p.fret}" aria-label="${names[p.degree]}${root ? ', root' : ''}, fret ${p.fret}"><span>${pick.degrees ? degrees[p.degree] : names[p.degree]}</span></button>`;
       },
     });
   }
