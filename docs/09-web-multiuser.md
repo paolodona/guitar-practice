@@ -1120,6 +1120,16 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
 * **The microphone hears a pitch, not a string**, so the same note elsewhere on the neck also
   passes. Tapping the neck is the alternative and does check the string. An octave out is a hint,
   not a miss. Audio is analysed in the browser and never sent or stored.
+* **Telling a string from a voice** (2026-12-27): a string holds its pitch and a voice glides, so a
+  note counts only once it has held still: 5 frames within 25 cents for the note asked for, 8
+  within 20 for any other. There is no loudness gate to speak of, because an unplugged electric is
+  as quiet as the room; hum and hiss are filtered out first. Measured with sampled guitars over a
+  noisy room and 74 s of recorded speech: at a tenth of a normal level the first version heard 7
+  of 176 notes and this one 147 of 176; speech alone went from 6.5 wrong notes a minute to 0.8, plus 0.8 a
+  minute that pass as the right one. Talk as loud as the guitar still hides notes (about a third).
+* **Home is the neck and Start** (Paolo, 2026-12-27: less on screen). The neck reaches only as far
+  as the stages opened so far; numbers, stages, weak spots and the sweep are behind Stats, and
+  tuning, answer mode, sounds and the mic check behind Settings.
 * **The app does not listen while it is speaking or playing the call**; the clock starts after. A
   note already ringing by then counts, timed from when the call appeared.
 * **The play/pause foot switch or Space** starts a round.

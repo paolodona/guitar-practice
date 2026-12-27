@@ -11,22 +11,55 @@
 
 const LOWEST_HZ = 55; // B standard's low string is 61.7
 const HIGHEST_HZ = 1300; // fret 19 of the high E is 988
-const WINDOW_S = 0.034;
-const SILENCE_RMS = 0.006;
-const UNCLEAR = 0.15; // YIN's threshold: above it there is no one clear pitch
+const WINDOW_S = 0.05;
+const SETTLE_S = 0.03; // for the filters to forget where the buffer began
+const SILENCE_RMS = 0.0003; // only digital silence: an unplugged electric is barely above the room
+const UNCLEAR = 0.22; // YIN's threshold: above it there is no one clear pitch
 const FRAME_MS = 35;
 
+const SURE = { frames: 5, cents: 25 }; // the note being waited for
+const DOUBTFUL = { frames: 8, cents: 20 }; // any other: about 0.3 s, held as still as a string holds
+const GAP = 3; // frames a note may drop out for (talk over it) and still be the same note
+const AGAIN = 1.8; // times louder than it had faded to: struck again
+const RING_MS = 4000;
+const OVERTONES = new Set([12, 19, 24, 28, 31]); // semitones above a string that its ringing can leave
+
+/** One second-order filter over *x*, in place (the usual cookbook forms, Q = 0.707). */
+function filter(x, sampleRate, hz, high) {
+  const w = (2 * Math.PI * hz) / sampleRate;
+  const cos = Math.cos(w);
+  const alpha = Math.sin(w) * Math.SQRT1_2;
+  const a0 = 1 + alpha;
+  const b1 = (high ? -(1 + cos) : 1 - cos) / a0;
+  const b0 = Math.abs(b1) / 2;
+  const a1 = (-2 * cos) / a0;
+  const a2 = (1 - alpha) / a0;
+  let [x1, x2, y1, y2] = [x[0], x[0], high ? 0 : x[0], high ? 0 : x[0]];
+  for (let i = 0; i < x.length; i++) {
+    const y = b0 * (x[i] + x2) + b1 * x1 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = x[i]; y2 = y1; y1 = y;
+    x[i] = y;
+  }
+}
+
 /**
- * YIN pitch detection over the newest samples of *samples*.
+ * YIN pitch detection over the newest samples of *samples*, after removing what is below a guitar
+ * (mains hum, handling) and above its fundamentals (hiss, pick noise, consonants).
  * @returns {{hz: number, rms: number} | null} null for silence or no clear pitch
  */
 export function detect(samples, sampleRate) {
+  const need = Math.ceil((WINDOW_S + SETTLE_S + 1 / LOWEST_HZ) * sampleRate);
+  const x = Float32Array.from(samples.subarray(Math.max(0, samples.length - need)));
+  filter(x, sampleRate, 70, true);
+  filter(x, sampleRate, 70, true);
+  filter(x, sampleRate, 1500, false);
+  filter(x, sampleRate, 1500, false);
   const window = Math.round(WINDOW_S * sampleRate);
-  const longest = Math.min(Math.floor(sampleRate / LOWEST_HZ), samples.length - window);
+  const longest = Math.floor(sampleRate / LOWEST_HZ);
   const shortest = Math.floor(sampleRate / HIGHEST_HZ);
-  const from = samples.length - window - longest;
+  const from = x.length - window - longest;
   let energy = 0;
-  for (let i = 0; i < window; i++) energy += samples[from + longest + i] ** 2;
+  for (let i = 0; i < window; i++) energy += x[from + longest + i] ** 2;
   const rms = Math.sqrt(energy / window);
   if (rms < SILENCE_RMS) return null;
   const d = new Float32Array(longest + 1);
@@ -34,9 +67,9 @@ export function detect(samples, sampleRate) {
   let sum = 0;
   for (let lag = 1; lag <= longest; lag++) {
     let diff = 0;
-    for (let i = from; i < from + window; i++) {
-      const x = samples[i] - samples[i + lag];
-      diff += x * x;
+    for (let i = from; i < from + window; i += 2) { // every other one: nothing is left up there
+      const e = x[i] - x[i + lag];
+      diff += e * e;
     }
     sum += diff;
     d[lag] = sum > 0 ? (diff * lag) / sum : 1;
@@ -55,10 +88,11 @@ export function midiOf(hz) { return 69 + 12 * Math.log2(hz / 440); }
 /**
  * Turns frames into notes: one event per note played, never one for a note still ringing.
  *
- * A note counts once it has held for a few frames, and then only if it is a different pitch from
- * the last one or was struck again. The note being waited for (`expect`) needs 3 frames (about a
- * tenth of a second); any other needs 6, because sliding or lifting off passes through wrong
- * notes that nobody played.
+ * What tells a string from a voice is that a fretted string holds its pitch and a voice glides,
+ * even within one vowel. So a note counts once it has held still for a few frames: loosely and
+ * briefly for the note being waited for (`expect`), strictly for any other, because a wrong
+ * "wrong" costs a miss while a wrong note overheard late costs nothing. Measured in
+ * docs/09-web-multiuser.md.
  */
 export class NoteTracker {
   constructor(onNote) {
@@ -68,34 +102,63 @@ export class NoteTracker {
   }
 
   reset() {
-    this.candidate = null;
-    this.held = 0;
-    this.heardAt = 0;
+    this.drop();
+    this.gap = 0;
     this.sounding = null; // the note last reported, while it still rings
     this.since = 0; // when it was first heard
     this.quietest = 0;
+    this.lastAt = -Infinity; // when it was last heard
+  }
+
+  drop() {
+    this.candidate = null;
+    this.recent = []; // its last few pitches
+    this.heardAt = 0;
+  }
+
+  /** Hear the note now sounding as if it were new: what was heard so far was the app itself. */
+  forgetSound() {
+    this.sounding = null;
+    this.drop();
   }
 
   frame(sound, now) {
-    if (!sound) { this.reset(); return; }
-    const exact = midiOf(sound.hz);
+    const exact = sound ? midiOf(sound.hz) : NaN;
     const note = Math.round(exact);
-    if (Math.abs(exact - note) > 0.4) { this.held = 0; return; }
-    if (note !== this.candidate) { this.candidate = note; this.held = 0; }
-    if (this.held === 0) this.heardAt = now;
-    this.held += 1;
-    if (note === this.sounding) {
-      this.quietest = Math.min(this.quietest, sound.rms);
-      if (sound.rms > this.quietest * 1.8 && sound.rms > SILENCE_RMS * 1.5) { // struck again
-        this.sounding = null;
-        this.held = 1;
-        this.heardAt = now;
-      }
+    if (!(Math.abs(exact - note) <= 0.4)) {
+      this.gap += 1;
+      if (this.gap > GAP) this.drop();
       return;
     }
-    if (this.held < (note === this.expect ? 3 : 6)) return;
+    this.gap = 0;
+    if (this.sounding !== null && now - this.lastAt < RING_MS
+      && OVERTONES.has(note - this.sounding) && sound.rms <= this.quietest * AGAIN) {
+      this.lastAt = now; // the same string, its fundamental gone first
+      this.quietest = Math.min(this.quietest, sound.rms);
+      return;
+    }
+    if (note !== this.candidate) {
+      this.candidate = note;
+      this.recent = [];
+      this.heardAt = now;
+    }
+    this.recent.push(exact);
+    if (this.recent.length > DOUBTFUL.frames) this.recent.shift();
+    if (note === this.sounding && now - this.lastAt < RING_MS) {
+      this.lastAt = now;
+      this.quietest = Math.min(this.quietest, sound.rms);
+      if (sound.rms <= this.quietest * AGAIN) return;
+      this.sounding = null; // struck again
+      this.recent = [exact];
+      this.heardAt = now;
+    }
+    const { frames, cents } = note === this.expect ? SURE : DOUBTFUL;
+    if (this.recent.length < frames) return;
+    const held = this.recent.slice(-frames);
+    if (Math.max(...held) - Math.min(...held) > cents / 100) return;
     this.sounding = note;
     this.since = this.heardAt;
+    this.lastAt = now;
     this.quietest = sound.rms;
     this.onNote(note, this.since);
   }

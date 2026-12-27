@@ -44,34 +44,68 @@ function tracked() {
   return { notes, tracker, play };
 }
 
-await test('the note waited for counts after 3 frames, any other after 6', () => {
+await test('the note waited for counts after 5 frames, any other after 8', () => {
   const { notes, tracker, play } = tracked();
   tracker.expect = 57;
-  play(55, 5); // sliding through
-  play(57, 3);
+  play(55, 7); // sliding through
+  play(57, 5);
   assert.deepEqual(notes.map((n) => n[0]), [57]);
-  play(60, 5);
+  play(60, 7);
   assert.equal(notes.length, 1);
   play(60, 1);
   assert.deepEqual(notes.map((n) => n[0]), [57, 60]);
 });
 
-await test('a ringing note is reported once; struck again, or after silence, it is a new one', () => {
+await test('a voice glides, a string does not: a moving pitch is never a note', () => {
+  const { notes, tracker, play } = tracked();
+  tracker.expect = 57;
+  for (let i = 0; i < 40; i++) play(56.7 + (i % 8) * 0.09, 1);
+  assert.deepEqual(notes, []);
+});
+
+await test('a ringing note is reported once, also when talk covers it; struck again it is a new one', () => {
   const { notes, play } = tracked();
   play(57, 10, 0.1);
   play(57, 10, 0.03);
+  play(null, 6);
+  play(57, 10, 0.02);
   assert.equal(notes.length, 1);
-  play(57, 8, 0.1); // struck again
+  play(57, 9, 0.1);
   assert.equal(notes.length, 2);
-  play(null, 1);
+});
+
+await test('the octave a dying string leaves behind is not a note, a plucked octave is', () => {
+  const { notes, play } = tracked();
+  play(40, 10, 0.1);
+  play(40, 5, 0.03);
+  play(52, 12, 0.02);
+  assert.deepEqual(notes.map((n) => n[0]), [40]);
+  play(52, 8, 0.1);
+  assert.deepEqual(notes.map((n) => n[0]), [40, 52]);
+});
+
+await test('after the app has played the note itself, only what is still sounding later counts', () => {
+  const { notes, tracker, play } = tracked();
+  tracker.expect = 57;
   play(57, 6);
-  assert.equal(notes.length, 3);
+  tracker.forgetSound();
+  play(57, 2);
+  assert.equal(notes.length, 1);
+  assert.equal(tracker.sounding, null);
 });
 
 await test('a note says when it was first heard, not when it was believed', () => {
   const { notes, play } = tracked();
-  play(57, 6);
+  play(57, 8);
   assert.deepEqual(notes, [[57, 35]]);
+});
+
+await test('a faint note is heard, over mains hum and a noisy room', () => {
+  for (let midi = 38; midi <= 83; midi++) {
+    const x = pluck(midi, 48000, [1, 0.7, 0.5, 0.3, 0.2], 0.003);
+    const got = detect(x.map((v, i) => v + 0.001 * Math.sin((2 * Math.PI * 50 * i) / 48000) + 0.001 * noise()), 48000);
+    assert.ok(got && Math.abs(midiOf(got.hz) - midi) < 0.25, `note ${midi}: ${got && midiOf(got.hz)}`);
+  }
 });
 
 await test('no microphone is an error to catch, and stopping lets the microphone go', async () => {

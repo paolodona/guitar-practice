@@ -125,6 +125,14 @@ test('the page is a route, linked from the dashboard title in both its states', 
   assert.match(read('../index.html'), /\/web\/css\/fretboard\.css/);
 });
 
+test('home is the neck and Start: numbers are behind Stats, set-once things behind Settings', () => {
+  const src = read('../screens/fretboard.js');
+  const home = src.slice(src.indexOf('function home()'), src.indexOf('function openSheet'));
+  assert.doesNotMatch(home, /Slowest|Stages<|data-set=|data-mic|fb-key/);
+  assert.match(src, /data-sheet="stats"/);
+  assert.match(src, /data-sheet="settings"/);
+});
+
 test('the microphone is let go on leaving the page and when it goes to the background', () => {
   const src = read('../screens/fretboard.js');
   assert.match(src, /visibilitychange/);
