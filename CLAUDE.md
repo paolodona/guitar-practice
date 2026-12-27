@@ -172,9 +172,12 @@ hear which string made it, and the page must never claim to. Calls keep their **
 whatever the tuning**; a tuning moves only the sound played and listened for. `fretboard.py`
 replays everything (usual times, lit, faded, stage) from `fret_answers`, an append-only ledger
 under the same rules as `reps`. The app must not listen while it is itself calling a note.
-This page and Scales (`#/scales`)
-are also the only places that may assume a fretted instrument: a guitar, or a bass with 4, 5 or 6
-strings (`fretboard.INSTRUMENTS`, one setting for both pages, each learnt separately).
+
+**The neck has four pages** (2026-12-27), one row of tabs (`web/tools.js`): Notes (that trainer),
+Scales, Triads and Finder. They are the only places that may assume a fretted instrument: a guitar,
+or a bass with 4, 5 or 6 strings (`fretboard.INSTRUMENTS`, one setting for all four). Finder
+(`#/finder`) also listens for a pitch, at Paolo's request, but only to write the note down: it never
+says whether it was right.
 
 ## Layering
 

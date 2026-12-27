@@ -91,6 +91,7 @@ import {
 import { onSetlistChanged, onReconnect } from '../live.js';
 import { noticeView, seenVersionFor, withoutUnseen, liveAction } from '../changed-notice.js';
 import { KNOWN_TUNINGS } from '../tuning.js';
+import { TOOLS } from '../tools.js';
 import { escapeHtml, relativeLabel } from '../ui.js';
 
 
@@ -213,8 +214,8 @@ function headHtml() {
       </div>`;
 }
 
-/** The rest of the title: the other things to practise here (screens/fretboard.js, scales.js). */
-const FRETBOARD_LINK = '<nav class="d-logo-other"><a href="#/fretboard">/ Fretboard</a><a href="#/scales">/ Scales</a></nav>';
+/** Beside the title: the neck's four pages (web/tools.js). */
+const TOOL_LINKS = `<nav class="d-logo-other" aria-label="Tools">${TOOLS.map(([page, name]) => `<a href="#/${page}">${name}</a>`).join('')}</nav>`;
 
 /** The ⋯ menu's entries (docs/11 E): one menu on every width. */
 export function menuHtml({ canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user }) {
@@ -776,7 +777,7 @@ function renderEmpty(el) {
   current = null;
   el.innerHTML = `
     <div class="ws-dash ui-page d-empty">
-      <div class="mono d-logo">PRACTICE</div>${FRETBOARD_LINK}
+      <div class="mono d-logo">PRACTICE</div>${TOOL_LINKS}
       <div class="ui-prose">No setlists yet. Create your first one.</div>
       <div data-create-setlist>${createSetlistFormHtml()}</div>
       ${capabilities().capture === true ? `<a href="#/capture" class="ui-btn ui-btn--ghost">
@@ -911,7 +912,7 @@ function render(el, payload) {
   el.innerHTML = `
     <div class="ws-dash ui-page">
       <header class="ui-bar d-bar">
-        <div class="mono d-logo">PRACTICE</div>${FRETBOARD_LINK}
+        <div class="mono d-logo">PRACTICE</div>${TOOL_LINKS}
         <div class="ui-menu-wrap">
           <button type="button" class="ui-more" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false">&#8943;</button>
           <div class="ui-menu d-menu" data-menu-list hidden>${menuHtml({

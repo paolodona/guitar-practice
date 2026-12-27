@@ -1166,3 +1166,23 @@ the chosen one's strings, and the browser draws, plays and listens from those.
   under about 110 Hz filtered away as a phone's microphone does: 44 of 44 notes each, at a tenth of
   a normal level too.
 * The app's own tone for low notes has overtones, because a phone's speaker cannot make a 41 Hz one.
+
+## Finder and Triads (2026-12-27)
+
+Paolo's spreadsheet "The Matrix", as two pages; `design/Tools.mockup.html` is the design. All of it is
+browser code (`web/chords.js`, pure): nothing is sent to the server, and what was last picked
+is kept in this browser (`web/picks.js`), which is also how one page opens another on a scale or chord.
+
+* **Finder** (`#/finder`): a few notes in, the scales that have them all out, commonest first, then
+  the chosen one's chords and three progressions. The first note is **home**, unless three notes
+  are a triad, whose root is; a menu moves it. When several scales fit it offers the two notes, a
+  semitone apart, that split them most evenly. When none does it lists those that miss one note.
+* It **listens** with the trainer's ear, so one note at a time: a strummed chord is not taken apart.
+  A tuning a whole step down still writes E for the open E string, as on the other pages. In
+  a drop tuning the low string is written as it sounds. It stops listening when the app makes a sound.
+* **Triads** (`#/triads`): major, minor, diminished, augmented on any three neighbouring strings, in
+  three inversions, each as low on the neck as it goes, and the keys the chord is in. With the low
+  string dropped the shapes move. Scales does not do that yet: its shapes stay those of standard.
+* Notes are spelled for the scale or chord they are in; only Finder's buttons have fixed names.
+* **Harmonic minor** joined the scales, with three-notes-a-string shapes like the modes.
+* Not built: sevenths, full chord shapes, a triad drill, a key on each song.

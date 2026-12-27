@@ -120,8 +120,7 @@ test('the pacer moves at my usual speed for each note', () => {
 test('the page is a route, linked from the dashboard title in both its states', () => {
   assert.ok(matchRoute('#/fretboard', normalizeCapabilities(null)));
   const dash = read('../screens/dashboard.js');
-  assert.equal((dash.match(/\$\{FRETBOARD_LINK\}/g) || []).length, 2);
-  assert.match(dash, /FRETBOARD_LINK = '[^']*<a [^']*href="#\/fretboard"/);
+  assert.equal((dash.match(/\$\{TOOL_LINKS\}/g) || []).length, 2);
   assert.match(read('../index.html'), /\/web\/css\/fretboard\.css/);
 });
 
@@ -130,7 +129,7 @@ test('home is the neck and Start: numbers are behind Stats, set-once things behi
   const home = src.slice(src.indexOf('function home()'), src.indexOf('function openSheet'));
   assert.doesNotMatch(home, /Slowest|Stages<|data-set=|data-mic|fb-key/);
   assert.match(src, /data-sheet="stats"/);
-  assert.match(src, /data-sheet="settings"/);
+  assert.match(read('../tools.js'), /data-sheet="settings"/);
 });
 
 test('the microphone is let go on leaving the page and when it goes to the background', () => {

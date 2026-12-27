@@ -2,7 +2,7 @@
  * scales.js — where a scale's notes are on a neck, for the Scales page. Pure.
  *
  * A shape is not a stored diagram: it is the scale climbing from one of its notes on the low
- * string, with two notes on each string (pentatonic) or three (the seven modes). Shape 1 starts on
+ * string, with two notes on each string (pentatonic) or three (the seven modes, harmonic minor). Shape 1 starts on
  * the root, shape 2 on the next note of the scale, and so on, for every scale alike.
  */
 
@@ -16,7 +16,7 @@ const scale = (name, group, steps, degrees) => ({
   name, group, steps, degrees: degrees.split(' '), perString: steps.length === 5 ? 2 : 3,
 });
 const PENTATONIC = 'Pentatonic';
-const MODES = 'Modes, three notes a string';
+const MODES = 'Three notes a string';
 const b = FLAT;
 
 /** `steps` are semitones above the root. */
@@ -29,6 +29,7 @@ export const SCALES = {
   lydian: scale('Lydian', MODES, [0, 2, 4, 6, 7, 9, 11], `1 2 3 ${SHARP}4 5 6 7`),
   mixolydian: scale('Mixolydian', MODES, [0, 2, 4, 5, 7, 9, 10], `1 2 3 4 5 6 ${b}7`),
   minor: scale('Natural minor (Aeolian)', MODES, [0, 2, 3, 5, 7, 8, 10], `1 2 ${b}3 4 5 ${b}6 ${b}7`),
+  'harmonic-minor': scale('Harmonic minor', MODES, [0, 2, 3, 5, 7, 8, 11], `1 2 ${b}3 4 5 ${b}6 7`),
   locrian: scale('Locrian', MODES, [0, 1, 3, 5, 6, 8, 10], `1 ${b}2 ${b}3 4 ${b}5 ${b}6 ${b}7`),
 };
 

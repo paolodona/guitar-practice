@@ -3,7 +3,7 @@
  * neck lights up as I get faster. `#/fretboard`; design/Fretboard.mockup.html is the design.
  *
  * Three views in one screen: the neck (home), a round, and the round's result. Home is the neck and
- * Start and nothing else; numbers are behind Stats, and set-once things behind Settings. What I know comes
+ * Start and nothing else; numbers are behind Stats, and set-once things behind the ⋯. What I know comes
  * from the server (`GET /fretboard`, replayed by `woodshed.fretboard`); the round is
  * web/fretboard.js, the ear is web/pitch.js, and this file is the DOM, the sound and the clock.
  *
@@ -21,7 +21,8 @@ import {
 } from '../instrument.js';
 import { cellAttrs, neckHtml, playTone } from '../neck.js';
 import { listen, NoteTracker } from '../pitch.js';
-import { barHtml, escapeHtml } from '../ui.js';
+import { toolBarHtml } from '../tools.js';
+import { escapeHtml } from '../ui.js';
 import {
   comeBack, judge, pacer, patience, pickRound, pool, slowest, sounding, spoken,
 } from '../fretboard.js';
@@ -144,8 +145,7 @@ export function mount(el, payload) {
     return `<b>${p.sharp}</b>, ${stringName(p)}, ${fretName(p)} <span class="ui-sub">${time}</span>`;
   }
 
-  const bar = () => barHtml({ back: '#/', title: 'Learn the fretboard',
-    end: '<button type="button" class="ui-btn ui-btn--ghost" data-sheet="stats">Stats</button><button type="button" class="ui-btn ui-btn--ghost" data-sheet="settings">Settings</button>' });
+  const bar = () => toolBarHtml('fretboard');
 
   const answerText = () => (settings.answer_with === 'mic' ? `Listening, ${state.instruments[state.instrument].toLowerCase()}, ${settings.tuning}` : 'Answering with taps');
 
@@ -161,6 +161,7 @@ export function mount(el, payload) {
       <div class="fb-top">
         <div><div class="fb-big">${here.lit} of ${here.total} lit</div>
           <p class="ui-sub">Stage ${state.stage + 1}, ${here.name.toLowerCase()}</p></div>
+        <button type="button" class="ui-btn ui-btn--ghost fb-stats" data-sheet="stats">Stats</button>
         <div><button type="button" class="ui-btn ui-btn--primary fb-go" data-go="mix">Start</button>
           <button type="button" class="fb-how ui-sub" data-sheet="settings" data-answer-text>${escapeHtml(answerText())}</button></div>
       </div>

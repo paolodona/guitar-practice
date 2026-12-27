@@ -221,10 +221,15 @@ export const ROUTES = [
     loadModule: () => import('./screens/devices.js'),
     loadPayload: async () => ({}),
   },
-  // Learn the fretboard (2026-12-26) and Scales (2026-12-27): about the neck, not a song or a setlist.
-  ...['fretboard', 'scales'].map((page) => ({
+  // The neck's four pages (2026-12-26 on), web/tools.js: about the instrument, not a song or a setlist.
+  ...Object.entries({
+    fretboard: () => import('./screens/fretboard.js'),
+    scales: () => import('./screens/scales.js'),
+    triads: () => import('./screens/triads.js'),
+    finder: () => import('./screens/finder.js'),
+  }).map(([page, loadModule]) => ({
     pattern: new RegExp(`^/${page}$`),
-    loadModule: () => (page === 'scales' ? import('./screens/scales.js') : import('./screens/fretboard.js')),
+    loadModule,
     loadPayload: async () => {
       const [state, settings] = await Promise.all([get('/fretboard'), get('/me/settings')]);
       return { state, settings: settings.fretboard };

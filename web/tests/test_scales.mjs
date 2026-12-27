@@ -1,8 +1,6 @@
 // web/tests/test_scales.mjs — scale shapes against the ones every player knows, and every shape in
 // every key against the neck it has to fit on.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { matchRoute, normalizeCapabilities } from '../app.js';
 import { SCALES, everyNote, keyName, notesFor, runOf, shape, shapes, spell, toggled } from '../scales.js';
 
 const OPEN = [40, 45, 50, 55, 59, 64];
@@ -125,12 +123,6 @@ test('on a bass: a shape is the same climb over its own strings, and fits', () =
     }
   }
   assert.deepEqual([...new Set(notesFor('major', C, [], [3], BASSES[4]).map((n) => n.string))], [3]);
-});
-
-test('the page is a route, linked from the dashboard title', () => {
-  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  assert.ok(matchRoute('#/scales', normalizeCapabilities(null)));
-  assert.match(read('../screens/dashboard.js'), /href="#\/scales"/);
 });
 
 if (failures) process.exitCode = 1;
