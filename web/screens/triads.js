@@ -2,8 +2,7 @@
  * screens/triads.js — where a three-note chord lies: `#/triads`. A root and a kind of chord, on three
  * neighbouring strings, in each of its inversions; design/Tools.mockup.html is the design.
  *
- * With the low string dropped its shapes move, unlike on Scales: a chord with one wrong note is
- * not the chord. Names stay those of the instrument as a whole.
+ * With the low string dropped its shapes move, as on Scales.
  */
 
 import { on } from '../actions.js';
@@ -25,15 +24,13 @@ export function mount(el, payload) {
   if (!TRIADS[pick.type] || !NOTES[pick.root]) Object.assign(pick, { root: 0, type: 'major' });
   let playing = false;
 
-  /** Each string's open note, as if the instrument as a whole were in standard. */
-  const open = () => offsetsOf(kit.state, kit.settings).map((off, i) => kit.state.strings[i].open + off - kit.detune());
   const last = () => kit.state.strings.length - 3;
   const low = () => Math.min(pick.low ?? last(), last());
 
   /** The shapes on show, lowest on the neck first. */
   function shapes() {
     return [0, 1, 2].filter((i) => pick.inversion === null || pick.inversion === i)
-      .map((inversion) => ({ inversion, places: triadAt(pick, low(), inversion, open()) }))
+      .map((inversion) => ({ inversion, places: triadAt(pick, low(), inversion, kit.open()) }))
       .sort((a, b) => a.places[0].fret - b.places[0].fret);
   }
 

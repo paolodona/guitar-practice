@@ -1182,7 +1182,7 @@ is kept in this browser (`web/picks.js`), which is also how one page opens anoth
   a drop tuning the low string is written as it sounds. It stops listening when the app makes a sound.
 * **Triads** (`#/triads`): major, minor, diminished, augmented on any three neighbouring strings, in
   three inversions, each as low on the neck as it goes, and the keys the chord is in. With the low
-  string dropped the shapes move. Scales does not do that yet: its shapes stay those of standard.
+  string dropped the shapes move, there and on Scales (2026-12-27); the trainer's calls stay standard.
 * Notes are spelled for the scale or chord they are in; only Finder's buttons have fixed names.
 * **Harmonic minor** joined the scales, with three-notes-a-string shapes like the modes.
 * Not built: sevenths, full chord shapes, a triad drill, a key on each song.

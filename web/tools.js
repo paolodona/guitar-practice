@@ -47,6 +47,10 @@ export function toolkit(el, payload, { changed, quiet = () => {} }) {
      * odd one out, so ask the highest. */
     detune: () => offsetsOf(kit.state, kit.settings).at(-1),
 
+    /** Each string's open note, as if the instrument as a whole were in standard: only a dropped
+     * string is not where it was, and what is on it moves. */
+    open: () => offsetsOf(kit.state, kit.settings).map((off, i) => kit.state.strings[i].open + off - kit.detune()),
+
     context() {
       audio ??= new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
@@ -124,7 +128,7 @@ export function toolkit(el, payload, { changed, quiet = () => {} }) {
     },
   };
 
-  const settingsHtml = (error = '') => `${fieldsHtml(kit.state, kit.settings)}<div class="ui-err">${escapeHtml(error)}</div>`;
+  const settingsHtml = (error = '') => `${fieldsHtml(kit.state, kit.settings, true)}<div class="ui-err">${escapeHtml(error)}</div>`;
 
   function openSheet() {
     quiet();

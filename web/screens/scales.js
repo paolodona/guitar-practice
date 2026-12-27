@@ -29,11 +29,10 @@ export function mount(el, payload) {
   const kit = toolkit(el, payload, { changed: (another) => retuned(another) });
   const { $ } = kit;
   const pick = remembered();
-  const open = () => kit.state.strings.map((s) => s.open);
   pick.strings = pick.strings.filter((s) => s < kit.state.strings.length);
   let playing = 0; // the timer of the note being played
 
-  const notes = () => notesFor(pick.scale, pick.key, pick.shapes, pick.strings, open());
+  const notes = () => notesFor(pick.scale, pick.key, pick.shapes, pick.strings, kit.open());
 
   const groups = [...new Set(Object.values(SCALES).map((s) => s.group))];
   el.innerHTML = `<div class="fb ui-page fb-scales">${toolBarHtml('scales')}
@@ -94,7 +93,7 @@ export function mount(el, payload) {
   }
 
   function play() {
-    const run = runOf(notes(), open());
+    const run = runOf(notes(), kit.open());
     const next = (i) => {
       if (i === run.length) { stop(); return; }
       sound(run[i]);
@@ -104,8 +103,8 @@ export function mount(el, payload) {
     $('[data-play]').textContent = 'Stop';
   }
 
-  /** Another instrument has other strings; another tuning only sounds different. */
-  function retuned(another) { if (another) change({ strings: [] }); else stop(); }
+  /** Another instrument has other strings; another tuning may have dropped one. */
+  function retuned(another) { change(another ? { strings: [] } : {}); }
 
   function change(to) {
     Object.assign(pick, to);

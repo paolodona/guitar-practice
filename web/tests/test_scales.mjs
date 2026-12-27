@@ -103,6 +103,30 @@ test('chips add up, and all or none of them is All', () => {
 });
 
 const BASSES = { 4: [28, 33, 38, 43], 5: [23, 28, 33, 38, 43], 6: [23, 28, 33, 38, 43, 48] };
+test('with the low string dropped a whole step, only its notes move, two frets up', () => {
+  const drop = [38, 45, 50, 55, 59, 64];
+  const box = shape('minor-pentatonic', A, 1, drop);
+  assert.deepEqual(frets(box), ['7 10', '5 7', '5 7', '5 7', '5 8', '5 8']);
+  assert.ok(everyNote('major', C, drop).some((p) => p.string === 0 && p.fret === 0), 'the open D');
+  // and on a bass with a B below it, where the dropped string is the second
+  for (const open of [drop, [26, 33, 38, 43], [23, 26, 33, 38, 43], [23, 26, 33, 38, 43, 48]]) {
+    for (const [id, s] of Object.entries(SCALES)) {
+      for (let key = 0; key < 12; key++) {
+        for (let n = 1; n <= s.steps.length; n++) {
+          const where = `${open} ${id} ${key} shape ${n}`;
+          const notes = shape(id, key, n, open);
+          for (const p of notes) {
+            assert.ok(p.fret >= 1 && p.fret <= 19, `${where}: fret ${p.fret}`);
+            assert.equal((open[p.string] + p.fret - key + 120) % 12, s.steps[p.degree], where);
+          }
+          const pair = shapes(id, key, [n, (n % s.steps.length) + 1], open).map((p) => p.fret);
+          assert.ok(Math.max(...pair) - Math.min(...pair) <= 11, `${where} and the next: ${pair}`);
+        }
+      }
+    }
+  }
+});
+
 test('on a bass: a shape is the same climb over its own strings, and fits', () => {
   const box = shape('minor-pentatonic', A, 1, BASSES[4]);
   assert.deepEqual(BASSES[4].map((_, s) => box.filter((n) => n.string === s).map((n) => n.fret).join(' ')), ['5 8', '5 7', '5 7', '5 7']);

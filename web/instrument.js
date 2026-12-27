@@ -16,10 +16,12 @@ export function offsetsOf(state, settings) {
   return state.tunings[settings.tuning] ?? state.strings.map(() => 0);
 }
 
-export function tuningText(state, settings) {
+/** *follows*: this page puts a dropped string's notes where they sound; the trainer does not. */
+export function tuningText(state, settings, follows = false) {
   const moved = offsetsOf(state, settings);
   if (moved.every((n) => n === 0)) return 'Notes sound as they are named.';
-  return `Names stay standard. Your open strings sound ${state.strings.map((s, i) => FLAT_NAMES[(s.open + moved[i]) % 12]).join(' ')}.`;
+  const dropped = follows && moved.some((n) => n !== moved.at(-1));
+  return `Names stay standard${dropped ? ', except on the dropped string' : ''}. Your open strings sound ${state.strings.map((s, i) => FLAT_NAMES[(s.open + moved[i]) % 12]).join(' ')}.`;
 }
 
 export function sheetHtml(title, body) {
@@ -28,11 +30,11 @@ export function sheetHtml(title, body) {
       <div class="ui-sheet-body">${body}</div></div></div>`;
 }
 
-export function fieldsHtml(state, settings) {
+export function fieldsHtml(state, settings, follows = false) {
   const option = (value, name, chosen) => `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(name)}</option>`;
   return `<label>Instrument<select class="ui-field" data-set="instrument">${Object.entries(state.instruments).map(([id, name]) => option(id, name, state.instrument)).join('')}</select></label>
       <label>Tuned to<select class="ui-field" data-set="tuning">${Object.keys(state.tunings).map((t) => option(t, t, settings.tuning)).join('')}</select></label>
-      <p class="ui-sub" data-tuning-text>${tuningText(state, settings)}</p>`;
+      <p class="ui-sub" data-tuning-text>${tuningText(state, settings, follows)}</p>`;
 }
 
 /**
