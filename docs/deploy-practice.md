@@ -184,36 +184,40 @@ still works.
   someone signed in as you.
 - Actions logs are public, so the build's output stays on the VPS, in `~/practice-deploy.log`.
 
-### Set it up (once, from the PC)
+### Set it up (once, from a phone or a PC)
 
-SSH must accept connections from anywhere: GitHub's machines have no fixed address. If the Hetzner
-firewall limits port 22 to your IP, open it, with password login off (`PasswordAuthentication no`).
+You need a terminal on the VPS (an SSH app, or the server's console on Hetzner's site) and GitHub in a
+browser. SSH must accept connections from anywhere, because GitHub's machines have no fixed address:
+if the Hetzner firewall limits port 22 to your IP, open it. Password login is best turned off
+(`PasswordAuthentication no`), but only once every device you use has its own key there.
 
-1. **Deploy once with the PC script**, so the VPS has `scripts/vps-deploy.sh`.
-
-2. **Make the key** (PowerShell). It is only for this:
-
-   ```powershell
-   ssh-keygen -t ed25519 -f "$env:USERPROFILE\practice_actions" -C practice-actions -N '""'
-   Get-Content "$env:USERPROFILE\practice_actions.pub"
-   ```
-
-3. **On the VPS**, signed in as the same user the PC script uses. Paste the public key where shown:
+1. **On the VPS**, signed in as the deploy user, install the script and make a key only for this:
 
    ```bash
-   sudo install -o root -g root -m 755 /opt/practice-production/scripts/vps-deploy.sh /usr/local/bin/practice-deploy
-   echo 'restrict,command="/usr/local/bin/practice-deploy" PASTE-THE-PUBLIC-KEY' >> ~/.ssh/authorized_keys
-   cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub     # the server's own key, for step 5
+   cd /opt/practice-production && git fetch origin main
+   git show origin/main:scripts/vps-deploy.sh > /tmp/practice-deploy
+   sudo install -o root -g root -m 755 /tmp/practice-deploy /usr/local/bin/practice-deploy
+   ssh-keygen -t ed25519 -N '' -C practice-actions -f ~/practice_actions
+   printf '\nrestrict,command="/usr/local/bin/practice-deploy" %s\n' "$(cat ~/practice_actions.pub)" >> ~/.ssh/authorized_keys
    ```
 
-4. **Check the lock** (PowerShell). It must answer `practice-deploy: expected a full commit id`, and
-   not open a shell:
+2. **Check the lock.** It must answer `practice-deploy: expected a full commit id`, and not open a
+   shell:
 
-   ```powershell
-   ssh -i "$env:USERPROFILE\practice_actions" -o IdentitiesOnly=yes -o IdentityAgent=none <user>@<host> bash
+   ```bash
+   ssh -i ~/practice_actions -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new localhost bash
    ```
 
-5. **GitHub -> Settings -> Environments -> New environment**, named `production`:
+3. **Show the two values GitHub needs.** The first is the private key: paste it into GitHub and
+   nowhere else.
+
+   ```bash
+   cat ~/practice_actions
+   cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub     # the server's own key
+   ```
+
+4. **GitHub -> Settings -> Environments -> New environment**, named `production` (on a phone, use the
+   browser, with the desktop site if something is missing):
    - **Required reviewers**: you. Leave "Prevent self-review" **off** (you approve your own pushes).
    - **Allow administrators to bypass configured protection rules**: **off**.
    - **Deployment branches and tags** -> Selected -> add `main`.
@@ -221,19 +225,20 @@ firewall limits port 22 to your IP, open it, with password login off (`PasswordA
 
      | Name | Value |
      |---|---|
-     | `DEPLOY_SSH_KEY` | the whole private key: `Get-Content -Raw "$env:USERPROFILE\practice_actions" \| Set-Clipboard` |
-     | `DEPLOY_HOST` | the VPS address, as in `scripts/deploy.local` |
-     | `DEPLOY_USER` | the user, as in `scripts/deploy.local` |
+     | `DEPLOY_SSH_KEY` | the whole private key from step 3, its BEGIN and END lines included |
+     | `DEPLOY_HOST` | the VPS address |
+     | `DEPLOY_USER` | the user you signed in as in step 1 |
      | `DEPLOY_KNOWN_HOSTS` | the VPS address, a space, then the `ssh-ed25519 ...` line from step 3 |
 
-6. **Settings -> Secrets and variables -> Actions -> Variables -> New repository variable**:
+5. **Settings -> Secrets and variables -> Actions -> Variables -> New repository variable**:
    `DEPLOY_ENABLED` = `true`. Until then the workflow only runs the tests.
 
-7. **Try it**: Actions -> Deploy -> Run workflow, then approve. Then delete the key from the PC:
-   `Remove-Item "$env:USERPROFILE\practice_actions*"`. A lost key is replaced, not recovered.
+6. **Try it**: Actions -> Deploy -> Run workflow, then approve. Once it has worked, delete the key
+   files on the VPS: `rm ~/practice_actions ~/practice_actions.pub`. A lost key is replaced, not
+   recovered.
 
 To switch it off, delete the line from `~/.ssh/authorized_keys` on the VPS. A later change to
-`scripts/vps-deploy.sh` does nothing until step 3's `install` line is run again, on purpose.
+`scripts/vps-deploy.sh` does nothing until step 1's first three lines are run again, on purpose.
 
 ## Deploy from the PC
 
