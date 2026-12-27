@@ -250,7 +250,9 @@ class CaptureRunner:
             state.overflowed = True
 
         try:
-            kind, payload = result_queue.get_nowait()
+            # Not get_nowait(): `put` hands over to a feeder thread, so a worker that has just
+            # finished can still have its result on the way.
+            kind, payload = result_queue.get(timeout=0.25)
         except queue.Empty:
             kind, payload = None, None
 

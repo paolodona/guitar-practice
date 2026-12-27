@@ -7,7 +7,8 @@ stacks, using the same pattern (`discorso/docs/deploy.md`):
 - practice is one compose stack on the external Docker network **`proxy`**, service `practice`,
   container `practice-prod-practice-1:8000`. No published ports.
 - **Cloudflare** is in front (proxied, SSL **Full**).
-- **Deploys go from the PC:** `scripts/deploy-production.ps1` runs ruff + pytest, then over SSH does
+- **Deploys go from GitHub Actions**, approved on GitHub ("Deploy from anywhere"), or **from the PC:**
+  `scripts/deploy-production.ps1` runs ruff + pytest, then over SSH does
   `git pull`, `docker compose build`, `up -d`, and checks `/api/v1/health` for the new commit.
 - **Data** lives on the named volume `practice-prod_practice_data` (`/data`: SQLite db, audio,
   `cache/`). The server writes a SQLite snapshot a day to `/opt/practice-backups` (newest 14 kept), and the PC pulls them.
@@ -162,7 +163,79 @@ NPM resolves the container name only once it exists, so save the host after the 
 - [ ] `/api/v1/health` shows `backup.latest`, and a `.db.gz` is in `/opt/practice-backups`
 - [ ] `scripts/pull-backup.ps1 -Install` run on the PC
 
-## Deploy
+## Deploy from anywhere (GitHub Actions)
+
+A push to `main` runs ruff and the tests, then waits. You approve it on GitHub (website or mobile
+app), and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
+workflow, `scripts/vps-deploy.sh` the script on the VPS. A push that only touches docs, designs or
+your own data does not start it; **Actions -> Deploy -> Run workflow** always does. The PC script
+still works.
+
+**Why it is safe on a public repo**
+
+- Only people with write access can push to `main` or start the workflow. It never runs for a pull
+  request, and GitHub gives a pull request from a fork no secrets.
+- The SSH key lives in the `production` environment: only `main`, and only after you approve.
+- On the VPS that key can run one command, `practice-deploy <commit>`: no shell, no port forwarding.
+  It deploys only a commit that is on `main` and not older than the running one. So a leaked key
+  could redeploy `main` and nothing else.
+- What still matters is **who can push to `main`**: that code runs in the container. Keep two-factor
+  sign-in on for GitHub. The approval stops accidents and strangers; it does not protect against
+  someone signed in as you.
+- Actions logs are public, so the build's output stays on the VPS, in `~/practice-deploy.log`.
+
+### Set it up (once, from the PC)
+
+SSH must accept connections from anywhere: GitHub's machines have no fixed address. If the Hetzner
+firewall limits port 22 to your IP, open it, with password login off (`PasswordAuthentication no`).
+
+1. **Deploy once with the PC script**, so the VPS has `scripts/vps-deploy.sh`.
+
+2. **Make the key** (PowerShell). It is only for this:
+
+   ```powershell
+   ssh-keygen -t ed25519 -f "$env:USERPROFILE\practice_actions" -C practice-actions -N '""'
+   Get-Content "$env:USERPROFILE\practice_actions.pub"
+   ```
+
+3. **On the VPS**, signed in as the same user the PC script uses. Paste the public key where shown:
+
+   ```bash
+   sudo install -o root -g root -m 755 /opt/practice-production/scripts/vps-deploy.sh /usr/local/bin/practice-deploy
+   echo 'restrict,command="/usr/local/bin/practice-deploy" PASTE-THE-PUBLIC-KEY' >> ~/.ssh/authorized_keys
+   cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub     # the server's own key, for step 5
+   ```
+
+4. **Check the lock** (PowerShell). It must answer `practice-deploy: expected a full commit id`, and
+   not open a shell:
+
+   ```powershell
+   ssh -i "$env:USERPROFILE\practice_actions" -o IdentitiesOnly=yes -o IdentityAgent=none <user>@<host> bash
+   ```
+
+5. **GitHub -> Settings -> Environments -> New environment**, named `production`:
+   - **Required reviewers**: you. Leave "Prevent self-review" **off** (you approve your own pushes).
+   - **Allow administrators to bypass configured protection rules**: **off**.
+   - **Deployment branches and tags** -> Selected -> add `main`.
+   - **Environment secrets** (here, not under repository secrets):
+
+     | Name | Value |
+     |---|---|
+     | `DEPLOY_SSH_KEY` | the whole private key: `Get-Content -Raw "$env:USERPROFILE\practice_actions" \| Set-Clipboard` |
+     | `DEPLOY_HOST` | the VPS address, as in `scripts/deploy.local` |
+     | `DEPLOY_USER` | the user, as in `scripts/deploy.local` |
+     | `DEPLOY_KNOWN_HOSTS` | the VPS address, a space, then the `ssh-ed25519 ...` line from step 3 |
+
+6. **Settings -> Secrets and variables -> Actions -> Variables -> New repository variable**:
+   `DEPLOY_ENABLED` = `true`. Until then the workflow only runs the tests.
+
+7. **Try it**: Actions -> Deploy -> Run workflow, then approve. Then delete the key from the PC:
+   `Remove-Item "$env:USERPROFILE\practice_actions*"`. A lost key is replaced, not recovered.
+
+To switch it off, delete the line from `~/.ssh/authorized_keys` on the VPS. A later change to
+`scripts/vps-deploy.sh` does nothing until step 3's `install` line is run again, on purpose.
+
+## Deploy from the PC
 
 ```powershell
 scripts/deploy-production.ps1             # ruff + pytest, build and restart on the VPS, verify
@@ -221,4 +294,5 @@ export GIT_REF=$(git rev-parse --short=12 HEAD)
 docker compose -f docker-compose.deploy.yml build && docker compose -f docker-compose.deploy.yml up -d
 ```
 
-Fix forward on `main`, then `git checkout main` on the VPS before the next scripted deploy.
+Fix forward on `main`, then `git checkout main` on the VPS before the next scripted deploy (the
+Actions deploy refuses until you do, so it cannot undo a rollback).

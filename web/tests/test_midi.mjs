@@ -61,13 +61,18 @@ class FakeMidiAccess {
   }
 }
 
+/** Node 21 and later have a `navigator` of their own, with only a getter. */
+function setNavigator(value) {
+  Object.defineProperty(globalThis, 'navigator', { value, configurable: true, writable: true });
+}
+
 function withFakes({ ports = [new FakeInputPort('GX-100 MIDI 1')], config = { midi: {} }, clock = { t: 0 } } = {}) {
   globalThis.fetch = async () => ({
     ok: true,
     async json() { return config; },
   });
   const access = new FakeMidiAccess(ports);
-  globalThis.navigator = { requestMIDIAccess: async () => access };
+  setNavigator({ requestMIDIAccess: async () => access });
   globalThis.performance = { now: () => clock.t };
   return { access, ports, clock };
 }
@@ -239,14 +244,14 @@ await test('L2: no matching port at all -- never reports connected', async () =>
 
 await test('no navigator.requestMIDIAccess at all (Safari) -- attach() resolves, never throws', async () => {
   globalThis.fetch = async () => ({ ok: true, async json() { return { midi: {} }; } });
-  globalThis.navigator = {}; // no requestMIDIAccess property
+  setNavigator({}); // no requestMIDIAccess property
   const detach = await attach();
   assert.equal(typeof detach, 'function');
 });
 
 await test('requestMIDIAccess refused (Firefox permission denial) -- attach() resolves, never throws', async () => {
   globalThis.fetch = async () => ({ ok: true, async json() { return { midi: {} }; } });
-  globalThis.navigator = { requestMIDIAccess: async () => { throw new Error('permission denied'); } };
+  setNavigator({ requestMIDIAccess: async () => { throw new Error('permission denied'); } });
   const detach = await attach();
   assert.equal(typeof detach, 'function');
 });
@@ -255,7 +260,7 @@ await test('GET /api/config failing degrades to ACTIONS\' own CC defaults, match
   globalThis.fetch = async () => ({ ok: false, status: 500, statusText: 'error', async json() { return {}; } });
   const port = new FakeInputPort('Any Pedal');
   const access = new FakeMidiAccess([port]);
-  globalThis.navigator = { requestMIDIAccess: async () => access };
+  setNavigator({ requestMIDIAccess: async () => access });
   globalThis.performance = { now: () => 0 };
   const seen = [];
   const unsub = onAction('play_pause', () => seen.push(1));

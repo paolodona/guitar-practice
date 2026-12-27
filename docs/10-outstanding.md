@@ -12,7 +12,8 @@ State when this was written: `practice.rambass.com` is live at commit `77688e0` 
 ./scripts/deploy-production.ps1
 ```
 
-It refuses unpushed commits and uncommitted changes, **except** under `songs/`, `setlists/` and
+Or, once set up, by approving the GitHub Actions run (docs/deploy-practice.md, "Deploy from
+anywhere"). The script refuses unpushed commits and uncommitted changes, **except** under `songs/`, `setlists/` and
 `practice/` (Paolo's own data, kept out of the image by `.dockerignore`). It runs ruff and the
 tests, pulls and rebuilds on the VPS over SSH, then waits for `/api/v1/health` to report the new
 commit **and `ok: true`**. Do not pipe it through `Select-Object -First N`: that ends the
@@ -91,11 +92,10 @@ crash on the song screen, render requests answered 429, an always-visible empty 
 
 ## Facts that are not obvious from the code
 
-- **Tests that fail in a Claude cloud container (Linux) and are not about your change** (seen
-  2026-12-27, before and after unrelated work): the tempo tests in `test_analyze.py` and
-  `test_cli.py` (17; librosa/numba crashes there) and `test_midi.mjs` (that container's Node 22 has a
-  read-only `navigator`). Now and then one test in `test_capture_runner.py` or a capture test in
-  `test_server.py` fails, and passes when run again.
+- **Tempo tests that crash in a Claude cloud container** (`test_analyze.py`, `test_cli.py`): a bad
+  numba cache in that container's `.venv`, not the code or the locked versions (found 2026-12-27; a
+  clean environment passes). Delete the `*.nbi` and `*.nbc` files under
+  `.venv/lib/python3.12/site-packages/librosa`.
 - **How the ear was measured** (`web/pitch.js`, numbers in docs/09): every note of a FluidR3 GM
   program (guitars 25 to 28 from D2 up, basses 32 to 35 from B0 up) rendered dry with fluidsynth, 1.4 s
   apart at 48 kHz, scaled to a peak of 0.15 or 0.015 with noise under it; speech from pocketsphinx's test
