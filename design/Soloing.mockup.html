@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soloing: chord notes and song keys</title>
+<meta name="claude:search" content="A clickable mockup of two additions to a music practice app, on two working phone screens. One lights the notes of the chord you are playing over inside a guitar scale shape. The other gives a song a key, so the neck opens over the practice loop while it keeps playing. Similar to a scale trainer or fretboard diagram.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="../web/tokens.css">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#070B0A;color:var(--ink);font:16px/1.5 Archivo,'Helvetica Neue',Arial,sans-serif}
+main{max-width:940px;margin:0 auto;padding:28px 0 48px;display:grid;gap:44px}
+header,.say,footer{padding:0 16px}
+h1{margin:0;font-size:36px;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+h2{margin:0;font-size:23px;line-height:1.2}
+p{max-width:60ch;margin:8px 0 0;color:var(--ink-2)}
+b{color:var(--ink)}
+section{display:grid;gap:16px;align-content:start}
+iframe{display:block;width:100%;height:800px;border:0;background:var(--ground)}
+nav{display:flex;gap:6px;margin-top:12px}
+nav button{flex:1;min-height:44px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink-2);font:500 15px Archivo,sans-serif;cursor:pointer}
+nav button:hover{color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px}
+ul{margin:10px 0 0;padding:0 0 0 18px;color:var(--ink-2);max-width:68ch}
+li{margin-top:8px}
+@media(min-width:840px){
+main{grid-template-columns:392px 392px;justify-content:space-between;padding:44px 24px}
+header,footer{grid-column:1/-1;padding:0}
+.say{padding:0;min-height:150px}
+section{align-content:start}
+iframe{border:1px solid var(--line);border-radius:26px}
+h1{font-size:46px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Land on the chord, over your own songs</h1>
+<p>Both phones work: tap them. Sound is on. The song is made up, and soft chords stand in for the recording.</p></header>
+<section><div class="say"><h2>1. Scales lights the chord’s notes</h2>
+<p>Tap <b>G</b>, then <b>A</b>. The shape stays where it is and the notes to land on move. <b>Pentatonic</b> fades the scale’s other two notes, but never one that is in the chord.</p></div>
+<iframe src="Soloing.phone.html#scales" title="Mockup of the Scales page"></iframe></section>
+<section><div class="say"><h2>2. A song has a key</h2>
+<p>Press play, then tap chords and positions, or close the neck. The loop keeps going.</p>
+<nav aria-label="Screens on this phone"><button type="button" data-s="settings">Set the key</button><button type="button" data-s="practice">Practice</button><button type="button" data-s="neck">Neck</button></nav></div>
+<iframe id="two" src="Soloing.phone.html#neck" title="Mockup of a song's key and the neck over practice"></iframe></section>
+<footer><h2>What I decided, for you to overrule</h2>
+<ul>
+<li><b>The neck opens on top of Practice</b> and does not send you to Scales. Leaving the practice screen would stop the loop.</li>
+<li><b>You tap the chord.</b> The app doesn’t know the song’s chords and doesn’t guess them.</li>
+<li><b>Filled means in the chord,</b> and the brightest is the chord’s root. When the key’s own root isn’t in the chord it keeps an orange outline, so you don’t lose home.</li>
+<li><b>The chord buttons move up, under the neck.</b> On Scales, tapping one still plays it. Over a loop it is silent.</li>
+<li><b>The key follows your transpose and your guitar’s tuning.</b> Try both under Set the key.</li>
+<li><b>One key per song,</b> set by whoever owns the song. A solo in another key would need a key on its section, which is not drawn here.</li>
+<li><b>No key, no Neck button.</b> A song without one looks as it does today. With one, everybody who shares the song gets the button, singers too.</li>
+</ul></footer>
+</main>
+<script>
+{
+  const two = document.getElementById('two');
+  for (const b of document.querySelectorAll('[data-s]')) b.addEventListener('click', () => { two.src = two.src.replace(/#.*/, `#${b.dataset.s}`); });
+}
+</script>
+</body>
+</html>

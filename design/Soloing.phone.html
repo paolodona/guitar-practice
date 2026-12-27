@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soloing: the phone</title>
+<meta name="claude:search" content="The working phone screens inside the Soloing mockup: guitar scale shapes on a drawn neck with a chord's notes lit, and a practice screen with the neck over a playing loop.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/ui.css">
+<link rel="stylesheet" href="../web/css/practice.css">
+<link rel="stylesheet" href="../web/css/song.css">
+<link rel="stylesheet" href="../web/css/fretboard.css">
+<style>
+/* The neck, the scale maths and the components are the app's own files; only what is new is here. */
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 Archivo,'Helvetica Neue',Arial,sans-serif;overflow-x:clip}
+button{font-family:inherit}
+:focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px}
+.fb.ui-page{padding:12px 12px 20px}
+.fb .ui-bar{gap:4px}
+.fb-shapes{padding:8px 0}.fb-strings{padding-top:0}
+/* the notes' four looks: chord root, chord 3rd and 5th, the scale's other notes, the scale's root when it is not in the chord */
+.n-other span{background:var(--sunken);color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--ink-4)}
+.n-home span{background:var(--sunken);color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.n-faint span{opacity:.32}
+.n-over{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:48px;font-size:15px;color:var(--ink-2)}
+.n-over b{color:var(--ink)}
+.n-over i{display:inline-block;min-width:28px;padding:0 7px;margin-right:4px;border-radius:12px;background:var(--accent-dim);color:#fff;font-style:normal;font-weight:600;text-align:center}
+.n-over i.r{background:var(--accent);color:var(--ground)}
+.n-over a{margin-left:auto;color:var(--accent)}
+.fb-under{padding:12px 0 0}
+.fb-under .ui-btn{padding:0 6px}
+.fb-under [aria-pressed=true]{border-color:var(--accent);background:var(--accent-tint);color:var(--on-tint)}
+.n-panel{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;padding:6px 12px 0}
+.n-panel .fb-neck{--fret-min:32px}
+.n-panel .fb-turn{display:none}
+.n-key{margin:10px 0 0;font-size:14.5px;line-height:1.4;color:var(--ink-2)}
+.n-key b{color:var(--ink)}
+.n-tools{display:flex;gap:10px;padding:12px 0}
+.n-tools .ui-btn{flex:1}
+.n-tools [aria-pressed=true]{border-color:var(--accent);background:var(--accent-tint);color:var(--on-tint)}
+.n-loop{position:sticky;bottom:0;z-index:3;display:grid;grid-template-columns:56px 1fr 48px 62px 48px;gap:8px;align-items:center;margin:auto -12px 0;padding:10px 12px 12px;background:var(--surface);border-top:1px solid var(--line)}
+.n-loop::before{content:'';position:absolute;left:0;top:-1px;height:3px;width:calc(var(--at,0)*100%);background:var(--accent)}
+.n-loop button{height:50px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--ink);font-size:20px;cursor:pointer}
+.n-loop [data-play]{background:var(--accent);border-color:var(--accent);color:var(--ground)}
+.n-loop div{line-height:1.25;font-size:15px;font-weight:600}
+.n-loop small{display:block;font-size:13px;font-weight:400;color:var(--ink-2)}
+.n-loop output{font-size:20px;font-weight:700;text-align:center;color:var(--accent);font-variant-numeric:tabular-nums}
+.n-open{flex:none;height:44px;padding:0 12px;border:1px solid var(--accent-dim);border-radius:8px;background:var(--accent-tint);color:var(--on-tint);font-size:15px;font-weight:600;cursor:pointer}
+.p-wave i{position:absolute;bottom:50%;transform:translateY(50%);width:3px;border-radius:2px;background:var(--recessive)}
+.p-wave i.on{background:var(--accent)}
+.p-foot svg{fill:currentColor}
+.n-set .ui-inline{margin-top:8px}
+.n-set .s-lrow{display:block}
+.n-set .s-lrow+.s-lrow{padding-top:14px}
+.n-set small{display:block}
+.n-set a{color:var(--accent)}
+.n-set output{flex:none;width:56px;text-align:center;font-size:22px;font-weight:700;color:var(--accent)}
+.n-song{padding:12px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { chordsOf, scaleTitle, TRIADS, tonesOf } from '../web/chords.js';
+import { cellAttrs, neckHtml, playTone } from '../web/neck.js';
+import { keyName, notesFor, runOf, SCALES, spell, toggled } from '../web/scales.js';
+
+const app = document.getElementById('app');
+const $ = (q) => app.querySelector(q);
+const mod = (n) => ((n % 12) + 12) % 12;
+const STRINGS = [['E', 40], ['A', 45], ['D', 50], ['G', 55], ['B', 59], ['E', 64]].map(([short, open]) => ({ short, open }));
+const TOOLS = ['Notes', 'Scales', 'Triads', 'Finder'];
+const TUNINGS = { 0: 'E standard', '-1': 'E♭ standard', '-2': 'D standard' };
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+const chip = (what, value, on, label, name) => `<button type="button" class="ui-chip" data-${what}="${value}" aria-pressed="${on}" aria-label="${name}">${label}</button>`;
+const option = (value, label, on) => `<option value="${value}"${on ? ' selected' : ''}>${label}</option>`;
+
+/* ---- step 1: which of a scale's notes to land on ---- */
+
+/** A scale's degrees that are not in the pentatonic inside it, or null when it holds none. */
+function outside(id) {
+  const { steps } = SCALES[id];
+  if (steps.length !== 7) return null;
+  const five = ['minor-pentatonic', 'major-pentatonic'].map((p) => SCALES[p].steps).find((p) => p.every((s) => steps.includes(s)));
+  return five ? steps.flatMap((s, i) => (five.includes(s) ? [] : [i])) : null;
+}
+
+const newView = (more) => ({ key: 11, scale: 'minor', shapes: [1], strings: [], chord: null, core: false, degrees: false, ...more });
+const chords = (v) => chordsOf(v.scale, v.key);
+const lit = (v) => chords(v).find((c) => c.root === v.chord) ?? chords(v).find((c) => c.root === v.key) ?? chords(v)[0];
+
+const rowsHtml = (v) => `<div class="fb-shapes" role="group" aria-label="Positions">${SCALES[v.scale].steps.map((_, i) => chip('shape', i + 1, v.shapes.includes(i + 1), i + 1, `Position ${i + 1}`)).join('')}${chip('shape', 'all', !v.shapes.length, 'All', 'All positions')}</div>
+  <div class="fb-shapes fb-strings" role="group" aria-label="Strings">${STRINGS.map((s, i) => chip('string', i, v.strings.includes(i), s.short, `String ${6 - i}`)).join('')}${chip('string', 'all', !v.strings.length, 'All', 'All strings')}</div>`;
+
+const viewNotes = (v) => notesFor(v.scale, v.key, v.shapes, v.strings);
+
+function neck(v) {
+  const names = spell(v.scale, v.key);
+  const chord = lit(v);
+  const tones = tonesOf(chord);
+  const out = v.core ? outside(v.scale) ?? [] : [];
+  const shown = viewNotes(v);
+  const at = new Map(shown.map((p) => [`${p.string}.${p.fret}`, p]));
+  const frets = shown.map((p) => p.fret);
+  const some = v.shapes.length > 0;
+  const from = some ? Math.max(0, Math.min(...frets) - 1) : 0;
+  return neckHtml({
+    strings: STRINGS, cls: some ? 'fb-neck--shape' : '', from, to: some ? Math.max(...frets) + 1 : 19,
+    off: v.strings.length ? STRINGS.map((_, i) => i).filter((i) => !v.strings.includes(i)) : [],
+    cell(place) {
+      const p = at.get(`${place.string}.${place.fret}`);
+      if (!p) return '';
+      const tone = tones.indexOf(mod(v.key + SCALES[v.scale].steps[p.degree]));
+      const look = tone === 0 ? 'fb-cell--3' : tone > 0 ? 'fb-cell--2' : p.degree === 0 ? 'n-home' : `n-other${out.includes(p.degree) ? ' n-faint' : ''}`;
+      return `<button type="button" ${cellAttrs(p, ` ${look}`, from)} data-place="${p.string}.${p.fret}" aria-label="${names[p.degree]}, ${tone < 0 ? 'not in the chord' : ['root', '3rd', '5th'][tone]}, fret ${p.fret}"><span>${v.degrees ? SCALES[v.scale].degrees[p.degree] : names[p.degree]}</span></button>`;
+    },
+  });
+}
+
+function chordsHtml(v) {
+  const on = lit(v);
+  const names = spell(v.scale, v.key); // the scale's own spelling, so that it reads as the dots do
+  const [r, third, fifth] = tonesOf(on).map((t) => names[SCALES[v.scale].steps.indexOf(mod(t - v.key))]);
+  return `<div class="n-over" aria-live="polite"><span>Over <b>${on.name}</b></span><span><i class="r">${r}</i>root</span><span><i>${third}</i>3rd</span><span><i>${fifth}</i>5th</span></div>
+    <div class="fb-chords">${chords(v).map((c) => `<button type="button" data-chord="${c.root}" aria-pressed="${c === on || c.root === on.root}"${c.root === on.root ? ' class="fb-now"' : ''}>${c.name}<small>${c.numeral}</small></button>`).join('')}</div>`;
+}
+
+const togglesHtml = (v) => `<button type="button" class="ui-btn" data-degrees>${v.degrees ? 'Show names' : 'Show degrees'}</button>${outside(v.scale) ? `<button type="button" class="ui-btn" data-core aria-pressed="${v.core}">Pentatonic</button>` : ''}`;
+
+/* ---- sound ---- */
+let audio = null;
+let out = null;
+function context() {
+  audio ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+function strum(chord, up = 0) {
+  const ctx = context();
+  if (!out) { out = ctx.createGain(); out.gain.value = 0.45; out.connect(ctx.destination); }
+  const mixed = { get currentTime() { return ctx.currentTime; }, createGain: () => ctx.createGain(), createOscillator: () => ctx.createOscillator(), destination: out };
+  TRIADS[chord.type].tones.forEach((t) => playTone(mixed, 48 + mod(chord.root + up) + t));
+}
+let walking = 0;
+function light(place) {
+  for (const c of app.querySelectorAll('.fb-cell--now')) c.classList.remove('fb-cell--now');
+  $(`[data-place="${place}"]`)?.classList.add('fb-cell--now');
+}
+function stopWalk() {
+  clearTimeout(walking); walking = 0; light('');
+  if ($('[data-walk]')) $('[data-walk]').textContent = 'Play';
+}
+function walk(v) {
+  const run = runOf(viewNotes(v));
+  const next = (i) => {
+    if (i === run.length) { stopWalk(); return; }
+    playTone(context(), STRINGS[run[i].string].open + run[i].fret);
+    light(`${run[i].string}.${run[i].fret}`);
+    walking = setTimeout(next, 380, i + 1);
+  };
+  next(0);
+  $('[data-walk]').textContent = 'Stop';
+}
+
+/* ---- step 2: a song that knows its key ---- */
+const song = { key: 11, scale: 'minor', shift: 0, tuning: 0, speed: 70, reps: 2, playing: false, at: 0 };
+const solo = newView({ shapes: [1, 2], strings: [3, 4, 5], chord: 7 });
+const scales = newView();
+const known = () => song.key !== null;
+/** Where the hand goes: what sounds, less what the guitar is already tuned down by. */
+const handKey = () => mod(song.key + song.shift - song.tuning);
+const LOOP_S = 8; // four chords, two seconds each
+
+function keyLine() {
+  const sounds = scaleTitle(song.scale, mod(song.key + song.shift));
+  const plays = scaleTitle(song.scale, handKey());
+  const moved = song.shift ? `, moved ${signed(song.shift)} from ${scaleTitle(song.scale, song.key)}` : '';
+  return `Sounds in <b>${sounds}</b>${moved}.${song.tuning ? ` Your guitar is in ${TUNINGS[song.tuning].split(' ')[0]}, so play <b>${plays}</b> shapes.` : ''}`;
+}
+
+const playIcon = () => (song.playing ? '❚❚' : '▶');
+const screens = {
+  scales: () => `<div class="fb ui-page fb-scales"><header class="ui-bar"><a class="ui-back" href="#scales" aria-label="Back">‹</a>
+    <nav class="fb-tabs">${TOOLS.map((t) => `<a class="ui-chip"${t === 'Scales' ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav><span class="ui-more" style="display:grid;place-items:center">⋯</span></header>
+    <div class="fb-pick"><select class="ui-field" id="key" data-pick="key" aria-label="Key">${Array.from({ length: 12 }, (_, k) => option(k, keyName(scales.scale, k), k === scales.key)).join('')}</select>
+      <select class="ui-field" id="scale" data-pick="scale" aria-label="Scale">${Object.entries(SCALES).map(([id, s]) => option(id, s.name, id === scales.scale)).join('')}</select></div>
+    ${rowsHtml(scales)}${neck(scales)}${chordsHtml(scales)}
+    <div class="fb-under"><button type="button" class="ui-btn ui-btn--primary" data-walk>Play</button>${togglesHtml(scales)}</div></div>`,
+
+  neck() {
+    solo.key = handKey(); solo.scale = song.scale;
+    solo.shapes = solo.shapes.filter((n) => n <= SCALES[solo.scale].steps.length);
+    return `<div class="n-panel fb-scales"><header class="p-bar"><button type="button" class="p-bar-back" data-go="practice" aria-label="Close the neck">‹</button>
+      <div class="p-bar-title"><span class="p-bar-name">Neck</span><span class="p-bar-sub">Slow one in B · Solo</span></div></header>
+      <p class="n-key">${keyLine()}</p>
+      ${rowsHtml(solo)}${neck(solo)}${chordsHtml(solo)}<div class="n-tools">${togglesHtml(solo)}</div>
+      <div class="n-loop"><button type="button" data-play aria-label="Play or stop the loop">${playIcon()}</button><div>Solo<small data-reps>Rep ${song.reps + 1} of 5</small></div>
+        <button type="button" data-speed="-5" aria-label="Slower">−</button><output>${song.speed}%</output><button type="button" data-speed="5" aria-label="Faster">+</button></div></div>`;
+  },
+
+  practice: () => `<div class="ws-practice-stage"><div class="p-main"><div class="p-bar"><button type="button" class="p-bar-back" data-go="settings" aria-label="Back to the song">‹</button>
+    <div class="p-bar-title"><span class="p-bar-name">Solo</span><span class="p-bar-sub">Slow one in B · <b>${song.playing ? 'Playing' : 'Stopped'}</b></span></div>
+    ${known() ? '<button type="button" class="n-open" data-go="neck">Neck</button>' : ''}<span class="p-bar-more">⚙</span></div>
+    <div class="p-hero"><div class="p-stat" data-speed-cell><div class="lbl">Speed</div><div class="num p-big">${song.speed}%</div><div class="p-stat-sub">target 100%</div></div>
+      <div class="p-stat p-stat--reps"><div class="lbl">Reps</div><div class="num" data-reps-val>${song.reps}</div><div class="p-stat-sub">of 5 to move up</div></div></div>
+    <div class="p-wave">${Array.from({ length: 60 }, (_, i) => `<i style="left:${(i / 60) * 100}%;height:${18 + 60 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31))}%"></i>`).join('')}</div>
+    <div class="p-foot">${[['play_pause', song.playing ? 'Pause' : 'Play', 'data-play', song.playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4l13 8-13 8z'], ['speed_down', 'Slower', 'data-speed="-5"', 'M5 11h14v2H5z'], ['speed_up', 'Faster', 'data-speed="5"', 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z'], ['prev_section', 'Previous', '', 'M18 5v14l-10-7zM6 5h2v14H6z'], ['restart_section', 'Restart', '', 'M12 5a7 7 0 1 1-7 7h2a5 5 0 1 0 5-5v3L7 6l5-4z'], ['next_section', 'Next', '', 'M6 5v14l10-7zM16 5h2v14h-2z'], ['retract_rep', 'Undo rep', '', 'M9 5v4h5a5 5 0 0 1 0 10H8v-2h6a3 3 0 0 0 0-6H9v4L3 10z']]
+    .map(([id, label, act, d]) => `<button type="button" class="chip" data-chip="${id}" ${act}><span class="chip__label">${label}</span><span class="chip__icon"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></span></button>`).join('')}</div></div></div>`,
+
+  settings: () => `<div class="n-song"><header class="ui-bar"><span class="ui-back" style="display:grid;place-items:center">‹</span><div class="ui-title"><div class="ui-title-name">Slow one in B</div><div class="ui-title-sub">Example song</div></div><span class="ui-more" style="display:grid;place-items:center">⋯</span></header></div>
+    <div class="ui-sheet-back"><div class="ui-sheet"><div class="ui-sheet-head">Song settings</div><div class="ui-sheet-body n-set">
+      <div class="s-lrow"><span class="s-lrow-text"><b>Key of the recording</b><small>As it sounds on the record. Practice then has a Neck button.</small></span>
+        <div class="ui-inline"><select class="ui-field" id="skey" data-song="key" aria-label="Key">${option('', 'Not set', !known())}${Array.from({ length: 12 }, (_, k) => option(k, keyName(song.scale, k), k === song.key)).join('')}</select>
+        <select class="ui-field" id="sscale" data-song="scale" aria-label="Scale"${known() ? '' : ' disabled'}>${Object.entries(SCALES).map(([id, s]) => option(id, s.name, id === song.scale)).join('')}</select></div>
+        <small class="ui-sub" style="margin-top:8px">Not sure? Play a few notes into <span style="color:var(--accent)">Finder</span>.</small></div>
+      <div class="s-lrow"><span class="s-lrow-text"><b>Try it with</b><small>These two already exist elsewhere in the app. They are here so you can see what they do to the key.</small></span>
+        <div class="ui-inline"><span style="flex:1">Transpose</span><button type="button" class="ui-btn" data-shift="-1" aria-label="Down a semitone">−</button><output>${signed(song.shift)}</output><button type="button" class="ui-btn" data-shift="1" aria-label="Up a semitone">+</button></div>
+        <div class="ui-inline"><span style="flex:1">My guitar</span><select class="ui-field" id="stuning" data-song="tuning" aria-label="My guitar's tuning" style="flex:0 0 170px">${[0, -1, -2].map((t) => option(t, TUNINGS[t], t === song.tuning)).join('')}</select></div></div>
+      ${known() ? `<p class="n-key" style="margin:0">${keyLine()}</p>` : ''}
+      <button type="button" class="ui-btn ui-btn--primary s-big" data-go="practice">Practise the solo</button></div></div></div>`,
+};
+
+let screen = 'scales';
+function draw() {
+  stopWalk();
+  const { activeElement: was } = document;
+  const back = was?.id ? `#${was.id}` : ['shape', 'string', 'chord', 'speed', 'shift', 'play', 'core', 'degrees'].filter((k) => was?.dataset && k in was.dataset).map((k) => `[data-${k}${was.dataset[k] ? `="${was.dataset[k]}"` : ''}]`)[0];
+  const side = $('.fb-neck')?.scrollLeft ?? 0;
+  app.innerHTML = screens[screen]();
+  if ($('.fb-neck')) $('.fb-neck').scrollLeft = side;
+  if (back) $(back)?.focus({ preventScroll: true });
+  progress();
+}
+function show(name) { screen = screens[name] ? name : 'scales'; if (screen === 'neck' && !known()) screen = 'settings'; draw(); scrollTo(0, 0); }
+
+/* The loop: soft chords standing in for the recording. It lives outside the screens, so opening the neck never stops it. */
+let ticking = 0;
+let beat = -1;
+function progress() {
+  $('.n-loop')?.style.setProperty('--at', song.at);
+  app.querySelectorAll('.p-wave i').forEach((b, i) => b.classList.toggle('on', i / 60 < song.at));
+}
+function tick() {
+  song.at += (0.05 * song.speed) / 100 / LOOP_S;
+  if (song.at >= 1) {
+    song.at = 0; song.reps = (song.reps + 1) % 5; beat = -1;
+    if ($('[data-reps]')) $('[data-reps]').textContent = `Rep ${song.reps + 1} of 5`;
+    if ($('[data-reps-val]')) $('[data-reps-val]').textContent = song.reps;
+  }
+  const now = Math.floor(song.at * 4);
+  if (now !== beat && known()) {
+    beat = now;
+    const all = chordsOf(song.scale, song.key);
+    strum(all[[0, 5, 6, 0][now] % all.length], song.shift);
+  }
+  progress();
+}
+function playLoop() {
+  song.playing = !song.playing;
+  clearInterval(ticking);
+  if (song.playing) { context(); beat = -1; ticking = setInterval(tick, 50); }
+}
+
+app.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  const v = screen === 'neck' ? solo : scales;
+  if (d.go) { show(d.go); return; }
+  if (d.place) {
+    const [s, f] = d.place.split('.').map(Number);
+    stopWalk(); playTone(context(), STRINGS[s].open + f + (screen === 'neck' ? song.tuning : 0)); light(d.place); return;
+  }
+  if ('walk' in d) { if (walking) stopWalk(); else walk(v); return; }
+  if ('play' in d) playLoop();
+  else if (d.speed) song.speed = Math.min(150, Math.max(25, song.speed + Number(d.speed)));
+  else if (d.shift) song.shift = Math.min(6, Math.max(-6, song.shift + Number(d.shift)));
+  else if ('degrees' in d) v.degrees = !v.degrees;
+  else if ('core' in d) v.core = !v.core;
+  else if (d.chord) { v.chord = Number(d.chord); if (screen === 'scales') strum(lit(v)); }
+  else if (d.shape) v.shapes = d.shape === 'all' ? [] : toggled(v.shapes, Number(d.shape), SCALES[v.scale].steps.length);
+  else if (d.string) v.strings = d.string === 'all' ? [] : toggled(v.strings, Number(d.string), 6);
+  else return;
+  draw();
+});
+app.addEventListener('change', (ev) => {
+  const { pick, song: s } = ev.target.dataset;
+  const { value } = ev.target;
+  if (pick) {
+    scales[pick] = pick === 'key' ? Number(value) : value;
+    scales.chord = null;
+    scales.shapes = scales.shapes.filter((n) => n <= SCALES[scales.scale].steps.length);
+  } else if (s) { song[s] = s === 'scale' ? value : value === '' ? null : Number(value); solo.chord = null; }
+  draw();
+});
+addEventListener('hashchange', () => show(location.hash.slice(1)));
+show(location.hash.slice(1));
+</script>
+</body>
+</html>
