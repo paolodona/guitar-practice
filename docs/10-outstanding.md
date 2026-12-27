@@ -49,9 +49,11 @@ crash on the song screen, render requests answered 429, an always-visible empty 
    waveform panel appears), dashboard drag-to-reorder and drag-to-create sections, dialog focus and
    Escape, the wizard's Back button hidden on step 1, double-click rename opening the edit form.
 
-8. **Learn the fretboard** (docs/09, 2026-12-26). Tested with synthetic plucks in Chromium only. Try a
-   real guitar on a real phone (iOS Safari and Android Chrome): low strings, quiet unplugged
-   playing, the spoken call, and that the call itself is never taken for an answer.
+8. **The neck's four pages** (Notes, Scales, Triads, Finder; end of docs/09, 2026-12-27). Driven in
+   headless Chromium with synthetic plucks, never with a real instrument, phone or loudspeaker. Try a
+   real guitar and a real bass on a real phone (iOS Safari and Android Chrome): low strings, quiet
+   unplugged playing, talk in the room, the spoken call, that the call itself is never taken for an
+   answer, and that Finder writes down what was played.
 
 ## Decisions waiting on Paolo
 
@@ -94,6 +96,17 @@ crash on the song screen, render requests answered 429, an always-visible empty 
 
 ## Facts that are not obvious from the code
 
+- **Tests that fail in a Claude cloud container (Linux) and are not about your change** (seen
+  2026-12-27, before and after unrelated work): the tempo tests in `test_analyze.py` and
+  `test_cli.py` (17; librosa/numba crashes there) and `test_midi.mjs` (that container's Node 22 has a
+  read-only `navigator`). Now and then one test in `test_capture_runner.py` or a capture test in
+  `test_server.py` fails, and passes when run again.
+- **How the ear was measured** (`web/pitch.js`, numbers in docs/09): every note of a FluidR3 GM
+  program (guitars 25 to 28 from D2 up, basses 32 to 35 from B0 up) rendered dry with fluidsynth, 1.4 s
+  apart at 48 kHz, scaled to a peak of 0.15 or 0.015 with noise under it; speech from pocketsphinx's test
+  recordings. Each is fed to `detect` and `NoteTracker` frame by frame, counting notes found, wrong
+  ones, and how late. The scripts were scratch and are not kept. Measure again before changing the
+  thresholds.
 - **One uvicorn worker is load-bearing**: the live hub, job queue and rate limiters are in process.
 - The render queue's per-user cap (4) is **per class**: waiting renders and speculative
   (warm/plan-ahead) ones are counted apart (`jobs.py`), so guesses cannot get a wanted render a 429.

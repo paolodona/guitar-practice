@@ -1129,7 +1129,8 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
   minute that pass as the right one. Talk as loud as the guitar still hides notes (about a third).
 * **Home is the neck and Start** (Paolo, 2026-12-27: less on screen). The neck reaches only as far
   as the stages opened so far; numbers, stages, weak spots and the sweep are behind Stats, and
-  tuning, answer mode, sounds and the mic check behind Settings. The neck always runs across the
+  tuning, answer mode, sounds and the mic check behind the ⋯. The tab is called Notes, because
+  "Fretboard" does not fit four tabs on a phone; the address stays `#/fretboard`. The neck always runs across the
   screen: upright, a phone scrolls along it; held sideways it shows the whole neck without scrolling.
 * **The app does not listen while it is speaking or playing the call**; the clock starts after. A
   note already ringing by then counts, timed from when the call appeared.
@@ -1139,7 +1140,7 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
 ## Scales (2026-12-27)
 
 `#/scales`, beside the trainer in the dashboard's title. Key, scale (minor and major pentatonic, the
-seven modes), and positions: 1 to 5 with two notes a string, 1 to 7 with three. Positions add up
+seven modes, harmonic minor), and positions: 1 to 5 with two notes a string, 1 to 7 with three. Positions add up
 (1 and 2 together, placed side by side) and so do strings (G and D alone, along the neck); in each
 row All, or nothing picked, is every one, and All positions is the whole neck.
 Roots are filled; the notes read as names or as degrees; Play (or the play/pause foot switch) walks
@@ -1147,12 +1148,14 @@ what is shown up and down, in the trainer's tuning.
 
 `web/scales.js` computes every shape by climbing the scale from one of its notes on the low string;
 no diagram is stored. **Shape 1 starts on the root of the chosen scale**, so A major pentatonic's
-shape 1 is the box many books call shape 2 of its relative minor. The server knows nothing about this page:
+shape 1 is the box many books call shape 2 of its relative minor. In a drop tuning the dropped
+string's notes move to where they sound. Below the neck are the scale's chords, each a way into
+Triads. The server knows nothing about this page:
 the last choice is kept in the browser.
 
-## Guitar or bass (2026-12-28)
+## Guitar or bass (2026-12-27)
 
-One setting, `settings.fretboard.instrument`, for the trainer and Scales: guitar, or a bass with 4
+One setting, `settings.fretboard.instrument`, for all four of the neck's pages: guitar, or a bass with 4
 (EADG), 5 (BEADG) or 6 (BEADGC) strings. The necks are `fretboard.INSTRUMENTS`; the server sends
 the chosen one's strings, and the browser draws, plays and listens from those.
 
@@ -1185,4 +1188,8 @@ is kept in this browser (`web/picks.js`), which is also how one page opens anoth
   string dropped the shapes move, there and on Scales (2026-12-27); the trainer's calls stay standard.
 * Notes are spelled for the scale or chord they are in; only Finder's buttons have fixed names.
 * **Harmonic minor** joined the scales, with three-notes-a-string shapes like the modes.
-* Not built: sevenths, full chord shapes, a triad drill, a key on each song.
+* The four pages share `web/tools.js`: the tabs, and for all but the trainer the settings sheet, the
+  sound and the chord buttons.
+* Not built, waiting until Paolo misses them: sevenths and full open or barre shapes (the tab then
+  becomes Chords), a "find this triad" drill, and a key on each song, so that a song opens its scale
+  and chords moved with its transpose.
