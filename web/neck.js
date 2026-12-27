@@ -13,13 +13,13 @@ export function cellAttrs(p, cls = '', from = 0) {
   return `class="fb-cell${p.fret ? '' : ' fb-cell--open'}${cls}" style="--s:${p.string};--f:${p.fret - from}"`;
 }
 
-/** Frets *from* to *to*; `cell({string, fret})` draws a place, or returns '' for an empty one. */
-export function neckHtml({ cls = '', from = 0, to, cell }) {
+/** Frets *from* to *to*, the strings in *off* faint; `cell({string, fret})` draws a place, or returns '' for an empty one. */
+export function neckHtml({ cls = '', from = 0, to, cell, off = [] }) {
   const frets = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const labels = frets.map((f) => `<div class="fb-fret${MARKED.has(f) ? ' fb-fret--marked' : ''}" style="--f:${f - from}">${f}</div>`).join('');
-  const names = SHORT.map((n, s) => `<div class="fb-string" style="--s:${s}">${n}</div>`).join('');
+  const names = SHORT.map((n, s) => `<div class="fb-string${off.includes(s) ? ' fb-off' : ''}" style="--s:${s}">${n}</div>`).join('');
   const cells = SHORT.map((_, string) => frets.map((fret) => cell({ string, fret })
-    || `<div ${cellAttrs({ string, fret }, '', from)}></div>`).join('')).join('');
+    || `<div ${cellAttrs({ string, fret }, off.includes(string) ? ' fb-off' : '', from)}></div>`).join('')).join('');
   const turn = frets.length > 8 && !/--flat/.test(cls)
     ? '<p class="fb-turn ui-sub">Swipe along the neck, or turn the phone to see all of it.</p>' : '';
   return `<div class="fb-neck ${cls}" style="--frets:${frets.length}">${names}${labels}${cells}</div>${turn}`;

@@ -78,5 +78,49 @@ export function everyNote(id, key) {
   }))).filter((p) => p.degree >= 0);
 }
 
-/** Up and back down, the top note once. */
-export function runOf(notes) { return [...notes, ...notes.slice(0, -1).reverse()]; }
+/**
+ * Shapes *ns* together, each place once. A shape repeats every 12 frets, so each is put where they
+ * sit closest together (4 and 5 of A minor pentatonic at frets 12 to 17, not 12 and 3); among
+ * equals, without open strings, then lowest.
+ */
+export function shapes(id, key, ns) {
+  let sets = [[]];
+  for (const n of ns) {
+    const at = shape(id, key, n);
+    const places = [-12, 0, 12].map((up) => at.map((p) => ({ ...p, fret: p.fret + up })))
+      .filter((notes) => notes.every((p) => p.fret >= 0 && p.fret <= LAST_FRET));
+    sets = sets.flatMap((set) => places.map((notes) => [...set, ...notes]));
+  }
+  const cost = (set) => {
+    const frets = set.map((p) => p.fret);
+    const low = Math.min(...frets);
+    return (Math.max(...frets) - low) * 1000 + (low === 0 ? 100 : low);
+  };
+  const best = sets.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+  return [...new Map(best.map((p) => [`${p.string}.${p.fret}`, p])).values()];
+}
+
+/** What to show: the shapes and strings picked, where an empty list means all of them. */
+export function notesFor(id, key, ns, strings) {
+  const all = ns.length ? shapes(id, key, ns) : everyNote(id, key);
+  return strings.length ? all.filter((p) => strings.includes(p.string)) : all;
+}
+
+/** Tap one of *count* things: added, or taken away again. All of them, or none, is "all": []. */
+export function toggled(list, item, count) {
+  const next = list.includes(item) ? list.filter((x) => x !== item) : [...list, item].sort((x, y) => x - y);
+  return next.length === count ? [] : next;
+}
+
+/** The notes as one climb and back down: each pitch once, at the place nearest the last one, so
+ * it goes along a string for as long as there are notes there. */
+export function runOf(notes) {
+  const pitch = (p) => OPEN[p.string] + p.fret;
+  const up = [];
+  for (const at of [...new Set(notes.map(pitch))].sort((x, y) => x - y)) {
+    const last = up.at(-1);
+    const far = (p) => (last ? Math.abs(p.fret - last.fret) + 2 * Math.abs(p.string - last.string) : p.fret);
+    up.push(notes.filter((p) => pitch(p) === at).reduce((x, y) => (far(y) < far(x) ? y : x)));
+  }
+  return [...up, ...up.slice(0, -1).reverse()];
+}

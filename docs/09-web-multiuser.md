@@ -1139,9 +1139,11 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
 ## Scales (2026-12-27)
 
 `#/scales`, beside the trainer in the dashboard's title. Key, scale (minor and major pentatonic, the
-seven modes), and a shape: 1 to 5 with two notes a string, 1 to 7 with three, or the whole neck.
+seven modes), and positions: 1 to 5 with two notes a string, 1 to 7 with three. Positions add up
+(1 and 2 together, placed side by side) and so do strings (G and D alone, along the neck); in each
+row All, or nothing picked, is every one, and All positions is the whole neck.
 Roots are filled; the notes read as names or as degrees; Play (or the play/pause foot switch) walks
-the shape up and down, in the trainer's tuning.
+what is shown up and down, in the trainer's tuning.
 
 `web/scales.js` computes every shape by climbing the scale from one of its notes on the low string;
 no diagram is stored. **Shape 1 starts on the root of the chosen scale**, so A major pentatonic's

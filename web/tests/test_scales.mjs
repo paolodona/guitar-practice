@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchRoute, normalizeCapabilities } from '../app.js';
-import { OPEN, SCALES, everyNote, keyName, runOf, shape, spell } from '../scales.js';
+import { OPEN, SCALES, everyNote, keyName, notesFor, runOf, shape, shapes, spell, toggled } from '../scales.js';
 
 let failures = 0;
 function test(name, fn) {
@@ -69,6 +69,38 @@ test('the whole neck has every scale note, and a run goes up and back without re
   const run = runOf(shape('minor-pentatonic', A, 1));
   assert.equal(run.length, 23);
   assert.deepEqual(run[0], run[22]);
+});
+
+test('positions together sit side by side, wherever the numbering wraps', () => {
+  const span = (notes) => [Math.min(...notes.map((n) => n.fret)), Math.max(...notes.map((n) => n.fret))];
+  assert.deepEqual(span(shapes('minor-pentatonic', A, [1, 2])), [5, 10]);
+  assert.deepEqual(span(shapes('minor-pentatonic', A, [4, 5])), [12, 17]);
+  assert.equal(shapes('minor-pentatonic', A, [1, 2]).length, 18); // they share one note a string
+  for (const [id, s] of Object.entries(SCALES)) {
+    for (let key = 0; key < 12; key++) {
+      for (let n = 1; n <= s.steps.length; n++) {
+        const [low, high] = span(shapes(id, key, [n, (n % s.steps.length) + 1]));
+        assert.ok(low >= 0 && high <= 19 && high - low <= 9, `${id} ${key} ${n}: ${low} to ${high}`);
+      }
+      assert.ok(shapes(id, key, s.steps.map((_, i) => i + 1)).length, `${id} ${key}: all fit`);
+    }
+  }
+});
+
+test('two strings, along the whole neck, played along each string', () => {
+  const notes = notesFor('minor-pentatonic', A, [], [2, 3]);
+  assert.deepEqual([...new Set(notes.map((n) => n.string))], [2, 3]);
+  const run = runOf(notes);
+  const up = run.slice(0, (run.length + 1) / 2);
+  assert.deepEqual([up[0].string, up[0].fret, up.at(-1).string], [2, 0, 3]);
+  assert.equal(up.filter((n, i) => i && n.string !== up[i - 1].string).length, 1, 'changes string once');
+});
+
+test('chips add up, and all or none of them is All', () => {
+  assert.deepEqual(toggled([], 3, 6), [3]);
+  assert.deepEqual(toggled([3], 2, 6), [2, 3]);
+  assert.deepEqual(toggled([2], 2, 6), []);
+  assert.deepEqual(toggled([1, 2, 3, 4], 5, 5), []);
 });
 
 test('the page is a route, linked from the dashboard title', () => {

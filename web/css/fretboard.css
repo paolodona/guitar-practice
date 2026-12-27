@@ -35,11 +35,11 @@
 .fb-cell {
   --thick: calc(3.4px - var(--s) * .45px);
   grid-column: calc(var(--f) + 2); grid-row: calc(6 - var(--s));
-  display: grid; place-items: center; padding: 0; border: 0; border-right: 1px solid var(--line);
-  background: linear-gradient(var(--recessive), var(--recessive)) center / 100% var(--thick) no-repeat;
+  display: grid; place-items: center; padding: 0; border: 0; border-right: 2px solid var(--fret, var(--ink-4));
+  background: linear-gradient(var(--string, var(--recessive)), var(--string, var(--recessive))) center / 100% var(--thick) no-repeat;
 }
 button.fb-cell { cursor: pointer; }
-.fb-cell--open { border-right: 3px solid var(--ink-2); }
+.fb-cell--open { border-right: 4px solid var(--ink-2); }
 .fb-cell span {
   display: grid; place-items: center; width: min(100% - 6px, 46px); height: 26px; border-radius: 13px;
   font-size: 14px; font-weight: 600; background: var(--sunken); color: var(--ink-3);
@@ -114,7 +114,7 @@ button.fb-cell { cursor: pointer; }
 .fb-round--tap .fb-said { min-height: 30px; margin-top: 4px; }
 .fb-round--tap .fb-neck { --string-gap: min(44px, 6.4vh); }
 .fb-neck--play .fb-cell span { background: none; color: transparent; }
-.fb-neck--play .fb-cell { opacity: .4; }
+.fb-neck--play .fb-cell { opacity: .65; }
 .fb-neck--play .fb-cell--on { opacity: 1; background-image: linear-gradient(var(--accent), var(--accent)); }
 .fb-neck--play .fb-cell--answer { opacity: 1; }
 .fb-neck--play .fb-cell--wrong { opacity: 1; }
@@ -130,7 +130,11 @@ button.fb-cell { cursor: pointer; }
 .fb-pick { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; padding-top: 14px; }
 .fb-shapes { display: flex; gap: 4px; padding: 10px 0; }
 .fb-shapes .ui-chip { flex: 1; min-width: 0; padding: 0; }
-.fb-neck--shape { --fret-min: 0px; --string-gap: 50px; }
+.fb-neck--shape { --fret-min: 36px; }
+.fb-scales .fb-neck { --string-gap: 40px; }
+.fb-off { --string: var(--line); }
+.fb-string.fb-off { color: var(--ink-4); }
+.fb-strings { padding-top: 0; }
 .fb-neck--shape .fb-cell span { height: 30px; border-radius: 15px; font-size: 16px; }
 .fb-scales .fb-cell--now span { outline: 3px solid var(--ink); outline-offset: 1px; }
 .fb-under { display: flex; gap: 10px; padding: 14px 0; }
@@ -152,7 +156,7 @@ button.fb-cell { cursor: pointer; }
 @media (orientation: landscape) and (max-height: 500px) {
   .fb-turn { display: none; }
   .fb { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
-  .fb-neck, .fb-round--tap .fb-neck { --fret-min: 0px; --string-gap: clamp(22px, 7.6vh, 40px); }
+  .fb-neck, .fb-scales .fb-neck, .fb-round--tap .fb-neck { --fret-min: 0px; --string-gap: clamp(22px, 7.6vh, 40px); }
   .fb-neck--flat { --string-gap: 20px; }
   .fb-cell span, .fb-neck--shape .fb-cell span { height: min(26px, 6.8vh); font-size: 14px; }
   .fb .ui-bar { padding-bottom: 4px; }
@@ -165,10 +169,11 @@ button.fb-cell { cursor: pointer; }
   .fb-go { width: 150px; min-height: 44px; }
   .fb-about { min-height: 0; padding-top: 4px; }
 
-  .fb-scales { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) 120px; gap: 0 12px; }
-  .fb-scales .ui-bar { grid-column: 1 / -1; }
-  .fb-pick { padding: 6px 0; }
-  .fb-shapes { grid-column: 2 / -1; padding: 6px 0; }
+  .fb-scales { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 4fr) 120px; gap: 0 12px; }
+  .fb-scales .ui-bar { border: 0; }
+  .fb-pick { grid-column: 2 / -1; padding: 0; }
+  .fb-shapes { grid-column: 1 / 2; padding: 6px 0; }
+  .fb-strings { grid-column: 2 / -1; margin-left: 4px; padding-left: 12px; box-shadow: inset 1px 0 var(--line); }
   .fb-scales [data-neck] { grid-column: 1 / 3; }
   .fb-under { flex-direction: column; justify-content: center; padding: 0; }
   .fb-under .ui-btn { flex: none; }
@@ -203,7 +208,7 @@ button.fb-cell { cursor: pointer; }
   .fb-figures b { font-size: 52px; }
   .fb-pick { grid-template-columns: 100px 300px; }
   .fb-shapes { max-width: 520px; }
-  .fb-neck--shape { --string-gap: 54px; }
+  .fb-scales .fb-neck { --string-gap: 50px; }
   .fb-under .ui-btn { flex: none; min-width: 160px; }
   .fb-actions .ui-btn { flex: none; min-width: 200px; }
 }
