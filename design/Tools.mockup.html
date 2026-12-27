@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finder and Chords</title>
+<meta name="claude:search" content="A clickable mockup of two music theory tools for guitar and bass, with the plan beside it. Enter a few notes and the finder lists the scales that hold them, their chords and common progressions. A chords page shows triads and their inversions on a drawn neck. Similar to a scale finder, chord finder or key finder.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/ui.css">
+<link rel="stylesheet" href="../web/css/fretboard.css">
+<style>
+/* The neck, the scale maths and the components are the app's own files; only what is new is here. */
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:#070B0A;color:var(--ink);font:16px/1.5 Archivo,'Helvetica Neue',Arial,sans-serif;overflow-x:clip}
+button{font-family:inherit}
+:focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px}
+.page{display:grid;gap:40px;max-width:1160px;margin:0 auto}
+.phone{background:var(--ground);min-height:760px}
+.phone .ui-page{min-height:0;padding:14px 12px 24px;max-width:none}
+.t-tabs{display:flex;flex:1;gap:2px}
+.t-tabs .ui-chip{flex:1;padding:0 2px}
+.fb .ui-bar{gap:4px}
+.f-in{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding-top:14px}
+.f-in button{height:46px;border-radius:8px;border:1px solid var(--line);background:var(--sunken);color:var(--ink-2);font-size:17px;font-weight:600;cursor:pointer}
+.f-in [aria-pressed=true]{background:var(--accent-dim);border-color:var(--accent-dim);color:#fff}
+.f-in .home{background:var(--accent);border-color:var(--accent);color:var(--ground)}
+.f-row{display:flex;align-items:center;gap:8px;padding-top:10px}
+.f-row .ui-btn{flex:1}
+.f-row select{flex:2}
+.fb .f-head{margin:22px 0 0;font-size:22px;font-weight:700;line-height:1.2}
+.f-tell{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;color:var(--ink-2);font-size:15px}
+.f-tell .ui-btn{min-width:48px;padding:0 10px}
+.f-list{margin-top:14px;border-top:1px solid var(--line)}
+.f-scale{border-bottom:1px solid var(--line)}
+.f-scale>button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:54px;padding:0;border:0;background:none;color:var(--ink);font-size:17px;font-weight:600;text-align:left;cursor:pointer}
+.f-notes{display:flex;gap:7px;color:var(--ink-3);font-weight:500;font-size:15px}
+.f-notes b{color:var(--accent);font-weight:600}
+.f-open{padding:0 0 16px}
+.f-chords{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.f-chords button{min-height:56px;padding:4px 2px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px;font-weight:600;line-height:1.25;cursor:pointer}
+.f-chords small{display:block;color:var(--ink-3);font-size:13px;font-weight:500}
+.f-chords .has{border-color:var(--accent)}
+.f-chords .now,.f-prog .now{background:var(--accent);color:var(--ground)}
+.f-chords .now small{color:var(--ground)}
+.f-said{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;color:var(--ink-2);font-size:15px}
+.f-prog{display:flex;align-items:center;width:100%;gap:4px;min-height:46px;padding:0;border:0;border-top:1px solid var(--hairline);background:none;color:var(--ink);font-size:15px;cursor:pointer;text-align:left}
+.f-prog i{width:7.6em;color:var(--ink-3);font-style:normal}
+.f-prog span{padding:2px 7px;border-radius:6px;font-weight:600}
+.f-prog em{margin-left:auto;color:var(--accent);font-style:normal}
+.f-go{width:100%;margin-top:12px}
+.fb .lbl2{margin:18px 0 8px;font-size:15px;font-weight:600}
+.c-inv{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;color:var(--ink-3);font-size:14px}
+.plan{padding:0 16px 48px}
+.plan h1{margin:0;font-size:34px;line-height:1.06;letter-spacing:-.02em;text-wrap:balance}
+.plan h2{margin:36px 0 10px;font-size:20px;line-height:1.2}
+.plan p{max-width:62ch;margin:10px 0 0;color:var(--ink-2)}
+.plan ul{margin:0;padding:0;list-style:none}
+.plan li{display:grid;grid-template-columns:104px 1fr;gap:12px;padding:12px 0;border-top:1px solid var(--line);color:var(--ink-2)}
+.plan li b{color:var(--ink)}
+.plan li strong{color:var(--accent);font-weight:600}
+@media (min-width:1000px){
+.page{grid-template-columns:400px 1fr;gap:64px;padding:40px 24px}
+.phone{border:1px solid var(--line);border-radius:28px;overflow:hidden;align-self:start}
+.plan{padding:16px 0 0}
+.plan h1{font-size:46px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<main class="phone" id="app" aria-label="The mockup"></main>
+<article class="plan">
+<h1>Four tools, one neck, and a way from each to the next</h1>
+<p>The screen here works: tap notes, scales and chords. It opens on your own example, E G B. Sound is on.</p>
+<h2>What each tool answers</h2>
+<ul>
+<li><b>Notes</b><span>Where is this note? Today’s fretboard trainer, unchanged, under a shorter name.</span></li>
+<li><b>Scales</b><span>Where does this scale lie? Today’s page, plus a row with <strong>the chords in the scale</strong>.</span></li>
+<li><b>Chords</b><span>Where does this chord lie? New. Triads on any three neighbouring strings, in all three inversions, and <strong>the scales each chord belongs to</strong>.</span></li>
+<li><b>Finder</b><span>What goes with these notes? New. It ends in a link: <strong>this scale in Scales, this chord in Chords</strong>.</span></li>
+</ul>
+<p>Practice stays the home page, because that is where the songs are. The four share one row of tabs, and one instrument and tuning.</p>
+<h2>What comes from The Matrix</h2>
+<ul>
+<li><b>Kept</b><span>The first note you enter is home. (If three notes spell a chord, its root is: B E G is still Em.) Every scale from home that holds all your notes, with its chords. Your three progressions. Your triad shapes.</span></li>
+<li><b>Changed</b><span>You can move home to another note. Notes are spelled for the key: E major has G♯m, where the sheet has Abm. 7m5b is written dim.</span></li>
+<li><b>Added</b><span>Pentatonics and harmonic minor. The notes that would settle it when several scales fit. If nothing fits, the scales that miss by one note. First and second inversions, and triads on D G B.</span></li>
+</ul>
+<h2>Listening</h2>
+<p>Finder would use the trainer’s ear, so you play the notes <b>one at a time</b>. It can’t pick the notes out of a strummed chord. This preview can’t use a microphone at all.</p>
+<h2>Order to build</h2>
+<ul>
+<li><b>First</b><span>Finder, the tabs, and the chord row in Scales.</span></li>
+<li><b>Second</b><span>Chords, with triads: major, minor, diminished, augmented.</span></li>
+<li><b>Later, if you miss them</b><span>Sevenths. A “find this triad” drill in the style of the trainer. A key on each song, so a song opens its scale and chords, moved with your transpose.</span></li>
+</ul>
+</article>
+</div>
+<script type="module">
+import { cellAttrs, neckHtml, playTone } from '../web/neck.js';
+import { everyNote, keyName, SCALES, shapes, spell } from '../web/scales.js';
+
+SCALES['harmonic-minor'] = { name: 'Harmonic minor', group: 'Modes, three notes a string', steps: [0, 2, 3, 5, 7, 8, 11], degrees: ['1', '2', '♭3', '4', '5', '♭6', '7'], perString: 3 };
+const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+// commonest first, so the likeliest answer is on top
+const ORDER = ['major', 'minor', 'major-pentatonic', 'minor-pentatonic', 'mixolydian', 'dorian', 'harmonic-minor', 'lydian', 'phrygian', 'locrian'];
+const SHORT = { major: 'major', minor: 'minor', 'major-pentatonic': 'major pentatonic', 'minor-pentatonic': 'minor pentatonic', mixolydian: 'Mixolydian', dorian: 'Dorian', 'harmonic-minor': 'harmonic minor', lydian: 'Lydian', phrygian: 'Phrygian', locrian: 'Locrian' };
+const TYPES = {
+  major: { name: 'Major', tones: [0, 4, 7], suffix: '', by: 'major', degrees: ['1', '3', '5'] },
+  minor: { name: 'Minor', tones: [0, 3, 7], suffix: 'm', by: 'minor', degrees: ['1', '♭3', '5'] },
+  dim: { name: 'Diminished', tones: [0, 3, 6], suffix: 'dim', by: 'locrian', degrees: ['1', '♭3', '♭5'] },
+  aug: { name: 'Augmented', tones: [0, 4, 8], suffix: 'aug', by: 'major', degrees: ['1', '3', '♯5'] },
+};
+const PROGRESSIONS = [[1, 4, 5], [1, 5, 6, 4], [2, 5, 1]];
+const STRINGS = ['E', 'A', 'D', 'G', 'B', 'e'].map((short, i) => ({ short, open: [40, 45, 50, 55, 59, 64][i] }));
+const INVERSIONS = ['Root position', '1st inversion', '2nd inversion'];
+const mod = (n) => ((n % 12) + 12) % 12;
+
+const chordName = (c) => keyName(TYPES[c.type].by, c.root) + TYPES[c.type].suffix;
+const chordTones = (c) => TYPES[c.type].tones.map((t) => mod(c.root + t));
+function chordNotes(c) {
+  const s = spell(TYPES[c.type].by, c.root);
+  return [s[0], s[2], c.type === 'aug' ? (s[4].endsWith('♭') ? s[4].slice(0, -1) : `${s[4]}♯`) : s[4]];
+}
+const typeOf = (root, set) => Object.keys(TYPES).find((type) => TYPES[type].tones.every((t) => set.has(mod(root + t))));
+function chordsOf(id, key) {
+  const { steps } = SCALES[id];
+  const names = spell(id, key);
+  const out = [];
+  steps.forEach((step, i) => {
+    const root = mod(key + step);
+    const set = steps.length === 7 ? new Set([0, 2, 4].map((n) => mod(key + steps[(i + n) % 7]))) : new Set(steps.map((s) => mod(key + s)));
+    const type = typeOf(root, set);
+    if (!type) return;
+    const degree = Number(SCALES[id].degrees[i].at(-1));
+    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][degree - 1];
+    out.push({ root, type, degree, name: names[i] + TYPES[type].suffix, numeral: (type === 'minor' || type === 'dim' ? roman.toLowerCase() : roman) + ({ dim: '°', aug: '+' }[type] ?? '') });
+  });
+  return out;
+}
+/** The major or minor chord that these three notes are, if they are one. */
+const commonTriad = (notes) => (notes.length === 3 ? notes.map((root) => ({ root, type: typeOf(root, new Set(notes)) })).find((c) => c.type === 'major' || c.type === 'minor') : undefined);
+const pitches = (id, home) => new Set(SCALES[id].steps.map((s) => mod(home + s)));
+/** Scales from *home* that lack exactly *missing* of the notes. */
+const fits = (notes, home, missing = 0) => ORDER.filter((id) => notes.filter((n) => !pitches(id, home).has(n)).length === missing);
+/** A triad on three neighbouring strings: *inv* says which note is lowest. */
+function triad(c, low, inv) {
+  const { tones } = TYPES[c.type];
+  const steps = [0, 1, 2].map((i) => tones[(inv + i) % 3] + 12 * Math.floor((inv + i) / 3));
+  let base = STRINGS[low].open + mod(c.root + steps[0] - STRINGS[low].open) - steps[0];
+  const at = () => steps.map((s, i) => ({ string: low + i, fret: base + s - STRINGS[low + i].open, tone: (inv + i) % 3, inv }));
+  if (at().some((p) => p.fret < 0)) base += 12;
+  return at();
+}
+
+const st = { tab: 'finder', notes: [4, 7, 11], home: 4, open: 'minor', chord: null, key: 4, scale: 'minor', pos: 1, root: 4, type: 'minor', low: 3, inv: 'all', degrees: false, mic: false };
+const app = document.getElementById('app');
+let audio = null; let timers = [];
+function out() {
+  audio ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  if (!out.gain) { out.gain = audio.createGain(); out.gain.gain.value = .5; out.gain.connect(audio.destination); }
+  return { get currentTime() { return audio.currentTime; }, createGain: () => audio.createGain(), createOscillator: () => audio.createOscillator(), destination: out.gain };
+}
+const later = (f, ms) => timers.push(setTimeout(f, ms));
+function hush() { timers.forEach(clearTimeout); timers = []; app.querySelectorAll('.now,.fb-cell--now').forEach((e) => e.classList.remove('now', 'fb-cell--now')); }
+function strum(c) { const low = 48 + mod(c.root - 48); TYPES[c.type].tones.forEach((t, i) => later(() => playTone(out(), low + t), i * 40)); }
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const options = (list, chosen) => list.map(([v, n]) => `<option value="${v}"${String(v) === String(chosen) ? ' selected' : ''}>${esc(n)}</option>`).join('');
+const chip = (d, on, text) => `<button type="button" class="ui-chip" ${d} aria-pressed="${on}">${text}</button>`;
+const chordGrid = (chords, has = []) => `<div class="f-chords">${chords.map((c) => `<button type="button" data-chord="${c.root}.${c.type}.${c.name}" class="${has.length && has.every((n) => chordTones(c).includes(n)) ? 'has' : ''}">${c.name}<small>${c.numeral}</small></button>`).join('')}</div>`;
+const said = () => `<div class="f-said">${st.chord ? `<span>${st.chord.name}: ${chordNotes(st.chord).join(' ')}</span><button type="button" class="ui-btn" data-see-chord>Shapes</button>` : '<span>Tap a chord to hear it.</span>'}</div>`;
+
+function finder() {
+  const { notes, home } = st;
+  const top = `<div class="f-in" role="group" aria-label="Your notes">${NAMES.map((n, i) => `<button type="button" data-note="${i}" aria-pressed="${notes.includes(i)}" class="${home === i ? 'home' : ''}">${n}</button>`).join('')}</div>
+  <div class="f-row"><button type="button" class="ui-btn" data-mic>Listen</button><button type="button" class="ui-btn ui-btn--ghost" data-clear${notes.length ? '' : ' disabled'}>Clear</button>
+  <select class="ui-field" data-set="home" aria-label="Home note"${notes.length ? '' : ' disabled'}>${notes.length ? options(notes.map((n) => [n, `Home is ${NAMES[n]}`]), home) : '<option>No notes yet</option>'}</select></div>
+  ${st.mic ? '<p class="ui-sub">In the app you would now play your notes one at a time. This preview can’t use the microphone.</p>' : ''}`;
+  if (!notes.length) return `${top}<p class="f-head">Tap a few notes</p><p class="ui-sub">The first one is home, unless they spell a chord. Then its root is.</p>`;
+  let list = fits(notes, home); let head; const near = !list.length;
+  if (near) { list = fits(notes, home, 1); head = list.length ? 'No scale holds them all. These miss one note.' : 'No scale is close to these notes.'; } else {
+    const is = commonTriad(notes);
+    head = `${is ? `That’s ${chordName(is)}. ` : ''}${list.length === 1 ? 'One scale fits.' : `${list.length} scales fit.`}`;
+  }
+  if (!list.includes(st.open)) { [st.open] = list; st.chord = null; }
+  // the note that splits the full scales still standing most evenly
+  const full = near ? [] : list.filter((id) => SCALES[id].steps.length === 7);
+  const split = NAMES.map((_, n) => [n, full.filter((id) => pitches(id, home).has(n)).length]).filter(([n, k]) => !notes.includes(n) && k > 0 && k < full.length)
+    .sort((a, b) => Math.abs(a[1] - full.length / 2) - Math.abs(b[1] - full.length / 2))[0]?.[0];
+  const pair = split === undefined ? [] : [...new Set([split, ...[-1, 1].map((d) => mod(split + d)).filter((m) => !notes.includes(m) && full.every((id) => pitches(id, home).has(m) !== pitches(id, home).has(split)))])].slice(0, 2).sort((a, b) => a - b);
+  return `${top}<p class="f-head" role="status">${head}</p>
+  ${pair.length ? `<div class="f-tell"><span>To narrow it down, try</span>${pair.map((n) => `<button type="button" class="ui-btn" data-note="${n}">${NAMES[n]}</button>`).join('')}</div>` : ''}
+  <div class="f-list">${list.map((id) => {
+    const names = spell(id, home); const at = SCALES[id].steps.map((s) => mod(home + s)); const open = id === st.open;
+    const miss = near ? notes.find((n) => !at.includes(n)) : null;
+    const chords = open ? chordsOf(id, home) : [];
+    return `<div class="f-scale"><button type="button" data-open="${id}" aria-expanded="${open}"><span>${names[0]} ${SHORT[id]}</span><span class="f-notes">${near ? `without ${NAMES[miss]}` : names.map((n, i) => (notes.includes(at[i]) ? `<b>${n}</b>` : n)).join(' ')}</span></button>
+    ${open ? `<div class="f-open">${chordGrid(chords, notes)}${said()}${chords.length === 7 ? PROGRESSIONS.map((p) => `<button type="button" class="f-prog" data-prog="${p}"><i>${p.map((d) => chords[d - 1].numeral).join(' ')}</i>${p.map((d) => `<span>${chords[d - 1].name}</span>`).join('')}<em>Play</em></button>`).join('') : ''}
+    <button type="button" class="ui-btn ui-btn--primary f-go" data-see-scale>See ${names[0]} ${SHORT[id]} on the neck</button></div>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+function scales() {
+  const { steps } = SCALES[st.scale]; const names = spell(st.scale, st.key);
+  if (st.pos > steps.length) st.pos = 1;
+  const shown = st.pos ? shapes(st.scale, st.key, [st.pos]) : everyNote(st.scale, st.key);
+  return `<div class="fb-pick"><select class="ui-field" data-set="key" aria-label="Key">${options(NAMES.map((_, k) => [k, keyName(st.scale, k)]), st.key)}</select>
+  <select class="ui-field" data-set="scale" aria-label="Scale">${options(ORDER.map((id) => [id, SCALES[id].name]), st.scale)}</select></div>
+  <div class="fb-shapes">${steps.map((_, i) => chip(`data-pos="${i + 1}"`, st.pos === i + 1, i + 1)).join('')}${chip('data-pos="0"', !st.pos, 'All')}</div>
+  ${neck(shown, (p) => p.degree === 0, (p) => names[p.degree], st.pos)}
+  <p class="lbl2">Chords in this scale</p>${chordGrid(chordsOf(st.scale, st.key))}${said()}`;
+}
+
+function neck(shown, isRoot, label, part) {
+  const at = new Map(shown.map((p) => [`${p.string}.${p.fret}`, p])); const frets = shown.map((p) => p.fret);
+  const from = part ? Math.max(0, Math.min(...frets) - 1) : 0; const to = part ? Math.max(...frets) + 1 : Math.max(12, ...frets);
+  return neckHtml({ strings: STRINGS, cls: 'fb-neck--shape', from, to, off: st.tab === 'chords' ? [0, 1, 2, 3, 4, 5].filter((s) => s < st.low || s > st.low + 2) : [],
+    cell(place) { const p = at.get(`${place.string}.${place.fret}`); return p ? `<button type="button" ${cellAttrs(p, isRoot(p) ? ' fb-cell--3' : ' fb-cell--2', from)} data-tone="${p.string}.${p.fret}"><span>${label(p)}</span></button>` : ''; } });
+}
+
+function chords() {
+  const c = { root: st.root, type: st.type }; const names = chordNotes(c); const { degrees } = TYPES[c.type];
+  const each = [0, 1, 2].map((i) => triad(c, st.low, i)); const shown = st.inv === 'all' ? each.flat() : each[st.inv];
+  const homes = ['major', 'minor'].flatMap((id) => NAMES.map((_, k) => [id, k])).filter(([id, k]) => chordTones(c).every((n) => pitches(id, k).has(n)));
+  return `<div class="fb-pick"><select class="ui-field" data-set="root" aria-label="Root">${options(NAMES.map((_, k) => [k, keyName(TYPES[c.type].by, k)]), c.root)}</select>
+  <select class="ui-field" data-set="type" aria-label="Chord">${options(Object.entries(TYPES).map(([id, t]) => [id, t.name]), c.type)}</select></div>
+  <div class="fb-shapes" role="group" aria-label="Strings">${[0, 1, 2, 3].map((s) => chip(`data-low="${s}"`, st.low === s, STRINGS.slice(s, s + 3).map((x) => x.short).join(' '))).join('')}</div>
+  <div class="fb-shapes fb-strings" role="group" aria-label="Inversion">${['Root', '1st', '2nd'].map((n, i) => chip(`data-inv="${i}"`, st.inv === i, n)).join('')}${chip('data-inv="all"', st.inv === 'all', 'All')}</div>
+  ${neck(shown, (p) => p.tone === 0, (p) => (st.degrees ? degrees : names)[p.tone], st.inv !== 'all')}
+  <div class="c-inv">${each.map((e, i) => [Math.min(...e.map((p) => p.fret)), Math.max(...e.map((p) => p.fret)), i]).sort((a, b) => a[0] - b[0]).filter(([, , i]) => st.inv === 'all' || st.inv === i).map(([a, b, i]) => `<span>${INVERSIONS[i]}: fret${a === b ? ` ${a}` : `s ${a} to ${b}`}</span>`).join('')}</div>
+  <div class="fb-under"><button type="button" class="ui-btn ui-btn--primary" data-play-chord>Play</button><button type="button" class="ui-btn" data-degrees>${st.degrees ? 'Show names' : 'Show degrees'}</button></div>
+  <p class="lbl2">${homes.length ? `Keys with ${chordName(c)}` : 'In no major or natural minor key'}</p><div class="f-chords">${homes.map(([id, k]) => `<button type="button" data-key="${id}.${k}">${keyName(id, k)}<small>${id}</small></button>`).join('')}</div>`;
+}
+const trainer = () => `<p class="f-head">The trainer you have today</p><p class="ui-sub">Nothing changes here except the row of tabs, which hides while a round is running.</p>`;
+
+function draw(scroll) {
+  timers.forEach(clearTimeout); timers = [];
+  app.innerHTML = `<div class="fb ui-page fb-scales"><header class="ui-bar"><button type="button" class="ui-back" data-bar="Back to your songs" aria-label="Back">‹</button><nav class="t-tabs" aria-label="Tools">${[['notes', 'Notes'], ['scales', 'Scales'], ['chords', 'Chords'], ['finder', 'Finder']].map(([id, n]) => chip(`data-tab="${id}"`, st.tab === id, n)).join('')}</nav><button type="button" class="ui-more" data-bar="Settings: instrument and tuning, for all four tools" aria-label="Settings">⋯</button></header>${st.bar ? `<p class="ui-sub">${st.bar}. Not in this mockup.</p>` : ''}${{ finder, scales, chords, notes: trainer }[st.tab]()}</div>`;
+  if (scroll) app.scrollIntoView({ block: 'start' });
+  const first = app.querySelector('.fb-cell--3'); const box = app.querySelector('.fb-neck');
+  if (first && box && st.tab === 'chords') box.scrollLeft = Math.min(...[...box.querySelectorAll('button')].map((e) => e.offsetLeft)) - box.offsetLeft - 60;
+}
+const light = (el) => { app.querySelectorAll('.now').forEach((e) => e.classList.remove('now')); el?.classList.add('now'); };
+
+app.addEventListener('click', (ev) => {
+  const el = ev.target.closest('button'); if (!el) return; const d = el.dataset;
+  if (!d.bar) st.bar = '';
+  if (d.bar) { st.bar = d.bar; draw(); } else if (d.tab) { st.tab = d.tab; st.chord = null; draw(); } else if (d.note) {
+    const n = Number(d.note);
+    st.notes = st.notes.includes(n) ? st.notes.filter((x) => x !== n) : [...st.notes, n];
+    if (!st.notes.includes(st.moved)) st.moved = null;
+    st.home = st.moved ?? commonTriad(st.notes)?.root ?? st.notes[0] ?? null;
+    st.chord = null; if (st.notes.includes(n)) playTone(out(), 52 + mod(n - 4)); draw();
+  } else if ('clear' in d) { st.notes = []; st.home = null; st.moved = null; draw(); } else if ('mic' in d) { st.mic = !st.mic; draw(); } else if (d.open) { st.open = d.open; st.chord = null; draw(); } else if (d.chord) {
+    const [root, type, name] = d.chord.split('.'); st.chord = { root: Number(root), type, name }; draw();
+    light(app.querySelector(`[data-chord="${d.chord}"]`)); strum(st.chord);
+  } else if ('seeChord' in d) { Object.assign(st, { tab: 'chords', root: st.chord.root, type: st.chord.type, inv: 'all' }); draw(true); } else if ('seeScale' in d) { Object.assign(st, { tab: 'scales', key: st.home, scale: st.open, pos: 1, chord: null }); draw(true); } else if (d.key) { const [id, k] = d.key.split('.'); Object.assign(st, { tab: 'scales', key: Number(k), scale: id, pos: 1, chord: null }); draw(true); } else if (d.prog) {
+    hush(); const list = chordsOf(st.open, st.home);
+    d.prog.split(',').forEach((deg, i, all) => { later(() => { light(el.querySelectorAll('span')[i]); strum(list[deg - 1]); if (i === all.length - 1) later(() => light(), 700); }, i * 750); });
+  } else if (d.pos) { st.pos = Number(d.pos); draw(); } else if (d.low) { st.low = Number(d.low); draw(); } else if (d.inv) { st.inv = d.inv === 'all' ? 'all' : Number(d.inv); draw(); } else if ('degrees' in d) { st.degrees = !st.degrees; draw(); } else if ('playChord' in d) {
+    hush(); const c = { root: st.root, type: st.type }; let t = 0;
+    const order = (st.inv === 'all' ? [0, 1, 2].map((i) => triad(c, st.low, i)).sort((a, b) => a[0].fret - b[0].fret) : [triad(c, st.low, st.inv)]);
+    for (const shape of order) { for (const p of shape) { later(() => tone(p), t); t += 260; } t += 200; }
+    later(hush, t + 200);
+  } else if (d.tone) { const [string, fret] = d.tone.split('.').map(Number); tone({ string, fret }); }
+});
+function tone(p) { playTone(out(), STRINGS[p.string].open + p.fret); app.querySelector('.fb-cell--now')?.classList.remove('fb-cell--now'); app.querySelector(`[data-tone="${p.string}.${p.fret}"]`)?.classList.add('fb-cell--now'); }
+app.addEventListener('change', (ev) => { const k = ev.target.dataset.set; if (!k) return; const v = ev.target.value; st[k] = ['scale', 'type'].includes(k) ? v : Number(v); if (k === 'home') st.moved = st.home; st.chord = null; draw(); app.querySelector(`[data-set=${k}]`)?.focus(); });
+draw();
+</script>
+</body>
+</html>
