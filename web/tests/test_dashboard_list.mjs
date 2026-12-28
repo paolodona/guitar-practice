@@ -25,7 +25,9 @@ let failures = 0;
 function test(name, fn) {
   try { fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
 }
-const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+// a Windows checkout has CRLF; the multi-line snippets below are written with LF
+const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+  .replace(/\r\n/g, '\n');
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const song = (over = {}) => ({

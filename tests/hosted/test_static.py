@@ -18,7 +18,8 @@ def test_root_with_a_session_serves_the_app_shell(client, login) -> None:
     login(client)
     res = client.get("/")
     assert res.status_code == 200
-    assert res.text == (WEB / "index.html").read_text("utf-8")
+    # bytes, not text: read_text folds CRLF, and a Windows checkout has it
+    assert res.content == (WEB / "index.html").read_bytes()
     assert res.headers["content-type"].startswith("text/html")
 
 

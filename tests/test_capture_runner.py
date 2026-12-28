@@ -300,8 +300,12 @@ def test_a_fresh_start_succeeds_after_a_previous_run_errored(
     monkeypatch.setattr(capture_runner_module, "capture", failing)
     runner = _runner()
     runner.start(repo, device=FAKE_DEVICE)
-    # Wait for the error itself, not only for "not running": failed under load (2026-12-22).
-    _wait_until(lambda: runner.status()["error"] is not None, timeout_s=5.0)
+    # Wait for both: the error is recorded before `running` is cleared, so either one alone
+    # races under load (failed 2026-12-22 and 2026-12-28).
+    _wait_until(
+        lambda: runner.status()["error"] is not None and not runner.status()["running"],
+        timeout_s=5.0,
+    )
     assert runner.status()["error"] == "boom"
 
     monkeypatch.setattr(capture_runner_module, "capture", _blocking_fake_capture([]))
