@@ -99,6 +99,11 @@ every destructive edit must carry `confirm_affected` equal to the number of
 people it affects or the server answers 409 `confirm` — never silently remove a
 song from someone else's setlist.
 
+**One thing is public: `/set.json`** (`hosted/routers/public_set.py`): the setlist named by
+`PRACTICE_PUBLIC_SETLIST` (default `RambaSS`, "" for none), with its owner's shifts, for comparing
+with rambass-live's `/set.json` (same shape, `rambass-set/1`). It names each field it sends; adding a
+field there publishes it to anybody.
+
 **Never resample to change speed or pitch.** That is `rambass-live`'s
 `warp_samples` bug, and here the ratios are large enough that it drops the whole
 record an octave. And **do not copy that repo's WSOLA conclusion into this one**:
