@@ -29,6 +29,10 @@
 .fb-string { grid-column: 1; grid-row: calc(var(--strings) - var(--s)); color: var(--ink-2); position: sticky; left: 0; z-index: 1; background: var(--sunken); }
 .fb-fret { grid-column: calc(var(--f) + 2); grid-row: calc(var(--strings) + 1); color: var(--ink-3); }
 .fb-fret--marked { color: var(--ink); }
+.fb-inlay {
+  grid-column: calc(var(--f) + 2); grid-row: var(--row) / span 2; place-self: center;
+  width: 11px; height: 11px; border-radius: 50%; background: var(--ink-4); pointer-events: none;
+}
 .fb-cell {
   --thick: calc(var(--gauge) - var(--s) * .45px);
   grid-column: calc(var(--f) + 2); grid-row: calc(var(--strings) - var(--s));
@@ -121,6 +125,7 @@ button.fb-cell { cursor: pointer; }
 /* only to show where an answer was, so on a phone it is small and has no names */
 .fb-neck--flat { --string-gap: 20px; --fret-min: 0px; }
 .fb-neck--flat .fb-cell span { width: 16px; height: 16px; font-size: 0; }
+.fb-neck--flat .fb-inlay { width: 6px; height: 6px; }
 .fb-neck--flat .fb-fret:not(.fb-fret--marked) { visibility: hidden; }
 
 /* ---------------------------------------------------------------- scales */
