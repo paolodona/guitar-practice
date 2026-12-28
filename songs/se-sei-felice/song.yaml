@@ -1,0 +1,35 @@
+slug: se-sei-felice
+title: Se sei felice
+artist: Ramba SS
+recording:
+  file: audio/11_Se Sei Felice_MST1.mp3
+  sha256: 8b64d5371a0901295a08f525955c605079f1ba90a9a41f68fe4bdeb619159c00
+  duration_s: 26.808
+  tuning: D standard
+tempo:
+  bpm: 120.58
+  source: refined
+  grid_offset_s: 0.184
+  time_signature: 4/4
+  confidence: 0.219
+loudness:
+  integrated_lufs: -7.851022811965062
+  peak_dbfs: 2.7930088073535786
+  source: measured
+practice:
+  start_speed: 50.0
+  ladder_step: 5.0
+  reps_to_advance: 3
+  pre_roll_beats: 4.0
+  pre_roll_every_pass: false
+  loop_crossfade_ms: 10.0
+sections:
+- id: whole-song
+  name: Whole song
+  start_s: 0.0
+  end_s: 26.808
+  snapped: free
+  target_speed: 100.0
+  counts_toward_readiness: true
+  full_song: true
+patch_changes: []

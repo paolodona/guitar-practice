@@ -1,0 +1,35 @@
+slug: la-vera-storia-del-vibratore
+title: La Vera Storia del Vibratore
+artist: Ramba SS
+recording:
+  file: audio/06 La Vera Storia Del Vibratore.mp3
+  sha256: 0f22647564277305cd740f8a225b048b7d956197fae2d60405c7c8d28bc89742
+  duration_s: 289.679813
+  tuning: Eb standard
+tempo:
+  bpm: 126.08
+  source: refined
+  grid_offset_s: 0.446
+  time_signature: 4/4
+  confidence: 0.322
+loudness:
+  integrated_lufs: -9.184650763478231
+  peak_dbfs: 2.6855298630555864
+  source: measured
+practice:
+  start_speed: 50.0
+  ladder_step: 5.0
+  reps_to_advance: 3
+  pre_roll_beats: 4.0
+  pre_roll_every_pass: false
+  loop_crossfade_ms: 10.0
+sections:
+- id: whole-song
+  name: Whole song
+  start_s: 0.0
+  end_s: 289.679813
+  snapped: free
+  target_speed: 100.0
+  counts_toward_readiness: true
+  full_song: true
+patch_changes: []

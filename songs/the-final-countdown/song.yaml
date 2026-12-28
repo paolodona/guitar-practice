@@ -33,6 +33,18 @@ sections:
   target_speed: 100.0
   counts_toward_readiness: true
   full_song: true
+- id: c78255dd
+  name: Solo
+  start_s: 190.31496692303705
+  end_s: 230.35527409068166
+  snapped: free
+  target_speed: 100.0
+  counts_toward_readiness: true
+  full_song: false
 patch_changes:
 - at_s: 1.2531608236895846
+  patch: U01-2
+- at_s: 195.88681087737092
+  patch: U01-3
+- at_s: 230.09753238550638
   patch: U01-2

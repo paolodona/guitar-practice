@@ -1,0 +1,35 @@
+slug: per-niente-stanca
+title: Per Niente Stanca
+artist: Carmen Consoli
+recording:
+  file: audio/09_PerNienteStanca_MST1.mp3
+  sha256: f7b8b49df90220c94ef26b8c30f3216db653f7b66d902bd2e3e80e7be89caec4
+  duration_s: 276.048
+  tuning: C standard
+tempo:
+  bpm: 67.97
+  source: refined
+  grid_offset_s: 0.233
+  time_signature: 4/4
+  confidence: 0.165
+loudness:
+  integrated_lufs: -9.246496138439527
+  peak_dbfs: 2.653144207982512
+  source: measured
+practice:
+  start_speed: 50.0
+  ladder_step: 5.0
+  reps_to_advance: 3
+  pre_roll_beats: 4.0
+  pre_roll_every_pass: false
+  loop_crossfade_ms: 10.0
+sections:
+- id: whole-song
+  name: Whole song
+  start_s: 0.0
+  end_s: 276.048
+  snapped: free
+  target_speed: 100.0
+  counts_toward_readiness: true
+  full_song: true
+patch_changes: []

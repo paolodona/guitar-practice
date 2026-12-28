@@ -1,0 +1,52 @@
+slug: la-bambolina
+title: La Bambolina
+artist: Ramba SS
+recording:
+  file: audio/04_Bambolina_MST1.mp3
+  sha256: dcac0f0a30abf147e9dcee7ca4a59d956b14c5214d03e84f69d8cac51737700b
+  duration_s: 305.688
+  tuning: Eb standard
+tempo:
+  bpm: 116.02
+  source: refined
+  grid_offset_s: 0.062
+  time_signature: 4/4
+  confidence: 0.466
+loudness:
+  integrated_lufs: -8.492744220174677
+  peak_dbfs: 3.241914966434135
+  source: measured
+practice:
+  start_speed: 50.0
+  ladder_step: 5.0
+  reps_to_advance: 3
+  pre_roll_beats: 4.0
+  pre_roll_every_pass: false
+  loop_crossfade_ms: 10.0
+sections:
+- id: fe9b0e24
+  name: Solo
+  start_s: 211.14123823652164
+  end_s: 253.29980554911447
+  snapped: free
+  target_speed: 100.0
+  counts_toward_readiness: true
+  full_song: false
+- id: whole-song
+  name: Whole song
+  start_s: 21.44106524706185
+  end_s: 305.688
+  snapped: free
+  target_speed: 100.0
+  start_speed: 90.0
+  counts_toward_readiness: true
+  full_song: true
+patch_changes:
+- at_s: 0.0
+  patch: U01-1
+- at_s: 70.91062317890061
+  patch: U01-2
+- at_s: 211.94341220905773
+  patch: U01-3
+- at_s: 251.4045039912088
+  patch: U01-1

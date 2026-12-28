@@ -26,10 +26,12 @@ practice:
 sections:
 - id: whole-song
   name: Whole song
-  start_s: 0.0
+  start_s: 47.78998896829982
   end_s: 236.88
   snapped: free
   target_speed: 100.0
   counts_toward_readiness: true
   full_song: true
-patch_changes: []
+patch_changes:
+- at_s: 45.62987482614743
+  patch: U03-2

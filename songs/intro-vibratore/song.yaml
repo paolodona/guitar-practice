@@ -1,0 +1,35 @@
+slug: intro-vibratore
+title: Intro Vibratore
+artist: Ramba SS
+recording:
+  file: audio/05 Intro Vibratore.mp3
+  sha256: 94b15a1114b49559afe592384edd4692b10c0a2158cf50e0b674cb2a43351c72
+  duration_s: 132.788375
+  tuning: Eb standard
+tempo:
+  bpm: 100.42
+  source: refined
+  grid_offset_s: 0.4654
+  time_signature: 4/4
+  confidence: 0.138
+loudness:
+  integrated_lufs: -12.797371859617135
+  peak_dbfs: 1.4502462879500788
+  source: measured
+practice:
+  start_speed: 50.0
+  ladder_step: 5.0
+  reps_to_advance: 3
+  pre_roll_beats: 4.0
+  pre_roll_every_pass: false
+  loop_crossfade_ms: 10.0
+sections:
+- id: whole-song
+  name: Whole song
+  start_s: 0.0
+  end_s: 132.788375
+  snapped: free
+  target_speed: 100.0
+  counts_toward_readiness: true
+  full_song: true
+patch_changes: []

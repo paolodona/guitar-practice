@@ -4,6 +4,7 @@ venue: ''
 songs:
 - slug: intro-porta-mistica-zzi
 - slug: for-my-grana
+  shift: 0
 - slug: tutti-in-fila
   shift: -1
 - slug: il-phurgone
@@ -12,15 +13,25 @@ songs:
 - slug: orologiao
 - slug: itturfiatrugoy
 - slug: the-final-countdown
+  shift: -2
+- slug: 18-and-life
 - slug: i-want-it-all
   shift: -1
 - slug: la-canzone-del-tonno
 - slug: ampiamente-contestabile
   shift: -1
 - slug: john-holmes
-- slug: i-poohffi
-- slug: la-ragazza-da-milano
+- slug: intro-vibratore
+- slug: la-vera-storia-del-vibratore
+- slug: danneggia-l-erezione
+- slug: skizzo-sonovabic
+- slug: mandami-un-faxe
+- slug: la-bambolina
+- slug: diversamente-giovani
+- slug: per-niente-stanca
+- slug: il-cellulare
+- slug: se-sei-felice
 - slug: l-esercito-del-surf
 - slug: mothersacher
-- slug: il-cellulare
-- slug: 18-and-life
+- slug: i-poohffi
+- slug: la-ragazza-da-milano
