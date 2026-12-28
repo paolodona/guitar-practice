@@ -154,3 +154,101 @@ def test_every_stage_of_a_bass_can_be_opened() -> None:
                   for _ in range(4)]
     s = fb.state(everything, NOW, "bass5")
     assert (s["stage"], s["lit"]) == (5, 87)
+
+
+# ---- steps inside a stage (Paolo, 2026-12-28) -------------------------------------------
+
+
+def places(state, key="now"):
+    return {(p["string"], p["fret"]) for p in state["positions"] if p[key]}
+
+
+def quick(where, **kw):
+    return [ans(s, f, **kw) for s, f in where for _ in range(4)]
+
+
+LOW_E = {(0, 0), (0, 1), (0, 3), (0, 5)}
+A_STRING = {(1, 0), (1, 2), (1, 3), (1, 5)}
+
+
+def test_a_stage_is_learnt_a_step_at_a_time() -> None:
+    s = fb.state([], NOW)
+    assert places(s) == places(s, "open") == LOW_E
+    step = s["step"]
+    assert (step["name"], step["more"], step["next"]) == ("Low E string", 4, "A string")
+    s = fb.state(quick(LOW_E), NOW)
+    assert (s["stage"], places(s), places(s, "partner")) == (0, A_STRING, LOW_E)
+    assert places(s, "open") == LOW_E | A_STRING
+    s = fb.state(learnt(0), NOW)
+    assert (s["stage"], s["step"]["name"], places(s, "partner")) == (1, "D string", A_STRING)
+
+
+def test_past_fret_five_the_neck_opens_a_band_of_frets_at_a_time() -> None:
+    s = fb.state(learnt(2), NOW)
+    assert (s["stage"], s["step"]["name"]) == (3, "Frets 6\u20137")
+    assert {f for _, f in places(s)} == {7, 6} and len(places(s)) == 6
+    names = [name for name, _ in fb.INSTRUMENTS["guitar"].steps[3]]
+    assert names == ["Frets 6\u20137", "Frets 8\u20139", "Frets 10\u201312"]
+    top = [n for n, _ in fb.INSTRUMENTS["guitar"].steps[5]]
+    assert top == ["Frets 13\u201315", "Frets 16 and up"]
+
+
+def test_every_place_is_in_exactly_one_step_on_every_instrument() -> None:
+    for neck in fb.INSTRUMENTS.values():
+        every = [p for steps in neck.steps for _, group in steps for p in group]
+        assert sorted(every) == sorted((p.string, p.fret) for p in neck.positions)
+
+
+def test_after_the_last_step_everything_is_mixed() -> None:
+    strings = [p for p in GUITAR.positions if p.stage == 1]
+    lit = quick([(p.string, p.fret) for p in strings if p.string < 5])
+    s = fb.state([*learnt(0), *lit], NOW)
+    assert (s["stage"], s["step"]["name"]) == (1, "High E string")
+    assert fb.state(learnt(5), NOW)["step"]["name"] == "Everything mixed"
+
+
+def test_a_break_closes_nothing() -> None:
+    old = fb.state(learnt(0, ago_days=60), NOW)
+    assert (old["stage"], old["step"]["name"]) == (1, "D string")
+    assert places(old, "open") >= LOW_E | A_STRING
+    assert cell(old, 0, 0)["faded"] and not cell(old, 0, 0)["show"]  # known: asked, not re-taught
+
+
+def test_a_note_still_being_learnt_is_shown_again_after_a_break() -> None:
+    assert cell(fb.state([], NOW), 0, 1)["show"]
+    assert not cell(fb.state([ans(0, 1, 6.0, ago_days=2)], NOW), 0, 1)["show"]
+    assert cell(fb.state([ans(0, 1, 6.0, ago_days=30)], NOW), 0, 1)["show"]
+
+
+def days(*ago, **kw):
+    return [ans(0, 0, ago_days=d, **kw) for d in ago]
+
+
+def test_a_note_comes_due_later_each_day_it_is_answered_quickly() -> None:
+    def due(answers):
+        return cell(fb.state(answers, NOW), 0, 0)["due"]
+
+    assert not due(days(0)) and due(days(1))
+    assert not due(days(3, 1)) and due(days(5, 3))  # two days: every 3
+    assert not due(days(14, 9, 6)) and due(days(16, 10, 7))  # three days: every 7
+    assert due([*days(16, 10, 2), *days(1, seconds=5.0)])  # slow: back to every day
+    assert due([*days(16, 10, 2), *days(1, missed=True)])
+    assert not due([])
+
+
+def test_solid_is_quick_on_three_different_days_and_a_miss_undoes_it() -> None:
+    def solid(answers):
+        return cell(fb.state(answers, NOW), 0, 0)["solid"]
+
+    assert not solid(days(0, 0, 0, 0, 0, 0))
+    assert solid(days(9, 5, 1))
+    assert solid(days(90, 60, 1))  # a long gap, then right: not held against me
+    assert not solid([*days(9, 5, 1), *days(0, missed=True)])
+
+
+def test_a_stage_never_opens_over_a_step_i_have_not_reached() -> None:
+    """33 of 36 is over 90 %, with a whole pair of strings' sharps barely started."""
+    sharps = [p for _, group in GUITAR.steps[2][:2] for p in group]
+    nearly = [*learnt(1), *quick([*sharps, GUITAR.steps[2][2][1][0]])]
+    s = fb.state(nearly, NOW)
+    assert (s["stage"], s["step"]["name"]) == (2, "B and e strings")

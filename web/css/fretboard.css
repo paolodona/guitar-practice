@@ -50,6 +50,7 @@ button.fb-cell { cursor: pointer; }
 .fb-cell--2 span { background: var(--accent-dim); color: #fff; }
 .fb-cell--3 span { background: var(--accent); color: var(--ground); }
 .fb-cell--4 span { background: var(--accent-hi); color: var(--ground); box-shadow: 0 0 14px rgba(246, 201, 138, .5); }
+.fb-cell--solid span { box-shadow: 0 0 0 2px var(--good); }
 .fb-cell--faded span { color: var(--accent); border: 1px dashed var(--accent); }
 .fb-cell--selected span { outline: 2px solid var(--ink); outline-offset: 1px; }
 
@@ -63,6 +64,7 @@ button.fb-cell { cursor: pointer; }
 .fb-key--2 { background: var(--accent-dim); }
 .fb-key--3 { background: var(--accent); }
 .fb-key--4 { background: var(--accent-hi); }
+.fb-key--solid { background: var(--accent); box-shadow: 0 0 0 2px var(--good); }
 .fb-key--faded { border: 1px dashed var(--accent); }
 
 .fb-sheet .ui-sheet-body { gap: 28px; }

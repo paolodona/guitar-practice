@@ -1114,7 +1114,22 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
   and one quick answer brings it back.
 * **Six stages**, each containing the last, from naturals to fret 5 to the whole neck. The next one
   opens when 90 % of a stage is lit, and an open stage never closes, faded or not.
-* **A round** is 20 calls: mixed (ten slowest, up to five new or faded, the rest those I have gone
+* **Steps inside a stage** (2026-12-28, `fretboard._steps`): naturals to fret 5 a string at a time,
+  sharps and flats two strings at a time, past fret 5 a band of frets across the neck (6-7, 8-9,
+  10-12; then 13-15, 16 up), then everything opened so far, mixed. Before this, a newly opened stage
+  asked up to 12 unseen notes in its first round and each came back less than once a round. A step
+  opens at the stage's own 90 %, and never closes; a stage does not open until every step has. Calls stay near in a step: one call at most from
+  more than three frets away, because a jump up the neck is as hard as one across it.
+* **A round inside a step:** up to 4 new notes, each shown (untimed, **never recorded**) and then
+  asked 3 times at widening gaps; 5 from the step before; 3 reviews (2 nearby, 1 anywhere); the
+  step's still-slow notes twice. A note still slow and not played for 3 weeks is shown again.
+* **Spacing and irregular practice:** each separate day a note is quick and right first time, its
+  next review moves out (1, 3, 7, 14, 30 days); a miss or slow answer brings it back to 1. Three such
+  days is **solid**. A long gap never counts against a quick answer. After a break, while a quarter or
+  more of what I know has faded, rounds only warm that up: no backlog, nothing new, nothing closed.
+  All of it is replayed from `fret_answers`; nothing new is stored. The evidence for the step sizes
+  and call counts is judgement; for spacing and retrieval practice it is research.
+* **A mixed round** (everything opened, 20 calls): mixed (ten slowest, up to five new or faded, the rest those I have gone
   longest without), weak spots, or a sweep of the whole stage. Notes not yet lit are called more
   often than lit ones: in a mixed round the five slowest of them twice, and in a stage with few notes
   they also take most of the repeats. A missed note is called again three calls later. A round's

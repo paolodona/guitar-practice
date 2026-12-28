@@ -61,14 +61,15 @@ function page() {
   const answer = async () => {
     for (const p of positions) {
       click({ place: `${p.string}.${p.fret}` });
-      if (/^\d|There it is/.test(said())) break;
+      if (/^\d|There it is|That’s it/.test(said())) break;
     }
-    assert.match(said(), /^\d|There it is/, 'found the note');
+    assert.match(said(), /^\d|There it is|That’s it/, 'found the note');
     await wait(1100);
   };
   return { el, click, answer, unmount };
 }
 
+const said = (p) => p.el.querySelector('.fb-said').textContent;
 let p = page();
 p.click({ go: 'mix' });
 await wait(10);
@@ -138,5 +139,27 @@ for (let i = 0; i < 8; i++) await p.answer();
 await wait(50);
 assert.equal(posted.length, 8);
 console.log('ok - the round after that is sent too');
+
+// a new note is shown first: playing it is not an answer, so nothing about it is sent
+posted.length = 0;
+for (const q of positions) Object.assign(q, { open: q.string === 0, now: q.string === 0, show: q.string === 0 });
+state.step = { index: 0, count: 2, name: 'Low E string', more: 4, next: 'A string' };
+p = page();
+assert.match(p.el.innerHTML, /Low E string/);
+assert.match(p.el.innerHTML, /4 more to open A string/);
+p.click({ go: 'mix' });
+await wait(10);
+for (let i = 0; i < 4; i++) {
+  assert.match(said(p), /New one/, `shown ${i}`);
+  await p.answer();
+}
+assert.doesNotMatch(said(p), /New one/);
+await p.answer();
+p.click({ quit: '' });
+assert.match(p.el.innerHTML, /1 answer /, 'the four shown ones are not answers');
+p.click({ keep: '' });
+await wait(20);
+assert.equal(posted.length, 1);
+console.log('ok - a shown note is not recorded, the ones asked after it are');
 p.unmount();
 process.exit(0);

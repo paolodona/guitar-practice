@@ -24,7 +24,7 @@ import { listen, meterShare, midiOf, NoteTracker } from '../pitch.js';
 import { toolBarHtml } from '../tools.js';
 import { escapeHtml } from '../ui.js';
 import {
-  comeBack, judge, moreToOpen, pacer, patience, pickRound, pool, sayInTurn, slowest, sounding, spoken,
+  comeBack, judge, pacer, patience, pickRound, pool, sayInTurn, slowest, sounding, spoken, warmingUp,
 } from '../fretboard.js';
 
 const TONE_MS = 850; // the tone, and time for a slow speaker and the room to be done with it
@@ -133,22 +133,22 @@ export function mount(el, payload) {
   // ---------------------------------------------------------------- drawing
   const lookup = (cell) => (place) => cell(state.positions.find((p) => p.string === place.string && p.fret === place.fret));
 
-  /** Only as much neck as I have got to: more of it appears as stages open. */
-  const lastFret = () => Math.max(...state.positions
-    .filter((p) => p.stage <= state.stage || p.answers > 0).map((p) => p.fret));
+  const asked = (p) => (p.open ?? p.stage <= state.stage) || p.answers > 0;
+
+  /** Only as much neck as I have got to: more of it appears as steps open. */
+  const lastFret = () => Math.max(...state.positions.filter(asked).map((p) => p.fret));
 
   function noteCell(p) {
     if (!p) return '';
-    const asked = p.stage <= state.stage || p.answers > 0;
-    if (!asked) return '';
-    const look = p.faded ? ' fb-cell--faded' : ` fb-cell--${p.level}`;
+    if (!asked(p)) return '';
+    const look = `${p.faded ? ' fb-cell--faded' : ` fb-cell--${p.level}`}${p.solid ? ' fb-cell--solid' : ''}`;
     return `<button type="button" ${cellAttrs(p, look)} data-place="${p.string}.${p.fret}" aria-label="${p.sharp}, ${stringName(p)}, ${fretName(p)}"><span>${p.sharp}</span></button>`;
   }
 
   function aboutHtml(p) {
     const time = !p.answers ? 'not played yet'
       : `usually ${secs(p.usual_s)}, missed ${p.misses} of ${p.answers}${p.faded ? `, not played for ${state.limits.fade_days} days` : ''}`;
-    return `<b>${p.sharp}</b>, ${stringName(p)}, ${fretName(p)} <span class="ui-sub">${time}</span>`;
+    return `<b>${p.sharp}</b>, ${stringName(p)}, ${fretName(p)} <span class="ui-sub">${time}${p.solid ? ', solid' : ''}</span>`;
   }
 
   const bar = () => toolBarHtml('fretboard');
@@ -163,13 +163,14 @@ export function mount(el, payload) {
     round = null;
     heard = () => {};
     const here = state.stages[state.stage];
-    const more = moreToOpen(state);
+    const { step } = state;
     preload(onBass());
     page(`${bar()}
       <div class="fb-top">
         <div><div class="fb-big">${here.lit} of ${here.total} lit</div>
           <p class="ui-sub">Stage ${state.stage + 1}, ${here.name.toLowerCase()}</p>
-          ${more ? `<p class="ui-sub">${more} more to open stage ${state.stage + 2}</p>` : ''}</div>
+          ${step ? `<p class="ui-sub">Now: ${step.name}.${step.more ? ` ${step.more} more to open ${step.next}` : ''}</p>` : ''}
+          ${warmingUp(state) ? '<p class="ui-sub">Welcome back: warming up what you knew. New notes after that.</p>' : ''}</div>
         <button type="button" class="ui-btn ui-btn--ghost fb-stats" data-sheet="stats">Stats</button>
         <div><button type="button" class="ui-btn ui-btn--primary fb-go" data-go="mix">Start</button>
           <button type="button" class="fb-how ui-sub" data-sheet="settings" data-answer-text>${escapeHtml(answerText())}</button></div>
@@ -208,7 +209,7 @@ export function mount(el, payload) {
         <p class="ui-sub">The next stage opens when 9 in 10 are lit.</p>
         <button type="button" class="ui-btn" data-go="sweep">Play this whole stage once</button></section>
       <section><h2>Colours</h2><div class="fb-key ui-sub">
-        <span><i class="fb-key--0"></i>Not played</span><span><i class="fb-key--1"></i>Over ${limits.slow_s} s</span><span><i class="fb-key--2"></i>Under ${limits.slow_s} s</span><span><i class="fb-key--3"></i>Under ${limits.quick_s} s, lit</span><span><i class="fb-key--4"></i>Under ${limits.instant_s} s, instant</span><span><i class="fb-key--faded"></i>Faded, not played for 3 weeks</span></div></section>`;
+        <span><i class="fb-key--0"></i>Not played</span><span><i class="fb-key--1"></i>Over ${limits.slow_s} s</span><span><i class="fb-key--2"></i>Under ${limits.slow_s} s</span><span><i class="fb-key--3"></i>Under ${limits.quick_s} s, lit</span><span><i class="fb-key--4"></i>Under ${limits.instant_s} s, instant</span><span><i class="fb-key--faded"></i>Faded, not played for 3 weeks</span><span><i class="fb-key--solid"></i>Solid, quick on ${limits.solid_days} different days</span></div></section>`;
   }
 
   const settingsHtml = () => `<div class="fb-set">
@@ -296,6 +297,10 @@ export function mount(el, payload) {
       cell.classList.toggle('fb-cell--on', cell.style.getPropertyValue('--s') === String(c.string));
       if (cell.firstChild) cell.firstChild.textContent = '';
     }
+    if (c.meet) { // a new one: here it is, play it
+      markCell('fb-cell--answer', c.string, c.fret, c.label);
+      look('', `New one: it\u2019s at ${c.fret ? `fret ${c.fret}` : 'the open string'}. Play it.`);
+    }
     const calling = [];
     if (settings.say) {
       voice?.cancel(); // whatever is left of the last call
@@ -327,7 +332,7 @@ export function mount(el, payload) {
     // before the clock opened: timed from when the call appeared
     const took = Math.max(0.1, (since - (since < mine.openedAt ? mine.shownAt : mine.openedAt)) / 1000);
     const result = judge(c, offsets(), { midi, tap });
-    if (result.kind === 'hit') { hit(mine, c, took); return; }
+    if (result.kind === 'hit') { (c.meet ? met : hit)(mine, c, took); return; }
     if (result.kind === 'octave') {
       look($('[data-call]').classList.contains('fb-call--miss') ? 'fb-call--miss' : '', `Right note, wrong octave. Go ${result.higher ? 'higher' : 'lower'}.`);
       return;
@@ -335,6 +340,7 @@ export function mount(el, payload) {
     const string = tap ? tap.string : c.string;
     const fret = tap ? tap.fret : midi - offsets()[string] - state.strings[string].open;
     const played = nameOf(midi - offsets()[string]);
+    if (c.meet) { look('', `That was ${played}. It\u2019s the one lit up.`); return; } // not a miss
     for (const cell of el.querySelectorAll('.fb-cell--wrong')) {
       cell.classList.remove('fb-cell--wrong');
       cell.firstChild.textContent = '';
@@ -345,6 +351,19 @@ export function mount(el, payload) {
   }
 
   function nameOf(midi) { return state.positions.find((p) => p.midi % 12 === ((midi % 12) + 12) % 12).sharp; }
+
+  /** A shown note played: nothing to remember or time, the asking comes next. */
+  function met(mine, c) {
+    mine.phase = 'between';
+    look('fb-call--hit', 'That\u2019s it');
+    if (mine.tap) playNote(sounding(c, offsets()));
+    next(mine, 420);
+  }
+
+  function next(mine, after) {
+    mine.at += 1;
+    setTimeout(() => { if (!gone && round === mine) callNext(); }, after);
+  }
 
   function hit(mine, c, took) {
     mine.phase = 'between';
@@ -361,8 +380,7 @@ export function mount(el, payload) {
       seconds: Math.round(took * 1000) / 1000, missed: mine.missed, source: mine.tap ? 'tap' : 'mic', tuning: settings.tuning,
       instrument: state.instrument,
     });
-    mine.at += 1;
-    setTimeout(() => { if (!gone && round === mine) callNext(); }, first ? 420 : 1000);
+    next(mine, first ? 420 : 1000);
   }
 
   /** Wrong, or out of time: counted once a call, and the answer shown when it is no use guessing. */
@@ -387,13 +405,14 @@ export function mount(el, payload) {
     raf = requestAnimationFrame(tick);
     const usual = $('.fb-usual');
     if (!usual) return;
-    const live = mine.phase === 'open' ? (performance.now() - mine.openedAt) / 1000 : 0;
+    const timed = mine.phase === 'open' && !mine.calls[mine.at]?.meet;
+    const live = timed ? (performance.now() - mine.openedAt) / 1000 : 0;
     const n = mine.calls.length;
     usual.style.left = `${(100 * pacer(mine.calls, mine.spent + live)) / n}%`;
     $('.fb-you').style.left = `${(100 * mine.at) / n}%`;
     const c = mine.calls[mine.at];
     if (!c) return;
-    if (mine.phase === 'open' && !mine.shown && live >= patience(c)) miss('Time.', true);
+    if (timed && !mine.shown && live >= patience(c)) miss('Time.', true);
   }
 
   /** A round's answers are held until it ends, so one gone wrong can be dropped: the history they
@@ -418,7 +437,7 @@ export function mount(el, payload) {
   }
 
   function result(mine, before, saved) {
-    const n = mine.calls.length;
+    const n = mine.calls.filter((c) => !c.meet).length; // shown ones are not answers
     const ahead = mine.calls.reduce((sum, c) => sum + c.expected, 0) - mine.spent;
     const perMinute = Math.round((60 * n) / mine.spent);
     const gained = state.lit - before.lit;

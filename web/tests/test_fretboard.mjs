@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { comeBack, judge, moreToOpen, pacer, patience, pickRound, pool, ROUND, sayInTurn, slowest, sounding, spoken } from '../fretboard.js';
+import { comeBack, judge, pacer, patience, pickRound, pool, ROUND, sayInTurn, slowest, sounding, spoken, warmingUp } from '../fretboard.js';
 import { matchRoute, normalizeCapabilities } from '../app.js';
 
 let failures = 0;
@@ -89,13 +89,83 @@ test('in a bigger stage my slowest unlit notes are called twice in a mixed round
   for (const p of slowest(state).filter((q) => !q.lit).slice(0, 5)) assert.equal(times(p), 2, `${p.string}.${p.fret}`);
 });
 
-test('how many more notes to light before the next stage opens: 9 in 10 of this one', () => {
-  const at = (stage, lit, total) => moreToOpen({ stage, limits: { stage_share: 0.9 },
-    stages: Array.from({ length: 6 }, (_, i) => (i === stage ? { lit, total } : { lit: 0, total: 99 })) });
-  assert.equal(at(0, 5, 8), 3); // 7 of 8 is under 90 %
-  assert.equal(at(1, 0, 20), 18);
-  assert.equal(at(1, 19, 20), 0);
-  assert.equal(at(5, 3, 100), 0); // nothing after the whole neck
+// ---- steps, show-then-ask, spacing (docs/09; Paolo, 2026-12-28) -----------------------------
+const key = (p) => `${p.string}.${p.fret}`;
+/** A state as the server sends it: *now* the step, *before* the one before it, the rest known. */
+function inStep({ now, before = () => false, known = () => ({}) }) {
+  return stateAt(1, (p) => {
+    if (now(p)) return { open: true, now: true, show: true };
+    if (p.stage === 0 || before(p)) {
+      return { open: true, partner: before(p), answers: 6, lit: true, usual_s: 1.4, last: '2026-12-27', ...known(p) };
+    }
+    return { open: false, show: true };
+  });
+}
+const dString = (p) => p.string === 2 && p.stage === 1;
+const aString = (p) => p.string === 1 && p.stage === 0;
+
+test('only what has been opened is ever called', () => {
+  const state = inStep({ now: dString, before: aString });
+  for (let seed = 1; seed < 40; seed++) {
+    assert.ok(pickRound(state, 'mix', rndFrom(seed)).every((c) => c.open));
+  }
+  assert.equal(pool(state).length, 12);
+});
+
+test('a new note is shown, then asked three times, further apart each time', () => {
+  const state = inStep({ now: dString, before: aString });
+  for (let seed = 1; seed < 100; seed++) {
+    const calls = pickRound(state, 'mix', rndFrom(seed));
+    const asked = calls.filter((c) => !c.meet);
+    assert.equal(asked.length, ROUND);
+    for (const p of state.positions.filter((q) => q.now)) {
+      const at = calls.flatMap((c, i) => (key(c) === key(p) ? [{ i, meet: c.meet }] : []));
+      assert.ok(at[0].meet, `${key(p)} shown first, seed ${seed}`);
+      assert.equal(at.filter((x) => x.meet).length, 1);
+      assert.ok(at.filter((x) => !x.meet).length >= 3, `asked ${at.length - 1} times, seed ${seed}`);
+      assert.ok(at[1].i - at[0].i >= 2, `not straight after it was shown, seed ${seed}`);
+    }
+    assert.equal(calls.findIndex((c, i) => i && c.midi === calls[i - 1].midi), -1, `seed ${seed}`);
+    assert.ok(asked.filter(aString).length >= 4, 'the string before comes along');
+  }
+});
+
+test('at most four new notes a round, the rest wait', () => {
+  const state = inStep({ now: (p) => p.stage === 1 && p.string < 4, before: aString });
+  const calls = pickRound(state, 'mix', rndFrom(7));
+  assert.equal(calls.filter((c) => c.meet).length, 4);
+  const met = new Set(calls.filter((c) => c.meet).map(key));
+  assert.ok(calls.every((c) => !c.show || met.has(key(c))), 'none is asked without being shown');
+});
+
+test('a step stays close: at most one call from far up the neck', () => {
+  const state = stateAt(3, (p) => {
+    const band = p.stage === 3 && p.fret >= 10;
+    if (band) return { open: true, now: true, show: false, answers: 2, usual_s: 3, last: '2026-12-27' };
+    if (p.stage < 3) return { open: true, answers: 6, lit: true, usual_s: 1.4, due: true, last: '2026-12-01' };
+    return { open: false };
+  });
+  for (let seed = 1; seed < 60; seed++) {
+    const calls = pickRound(state, 'mix', rndFrom(seed));
+    assert.ok(calls.filter((c) => c.fret < 7).length <= 1, `seed ${seed}`);
+  }
+});
+
+test('after a break the round warms up what I knew, and brings nothing new', () => {
+  const state = inStep({ now: dString, before: aString, known: () => ({ lit: false, faded: true, last: '2026-11-01' }) });
+  assert.ok(warmingUp(state));
+  const calls = pickRound(state, 'mix', rndFrom(3));
+  assert.equal(calls.length, ROUND);
+  assert.ok(calls.every((c) => c.faded && !c.meet));
+  assert.ok(!warmingUp(inStep({ now: dString, before: aString })));
+});
+
+test('in a mixed stage the notes that are due come before those that are not', () => {
+  const state = stateAt(3, (p) => ({ open: p.stage <= 3, answers: 5, lit: true, usual_s: 1.4,
+    due: p.string === 4, last: '2026-12-20' }));
+  const calls = pickRound(state, 'mix', rndFrom(11));
+  const due = state.positions.filter((p) => p.string === 4 && p.stage <= 3);
+  assert.ok(due.every((p) => calls.some((c) => key(c) === key(p))));
 });
 
 test('a full sweep is every note of the stage exactly once', () => {
