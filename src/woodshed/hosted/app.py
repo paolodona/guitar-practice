@@ -30,7 +30,6 @@ from .routers import (
     live,
     me,
     pairing,
-    public_set,
     renders,
     reps,
     sections,
@@ -135,7 +134,6 @@ def create_app(
     app.include_router(setlists.router, prefix="/api/v1")
     app.include_router(invites.router, prefix="/api/v1")
     app.include_router(invites.page_router)
-    app.include_router(public_set.router)  # at the root, and for anybody
     app.include_router(renders.router, prefix="/api/v1")
     app.include_router(live.router, prefix="/api/v1")
     app.include_router(agent.router, prefix="/api/v1")

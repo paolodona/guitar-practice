@@ -18,8 +18,6 @@ class Settings(BaseSettings):
     public_url: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
-    #: The setlist anybody can read at `/set.json`, by name (the oldest of that name). "" is none.
-    public_setlist: str = "RambaSS"
     render_cache_gb: float = 6
     max_upload_mb: int = 95
     render_workers: int = 1
