@@ -1115,8 +1115,11 @@ to me). The rules live in `src/woodshed/fretboard.py`, which replays those rows 
 * **Six stages**, each containing the last, from naturals to fret 5 to the whole neck. The next one
   opens when 90 % of a stage is lit, and an open stage never closes, faded or not.
 * **A round** is 20 calls: mixed (ten slowest, up to five new or faded, the rest those I have gone
-  longest without), weak spots, or a sweep of the whole stage. A missed note is called again three
-  calls later. I race "usual me": the same notes at my usual time for each.
+  longest without), weak spots, or a sweep of the whole stage. Notes not yet lit are called more
+  often than lit ones: in a mixed round the five slowest of them twice, and in a stage with few notes
+  they also take most of the repeats. A missed note is called again three calls later. A round's
+  answers are sent when it ends; stopping early asks Keep or Discard (the ledger is never edited). I
+  race "usual me": the same notes at my usual time for each.
 * **Tuning** is a per-user setting (`settings.fretboard`), stored per answer. Names stay standard;
   only the pitch played and listened for moves, string by string, so drop tunings are exact.
 * **The microphone hears a pitch, not a string**, so the same note elsewhere on the neck also
@@ -1161,6 +1164,11 @@ One setting, `settings.fretboard.instrument`, for all four of the neck's pages: 
 (EADG), 5 (BEADG) or 6 (BEADGC) strings. The necks are `fretboard.INSTRUMENTS`; the server sends
 the chosen one's strings, and the browser draws, plays and listens from those.
 
+* **An overtone is not the note** (2026-12-28: a low E was heard as B). The detector took the first
+  repeat clear enough, which a strong third harmonic is. It now takes the first that is also within
+  0.03 of the best one. Measured on the 106 note recordings in `web/vendor/notes`, a frame every
+  35 ms from 0.2 to 1.1 s: guitar wrong frames 9.4 % before, 6.4 % at 0.1, 0.2 % at 0.05, none at
+  0.03; bass none before or after. A real instrument through a real microphone is still untested.
 * **Each instrument is learnt separately.** `fret_answers.instrument` (migration 0005) defaults to
   `guitar`, which is what every earlier row was. `string` counts from that instrument's lowest.
   `GET /fretboard` takes `?instrument=`, else the setting.

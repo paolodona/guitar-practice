@@ -5,7 +5,7 @@
 
 import { chordsOf, spellChord, tonesOf, TRIADS } from './chords.js';
 import { changeSetting, fieldsHtml, offsetsOf, sheetHtml } from './instrument.js';
-import { playTone } from './neck.js';
+import { playTone, preload } from './neck.js';
 import { pick } from './picks.js';
 import { escapeHtml } from './ui.js';
 
@@ -57,7 +57,7 @@ export function toolkit(el, payload, { changed, quiet = () => {} }) {
       return audio;
     },
 
-    tone(midi) { playTone(kit.context(), midi); },
+    tone(midi) { playTone(kit.context(), midi, { bass: onBass() }); },
 
     later(fn, ms) { timers.push(setTimeout(fn, ms)); },
 
@@ -71,8 +71,7 @@ export function toolkit(el, payload, { changed, quiet = () => {} }) {
     strum(chord) {
       const ctx = kit.context();
       if (!out) { out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination); } // three at once
-      const mixed = { get currentTime() { return ctx.currentTime; }, createGain: () => ctx.createGain(), createOscillator: () => ctx.createOscillator(), destination: out };
-      TRIADS[chord.type].tones.forEach((t, i) => kit.later(() => playTone(mixed, 48 + chord.root + t + kit.detune()), i * 40));
+      TRIADS[chord.type].tones.forEach((t, i) => kit.later(() => playTone(ctx, 48 + chord.root + t + kit.detune(), { bass: onBass(), out }), i * 40));
     },
 
     sheetOpen: () => Boolean($('[data-sheet-back]')),
@@ -111,6 +110,7 @@ export function toolkit(el, payload, { changed, quiet = () => {} }) {
       const { state, error } = await changeSetting(kit.state, kit.settings, key, field.value);
       if (gone) return true;
       kit.state = state;
+      preload(onBass());
       const sheet = kit.sheetOpen();
       if (!error || key !== 'instrument') changed(key === 'instrument');
       if (!sheet) return true;
@@ -127,6 +127,9 @@ export function toolkit(el, payload, { changed, quiet = () => {} }) {
       audio?.close().catch(() => {});
     },
   };
+
+  const onBass = () => kit.state.instrument !== 'guitar';
+  preload(onBass());
 
   const settingsHtml = (error = '') => `${fieldsHtml(kit.state, kit.settings, true)}<div class="ui-err">${escapeHtml(error)}</div>`;
 

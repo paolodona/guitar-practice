@@ -82,6 +82,9 @@ button.fb-cell { cursor: pointer; }
 .fb-set .ui-field { width: auto; }
 .fb-set input { color-scheme: dark; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .fb-mic { display: flex; align-items: center; gap: 12px; }
+.fb-meter { height: 12px; margin-top: 12px; border-radius: 6px; background: var(--hairline); overflow: hidden; }
+.fb-meter span { display: block; width: 0; height: 100%; background: var(--accent); }
+.fb-live { min-height: 20px; margin-top: 6px; font-size: 14px; color: var(--ink-2); }
 
 /* ---------------------------------------------------------------- a round */
 .fb-round { display: flex; flex-direction: column; }

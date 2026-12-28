@@ -28,6 +28,8 @@ credentials.json
 **/*.flac
 **/*.m4a
 **/*.ogg
+# openly licensed note recordings (web/vendor/README.md)
+!web/vendor/notes/**/*.mp3
 tests/
 web/tests/
 tools/

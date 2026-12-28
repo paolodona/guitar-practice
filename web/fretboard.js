@@ -10,6 +10,7 @@ export const ROUND = 20;
 const WEAK = 10; // half a mixed round, and all a weak-spots round draws from
 const FRESH = 5; // never played, or faded
 const RETURN_AFTER = 3; // a missed note is called again this many calls later
+const AGAIN = 5; // the slowest unlit notes a mixed round calls twice
 
 const placeOf = (p) => `${p.string}.${p.fret}`;
 
@@ -31,6 +32,13 @@ function shuffled(list, rnd) {
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+/** How many more notes to light to open the next stage; 0 when there is none to open. */
+export function moreToOpen(state) {
+  if (state.stage >= state.stages.length - 1) return 0;
+  const { lit, total } = state.stages[state.stage];
+  return Math.max(0, Math.ceil(state.limits.stage_share * total) - lit);
 }
 
 /** Reorder so no two calls in a row are the same sound: the second would still be ringing. */
@@ -62,8 +70,10 @@ function repeatTo(list, n, rnd) {
 
 /**
  * The calls of a round.
- *   mix    half my slowest notes, some I have never played or that have faded, the rest at random
+ *   mix    half my slowest notes, some I have never played or that have faded, the rest those I
+ *          have gone longest without
  *   weak   only my slowest
+ * In both, the notes not yet lit are called more often than the lit ones.
  *   sweep  every note of the stage once
  */
 export function pickRound(state, kind, rnd = Math.random) {
@@ -72,7 +82,8 @@ export function pickRound(state, kind, rnd = Math.random) {
   if (kind === 'sweep') picked = shuffled(all, rnd);
   else {
     const weak = slowest(state).slice(0, WEAK);
-    if (kind === 'weak' && weak.length) picked = repeatTo(weak, ROUND, rnd);
+    const unlit = weak.filter((p) => !p.lit);
+    if (kind === 'weak' && weak.length) picked = repeatTo([...unlit, ...weak], ROUND, rnd);
     else {
       const used = new Set(weak.map(placeOf));
       const fresh = shuffled(all.filter((p) => (p.answers === 0 || p.faded) && !used.has(placeOf(p))), rnd).slice(0, FRESH);
@@ -81,7 +92,10 @@ export function pickRound(state, kind, rnd = Math.random) {
       // (more never-played ones only when there is nothing else to fill the round with)
       const others = shuffled(all.filter((p) => !used.has(placeOf(p))), rnd)
         .sort((a, b) => (Date.parse(a.last) || Infinity) - (Date.parse(b.last) || Infinity) || 0);
-      picked = repeatTo([...weak, ...fresh, ...others.slice(0, ROUND - weak.length - fresh.length)], ROUND, rnd);
+      const first = [...weak, ...fresh, ...unlit.slice(0, AGAIN)];
+      picked = [...first, ...others.slice(0, Math.max(0, ROUND - first.length))];
+      // a stage with few notes: fill the round, leaning to the unlit ones
+      picked.push(...repeatTo([...unlit, ...picked], ROUND - picked.length, rnd));
     }
   }
   return spread(picked).map((p) => call(state, p, rnd));
@@ -109,10 +123,20 @@ export function comeBack(calls, at, kind) {
   return true;
 }
 
-/** What to say aloud: "B flat. A string, high". */
+/** What to say aloud, in two parts: "B flat", "A string, high". */
 export function spoken(c, stringName) {
   const note = c.label.replace('♯', ' sharp').replace('♭', ' flat');
-  return `${note}. ${stringName}${c.octave ? `, ${c.octave}` : ''}`;
+  return [note, `${stringName}${c.octave ? `, ${c.octave}` : ''}`];
+}
+
+/** Say the parts one by one with a *pause* between, since a voice runs "B, A string" together.
+ * Stops as soon as the call is no longer *wanted*. */
+export async function sayInTurn(parts, say, pause, wanted) {
+  for (const [i, part] of parts.entries()) {
+    if (i) await pause();
+    if (!wanted()) return;
+    await say(part);
+  }
 }
 
 /** The pitch a position sounds at on this instrument. */

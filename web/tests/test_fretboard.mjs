@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { comeBack, judge, pacer, patience, pickRound, pool, ROUND, slowest, sounding, spoken } from '../fretboard.js';
+import { comeBack, judge, moreToOpen, pacer, patience, pickRound, pool, ROUND, sayInTurn, slowest, sounding, spoken } from '../fretboard.js';
 import { matchRoute, normalizeCapabilities } from '../app.js';
 
 let failures = 0;
@@ -63,6 +63,41 @@ test('a faded note counts as one to bring back', () => {
   assert.ok(pickRound(state, 'mix', rndFrom(3)).some((c) => c.fret === 7));
 });
 
+test('in the first stage the notes I have not lit are called about twice as often', () => {
+  // eight notes all fit among the "ten slowest", so every one used to be called equally
+  const slow = (p) => p.string === 0;
+  const state = stateAt(0, (p) => ({ answers: 3, usual_s: slow(p) ? 4 : 1.5, lit: !slow(p), last: '2026-12-01' }));
+  for (const kind of ['mix', 'weak']) {
+    let unlit = 0;
+    let lit = 0;
+    for (let seed = 1; seed < 200; seed++) {
+      const calls = pickRound(state, kind, rndFrom(seed));
+      assert.equal(calls.length, ROUND);
+      assert.equal(new Set(calls.map((c) => `${c.string}.${c.fret}`)).size, 8, 'every note still comes up');
+      unlit += calls.filter(slow).length;
+      lit += calls.filter((c) => !slow(c)).length;
+    }
+    assert.ok(unlit / lit > 1.8, `${kind}: ${unlit / lit}`); // four notes each way
+  }
+});
+
+test('in a bigger stage my slowest unlit notes are called twice in a mixed round', () => {
+  const slow = (p) => p.string === 3 && p.fret <= 5;
+  const state = stateAt(3, (p) => (p.fret <= 5 ? { answers: 3, usual_s: slow(p) ? 5 : 1.2, lit: !slow(p), last: '2026-12-01' } : {}));
+  const calls = pickRound(state, 'mix', rndFrom(5));
+  const times = (p) => calls.filter((c) => c.string === p.string && c.fret === p.fret).length;
+  for (const p of slowest(state).filter((q) => !q.lit).slice(0, 5)) assert.equal(times(p), 2, `${p.string}.${p.fret}`);
+});
+
+test('how many more notes to light before the next stage opens: 9 in 10 of this one', () => {
+  const at = (stage, lit, total) => moreToOpen({ stage, limits: { stage_share: 0.9 },
+    stages: Array.from({ length: 6 }, (_, i) => (i === stage ? { lit, total } : { lit: 0, total: 99 })) });
+  assert.equal(at(0, 5, 8), 3); // 7 of 8 is under 90 %
+  assert.equal(at(1, 0, 20), 18);
+  assert.equal(at(1, 19, 20), 0);
+  assert.equal(at(5, 3, 100), 0); // nothing after the whole neck
+});
+
 test('a full sweep is every note of the stage exactly once', () => {
   for (let stage = 0; stage < 6; stage++) {
     const state = stateAt(stage);
@@ -82,7 +117,21 @@ test('high and low are said only where the string has the note twice in this sta
   assert.equal(at(5, 3, 2).octave, 'low');
   assert.equal(at(5, 3, 14).octave, 'high');
   assert.equal(at(3, 0, 12).octave, 'high');
-  assert.equal(spoken({ label: 'B♭', octave: 'high' }, 'A string'), 'B flat. A string, high');
+  assert.deepEqual(spoken({ label: 'B♭', octave: 'high' }, 'A string'), ['B flat', 'A string, high']);
+  assert.deepEqual(spoken({ label: 'B', octave: '' }, 'A string'), ['B', 'A string']);
+});
+
+test('the note and the string are said apart, with a pause between', async () => {
+  const log = [];
+  await sayInTurn(['B', 'A string'], async (t) => log.push(t), async () => log.push('pause'), () => true);
+  assert.deepEqual(log, ['B', 'pause', 'A string']);
+});
+
+test('a call that has moved on does not finish being said', async () => {
+  const log = [];
+  let wanted = true;
+  await sayInTurn(['B', 'A string'], async (t) => log.push(t), async () => { wanted = false; }, () => wanted);
+  assert.deepEqual(log, ['B']);
 });
 
 test('in D standard, A on the G string is listened for two semitones down', () => {

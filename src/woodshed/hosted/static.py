@@ -14,7 +14,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
 ALLOWED_EXTENSIONS = frozenset(
-    {".js", ".css", ".html", ".woff2", ".wasm", ".json", ".svg", ".png", ".ico"})
+    {".js", ".css", ".html", ".woff2", ".wasm", ".json", ".svg", ".png", ".ico", ".mp3"})
 DENIED_SEGMENTS = frozenset({"tests"})
 
 
@@ -34,10 +34,10 @@ class ShellStatic(StaticFiles):
         if not is_servable(path):
             raise HTTPException(status_code=404)
         response = await super().get_response(path, scope)
-        # Fonts never change under the same name; everything else is the app itself and must
-        # be re-checked on every load (a 304 off the ETag costs almost nothing), or a browser
-        # keeps running the previous deploy until its cache expires.
+        # Fonts and note recordings never change under the same name; everything else is the
+        # app itself and must be re-checked on every load (a 304 off the ETag costs almost
+        # nothing), or a browser keeps running the previous deploy until its cache expires.
         response.headers["Cache-Control"] = (
-            "public, max-age=604800" if path.endswith(".woff2") else "no-cache"
+            "public, max-age=604800" if path.endswith((".woff2", ".mp3")) else "no-cache"
         )
         return response

@@ -28,3 +28,15 @@ serves it as a single file, so there is nothing to duplicate per weight) and IBM
 Mono (three static woff2 files, 400/500/600 — no variable build exists for this family),
 both fetched from Google Fonts by work unit D1 (2026-09-05). Both are SIL Open Font
 License 1.1; see `web/vendor/fonts/README.md` for the exact source URLs and weights.
+
+## Note recordings
+
+`web/vendor/notes/{guitar,bass}/<midi number>.mp3` are the sounds of the neck pages: the
+`acoustic_guitar_steel` and `electric_bass_finger` instruments of the FluidR3 GM soundfont, as
+pre-rendered one file a note by <https://github.com/gleitz/midi-js-soundfonts> (branch `gh-pages`,
+`FluidR3_GM/`), fetched 2026-12-28 and unchanged apart from their names.
+
+**Licence**: [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/us/).
+FluidR3 GM is by Frank Wen.
+
+These are the one exception to "no audio in git": openly licensed, and part of the app.

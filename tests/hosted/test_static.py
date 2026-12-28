@@ -191,3 +191,12 @@ def test_app_files_revalidate_on_every_load_so_a_deploy_reaches_open_browsers(cl
     assert client.get("/web/vendor/fonts/archivo-variable.woff2").headers["cache-control"] == (
         "public, max-age=604800"
     )
+
+
+def test_the_note_recordings_are_served_cached_and_reach_the_image(client) -> None:
+    res = client.get("/web/vendor/notes/guitar/40.mp3")
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "public, max-age=604800"
+    # "**/*.mp3" keeps the owner's recordings out of the image; these are let back in after it
+    lines = (WEB.parent / ".dockerignore").read_text("utf-8").split()
+    assert lines.index("!web/vendor/notes/**/*.mp3") > lines.index("**/*.mp3")

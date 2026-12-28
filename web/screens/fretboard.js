@@ -19,16 +19,17 @@ import { randomHex } from '../ids.js';
 import {
   changeSetting, fieldsHtml, offsetsOf, sheetHtml, tuningText,
 } from '../instrument.js';
-import { cellAttrs, neckHtml, playTone } from '../neck.js';
-import { listen, NoteTracker } from '../pitch.js';
+import { cellAttrs, neckHtml, playTone, preload, TAP_S, TONE_S } from '../neck.js';
+import { listen, meterShare, midiOf, NoteTracker } from '../pitch.js';
 import { toolBarHtml } from '../tools.js';
 import { escapeHtml } from '../ui.js';
 import {
-  comeBack, judge, pacer, patience, pickRound, pool, slowest, sounding, spoken,
+  comeBack, judge, moreToOpen, pacer, patience, pickRound, pool, sayInTurn, slowest, sounding, spoken,
 } from '../fretboard.js';
 
 const TONE_MS = 850; // the tone, and time for a slow speaker and the room to be done with it
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const SAY_GAP_MS = 250; // between the note and the string
 const secs = (s) => `${s.toFixed(1)} s`;
 const fretName = (p) => (p.fret ? `fret ${p.fret}` : 'open');
 
@@ -39,21 +40,23 @@ let sending = null;
 
 /** Send what is waiting, in order. True when nothing is left. */
 function flush() {
-  sending ??= (async () => {
-    try {
-      while (unsent.length) {
-        try {
-          await post('/fretboard/answers', unsent[0]);
-        } catch (err) {
-          if (!(err instanceof ApiError) || err.status >= 500 || err.status === 429) return false;
-          console.error('fretboard.js: the server refused an answer', err); // it always will
-        }
-        unsent.shift();
-      }
-      return true;
-    } finally { sending = null; }
-  })();
+  // cleared by .finally, not inside: with nothing to send the function ends before `sending` is
+  // set, and would leave it set for good
+  sending ??= send().finally(() => { sending = null; });
   return sending;
+}
+
+async function send() {
+  while (unsent.length) {
+    try {
+      await post('/fretboard/answers', unsent[0]);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status >= 500 || err.status === 429) return false;
+      console.error('fretboard.js: the server refused an answer', err); // it always will
+    }
+    unsent.shift();
+  }
+  return true;
 }
 
 export function mount(el, payload) {
@@ -61,6 +64,7 @@ export function mount(el, payload) {
   const settings = { ...payload.settings };
   let kind = 'mix'; // or 'weak' or 'sweep', started from Stats
   let round = null; // the round being played, or null
+  let asking = null; // a round stopped early, waiting for Keep or Discard
   let gone = false;
   let audio = null;
   let stopMic = () => {};
@@ -79,8 +83,10 @@ export function mount(el, payload) {
     return audio;
   }
 
-  function playNote(midi) {
-    try { playTone(context(), midi); } catch (err) { console.warn('fretboard.js: no sound', err); }
+  const onBass = () => state.instrument !== 'guitar';
+
+  async function playNote(midi, seconds = TONE_S) {
+    try { await playTone(context(), midi, { bass: onBass(), seconds }); } catch (err) { console.warn('fretboard.js: no sound', err); }
   }
 
   const voice = window.speechSynthesis;
@@ -92,10 +98,9 @@ export function mount(el, payload) {
     return new Promise((resolve) => {
       const words = new SpeechSynthesisUtterance(text);
       words.lang = 'en-GB';
-      words.rate = 1.15;
+      words.rate = 0.95; // 1.15 was too quick to catch (Paolo, 2026-12-28)
       words.onend = resolve;
       words.onerror = resolve;
-      voice.cancel();
       voice.speak(words);
       setTimeout(resolve, voice.getVoices().length ? 3000 : 600); // some browsers never say "end"
     });
@@ -103,6 +108,7 @@ export function mount(el, payload) {
 
   const tracker = new NoteTracker((midi, since) => heard(midi, since));
   let heard = () => {};
+  let meter = () => {}; // every frame, while Check mic is on
 
   /** The pitches this instrument can make, tuned as it is, with a tone to spare. */
   function heardRange() {
@@ -113,10 +119,10 @@ export function mount(el, payload) {
   async function startMic() {
     if (micOn) return true;
     try {
-      const stop = await listen(context(), tracker, { range: heardRange });
+      const stop = await listen(context(), tracker, { range: heardRange, onFrame: (f) => meter(f) });
       if (gone) { stop(); return false; }
       micOn = true;
-      stopMic = () => { micOn = false; stopMic = () => {}; stop(); };
+      stopMic = () => { micOn = false; stopMic = () => {}; stop(); meter({ rms: 0, hz: null }); meter = () => {}; };
       return true;
     } catch (err) {
       console.warn('fretboard.js: no microphone', err);
@@ -157,10 +163,13 @@ export function mount(el, payload) {
     round = null;
     heard = () => {};
     const here = state.stages[state.stage];
+    const more = moreToOpen(state);
+    preload(onBass());
     page(`${bar()}
       <div class="fb-top">
         <div><div class="fb-big">${here.lit} of ${here.total} lit</div>
-          <p class="ui-sub">Stage ${state.stage + 1}, ${here.name.toLowerCase()}</p></div>
+          <p class="ui-sub">Stage ${state.stage + 1}, ${here.name.toLowerCase()}</p>
+          ${more ? `<p class="ui-sub">${more} more to open stage ${state.stage + 2}</p>` : ''}</div>
         <button type="button" class="ui-btn ui-btn--ghost fb-stats" data-sheet="stats">Stats</button>
         <div><button type="button" class="ui-btn ui-btn--primary fb-go" data-go="mix">Start</button>
           <button type="button" class="fb-how ui-sub" data-sheet="settings" data-answer-text>${escapeHtml(answerText())}</button></div>
@@ -209,6 +218,8 @@ export function mount(el, payload) {
       <label>Play the note when called<input type="checkbox" data-set="play"${settings.play ? ' checked' : ''}></label>
       <div class="ui-err" data-set-error></div>
       <div class="fb-mic"><button type="button" class="ui-btn" data-mic>Check mic</button><span class="ui-sub" data-heard>See what the app hears.</span></div>
+      <div class="fb-meter" aria-hidden="true"><span data-level></span></div>
+      <div class="fb-live mono" data-live></div>
     </div>`;
 
   function lineHtml(name, share, value, cls = '') {
@@ -223,7 +234,7 @@ export function mount(el, payload) {
     context();
     if (settings.say && voice) voice.speak(new SpeechSynthesisUtterance(''));
     stopMic();
-    const mine = { id: randomHex(16), tap: settings.answer_with === 'tap', note: '' };
+    const mine = { id: randomHex(16), tap: settings.answer_with === 'tap', note: '', held: [] };
     round = mine;
     if (!mine.tap && !(await startMic())) {
       mine.tap = true;
@@ -286,8 +297,13 @@ export function mount(el, payload) {
       if (cell.firstChild) cell.firstChild.textContent = '';
     }
     const calling = [];
-    if (settings.say) calling.push(speak(spoken(c, stringName(c))));
-    if (settings.play) { playNote(tracker.expect); calling.push(wait(TONE_MS)); }
+    if (settings.say) {
+      voice?.cancel(); // whatever is left of the last call
+      const at = mine.at;
+      calling.push(sayInTurn(spoken(c, stringName(c)), speak, () => wait(SAY_GAP_MS),
+        () => !gone && round === mine && mine.at === at));
+    }
+    if (settings.play) { calling.push(playNote(tracker.expect).then(() => wait(TONE_MS))); }
     // Tapping cannot be confused with the app's own voice, so there is nothing to wait for.
     if (!mine.tap && calling.length) await Promise.all(calling);
     if (gone || round !== mine) return;
@@ -340,12 +356,11 @@ export function mount(el, payload) {
       : 'There it is');
     markCell('fb-cell--answer', c.string, c.fret, c.label);
     if (mine.tap) playNote(sounding(c, offsets()));
-    unsent.push({
+    mine.held.push({
       id: randomHex(16), round: mine.id, t: new Date().toISOString(), string: c.string, fret: c.fret,
       seconds: Math.round(took * 1000) / 1000, missed: mine.missed, source: mine.tap ? 'tap' : 'mic', tuning: settings.tuning,
       instrument: state.instrument,
     });
-    flush();
     mine.at += 1;
     setTimeout(() => { if (!gone && round === mine) callNext(); }, first ? 420 : 1000);
   }
@@ -381,12 +396,17 @@ export function mount(el, payload) {
     if (mine.phase === 'open' && !mine.shown && live >= patience(c)) miss('Time.', true);
   }
 
+  /** A round's answers are held until it ends, so one gone wrong can be dropped: the history they
+   * join is never edited. */
+  function keep(mine) { unsent.push(...mine.held.splice(0)); }
+
   async function finish() {
     const mine = round;
     cancelAnimationFrame(raf);
     stopMic();
     unlockScreen();
     const before = state;
+    keep(mine);
     let saved = await flush();
     if (saved && unsent.length) saved = await flush(); // one that arrived as the last send ended
     if (saved) {
@@ -419,13 +439,26 @@ export function mount(el, payload) {
   }
 
   function quit() {
+    const mine = round;
     cancelAnimationFrame(raf);
     voice?.cancel();
     stopMic();
     unlockScreen();
     round = null;
+    if (!mine.held.length) { leave(); return; }
+    asking = mine;
+    const n = mine.held.length;
+    page(`<div class="fb-result">
+      <div><div class="fb-big">Keep this round?</div><p class="ui-prose">${n} ${n === 1 ? 'answer' : 'answers'} so far. Discard if something went wrong, such as the microphone not hearing you.</p></div>
+      <div class="fb-actions"><button type="button" class="ui-btn ui-btn--primary" data-keep>Keep</button><button type="button" class="ui-btn" data-discard>Discard</button></div></div>`);
+    window.scrollTo(0, 0);
+    $('[data-keep]').focus();
+  }
+
+  /** Back to the neck after a round stopped early, sending whatever is to be sent. */
+  function leave() {
+    asking = null;
     home();
-    // what was answered before stopping still counts
     flush().then(async (ok) => {
       if (!ok) return;
       const fresh = await get(`/fretboard?instrument=${state.instrument}`);
@@ -445,6 +478,14 @@ export function mount(el, payload) {
     wakeLock = null;
   }
 
+  /** The pitch of this very frame, and how far out of tune: more than 40 cents is never a note. */
+  function hearing(exact) {
+    const midi = Math.round(exact);
+    const cents = Math.round(100 * (exact - midi));
+    const name = state.positions.find((p) => (sounding(p, offsets()) - midi) % 12 === 0)?.sharp ?? '?';
+    return `Hearing ${name}${Math.abs(cents) > 15 ? `, ${Math.abs(cents)} cents ${cents > 0 ? 'sharp' : 'flat'}` : ''}`;
+  }
+
   async function checkMic(button) {
     const said = $('[data-sheet-back] [data-heard]');
     if (micOn) {
@@ -460,6 +501,12 @@ export function mount(el, payload) {
     button.textContent = 'Stop';
     said.textContent = 'Play any note.';
     tracker.expect = null;
+    meter = ({ rms, hz }) => {
+      const bar = $('[data-level]');
+      if (!bar) return;
+      bar.style.width = `${100 * meterShare(rms)}%`;
+      $('[data-live]').textContent = hz ? hearing(midiOf(hz)) : '';
+    };
     heard = (midi) => {
       const places = state.positions.filter((p) => sounding(p, offsets()) === midi);
       said.textContent = places.length
@@ -474,7 +521,7 @@ export function mount(el, payload) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', onHide);
   // The play/pause foot switch or Space starts a round, so the hands stay on the instrument.
-  const offPlay = on('play_pause', () => { if (!round && !$('[data-sheet-back]')) begin('mix'); });
+  const offPlay = on('play_pause', () => { if (!round && !asking && !$('[data-sheet-back]')) begin('mix'); });
 
   function onClick(ev) {
     if ('sheetBack' in ev.target.dataset) { closeSheet(); return; }
@@ -485,6 +532,8 @@ export function mount(el, payload) {
     else if ('sheet' in dataset) openSheet(dataset.sheet);
     else if ('close' in dataset) closeSheet();
     else if ('quit' in dataset) quit();
+    else if ('keep' in dataset) { keep(asking); leave(); }
+    else if ('discard' in dataset) leave();
     else if ('home' in dataset) { home(); window.scrollTo(0, 0); }
     else if ('mic' in dataset) checkMic(button);
     else if (dataset.place) {
@@ -494,7 +543,7 @@ export function mount(el, payload) {
         if (round.tap && round.phase === 'open') answer({ midi: sounding(p, offsets()), tap: { string, fret } });
         return;
       }
-      playNote(sounding(p, offsets()));
+      playNote(sounding(p, offsets()), TAP_S);
       $('.fb-cell--selected')?.classList.remove('fb-cell--selected');
       button.classList.add('fb-cell--selected');
       $('[data-about]').innerHTML = aboutHtml(p);
@@ -551,10 +600,13 @@ export function mount(el, payload) {
 
   return () => {
     gone = true;
-    round = null;
     cancelAnimationFrame(raf);
     voice?.cancel();
     stopMic();
+    const open = asking ?? round;
+    if (open?.held.length) { keep(open); flush(); } // left without choosing: keep
+    asking = null;
+    round = null;
     unlockScreen();
     audio?.close().catch(() => {});
     el.removeEventListener('click', onClick);

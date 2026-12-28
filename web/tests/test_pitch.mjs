@@ -3,7 +3,7 @@
 // microphone is NOT covered here.
 
 import assert from 'node:assert/strict';
-import { detect, listen, midiOf, NoteTracker } from '../pitch.js';
+import { detect, listen, meterShare, midiOf, NoteTracker } from '../pitch.js';
 
 let failures = 0;
 async function test(name, fn) {
@@ -128,6 +128,41 @@ await test('no microphone is an error to catch, and stopping lets the microphone
   stop();
   assert.equal(stopped, 1);
   assert.deepEqual(asked[0].audio, { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+});
+
+await test('the meter runs from the quietest thing listened to (-70 dB) up to -10 dB', () => {
+  assert.equal(meterShare(0), 0);
+  assert.equal(meterShare(0.0003), 0);
+  assert.ok(Math.abs(meterShare(0.01) - 0.5) < 0.001);
+  assert.equal(meterShare(1), 1);
+});
+
+await test('every frame says how loud and what pitch, also when there is no clear note', async () => {
+  const mediaDevices = { getUserMedia: async () => ({ getTracks: () => [] }) };
+  const node = { connect() {}, disconnect() {} };
+  for (const [signal, pitched] of [[pluck(57, 48000), true], [Float32Array.from({ length: 8192 }, () => noise() * 0.4), false]]) {
+    const ctx = { sampleRate: 48000, createMediaStreamSource: () => node,
+      createAnalyser: () => ({ getFloatTimeDomainData(out) { out.set(signal.subarray(0, out.length)); } }) };
+    let stop;
+    const frame = await new Promise((resolve) => {
+      listen(ctx, new NoteTracker(() => {}), { mediaDevices, onFrame: resolve }).then((s) => { stop = s; });
+    });
+    stop();
+    assert.ok(frame.rms > 0.01, `rms ${frame.rms}`);
+    if (pitched) assert.ok(Math.abs(midiOf(frame.hz) - 57) < 0.2); else assert.equal(frame.hz, null);
+  }
+});
+
+await test('a low E whose third harmonic dominates is an E, not the B above', () => {
+  // a small microphone loses most of an 82 Hz fundamental: heard as B (Paolo, 2026-12-28)
+  for (const sr of [44100, 48000]) {
+    for (const h of [[0.1, 0.3, 1, 0.2], [0.05, 0.2, 1, 0.1], [0.25, 1, 0.8], [0.05, 0.5, 1, 0.4, 0.3]]) {
+      for (const midi of [38, 40, 45]) {
+        const got = detect(pluck(midi, sr, h), sr, [36, 85]);
+        assert.ok(got && Math.abs(midiOf(got.hz) - midi) < 0.25, `${sr} Hz, note ${midi}, ${h}: ${got && midiOf(got.hz)}`);
+      }
+    }
+  }
 });
 
 if (failures) process.exitCode = 1;

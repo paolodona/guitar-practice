@@ -16,6 +16,7 @@ const SETTLE_S = 0.03; // for the filters to forget where the buffer began
 const SILENCE_RMS = 0.0003; // only digital silence: an unplugged electric is barely above the room
 const UNCLEAR = 0.22; // YIN's threshold: above it there is no one clear pitch
 const FRAME_MS = 35;
+const NEARLY = 0.03; // a repeat this much worse than the best one there is, is an overtone's (docs/09)
 
 const SURE = { frames: 5, cents: 25 }; // the note being waited for
 const DOUBTFUL = { frames: 8, cents: 20 }; // any other: about 0.3 s, held as still as a string holds
@@ -47,9 +48,10 @@ function filter(x, sampleRate, hz, high) {
  * (mains hum, handling) and above its fundamentals (hiss, pick noise, consonants).
  * @param {[number, number]} [range] the lowest and highest note there can be: a bass is looked for
  *   further down, and its overtones not at all
+ * @param {(rms: number) => void} [level] told how loud it is after filtering, note or no note
  * @returns {{hz: number, rms: number} | null} null for silence or no clear pitch
  */
-export function detect(samples, sampleRate, range = GUITAR) {
+export function detect(samples, sampleRate, range = GUITAR, level = () => {}) {
   const [lowest, highest] = range.map(hzOf);
   const need = samplesNeeded(sampleRate, lowest);
   const x = Float32Array.from(samples.subarray(Math.max(0, samples.length - need)));
@@ -64,6 +66,7 @@ export function detect(samples, sampleRate, range = GUITAR) {
   let energy = 0;
   for (let i = 0; i < window; i++) energy += x[from + longest + i] ** 2;
   const rms = Math.sqrt(energy / window);
+  level(rms);
   if (rms < SILENCE_RMS) return null;
   const d = new Float32Array(longest + 1);
   d[0] = 1;
@@ -77,8 +80,13 @@ export function detect(samples, sampleRate, range = GUITAR) {
     sum += diff;
     d[lag] = sum > 0 ? (diff * lag) / sum : 1;
   }
+  // The shortest repeat that is clear AND nearly the best: a strong third harmonic repeats well
+  // enough to pass for the note, but never as well as the note itself.
+  let best = 1;
+  for (let lag = shortest; lag < longest; lag++) best = Math.min(best, d[lag]);
+  const clear = Math.min(UNCLEAR, best + NEARLY);
   for (let lag = shortest; lag < longest; lag++) {
-    if (d[lag] >= UNCLEAR) continue;
+    if (d[lag] >= clear) continue;
     while (lag + 1 < longest && d[lag + 1] < d[lag]) lag++;
     const [a, b, c] = [d[lag - 1], d[lag], d[lag + 1]];
     return { hz: sampleRate / (lag + (a - c) / (2 * (a - 2 * b + c) || 1)), rms };
@@ -89,6 +97,9 @@ export function detect(samples, sampleRate, range = GUITAR) {
 function hzOf(midi) { return 440 * 2 ** ((midi - 69) / 12); }
 
 function samplesNeeded(sampleRate, lowest) { return Math.ceil((WINDOW_S + SETTLE_S + 1 / lowest) * sampleRate); }
+
+/** How far along a level meter *rms* is, 0 to 1: -70 dB (as good as silent) to -10 dB. */
+export function meterShare(rms) { return Math.min(1, Math.max(0, (20 * Math.log10(rms || 1e-9) + 70) / 60)); }
 
 export function midiOf(hz) { return 69 + 12 * Math.log2(hz / 440); }
 
@@ -172,8 +183,8 @@ export class NoteTracker {
 }
 
 /** The microphone, unprocessed: a phone's voice clean-up would gate and bend a string. *range* is
- * asked every time, so a change of tuning counts at once. */
-export async function listen(ctx, tracker, { range = () => GUITAR, mediaDevices = globalThis.navigator?.mediaDevices } = {}) {
+ * asked every time, so a change of tuning counts at once; *onFrame* gets every frame, for a meter. */
+export async function listen(ctx, tracker, { range = () => GUITAR, onFrame = () => {}, mediaDevices = globalThis.navigator?.mediaDevices } = {}) {
   if (!mediaDevices || !mediaDevices.getUserMedia) throw new Error('no microphone');
   const stream = await mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
@@ -185,7 +196,10 @@ export async function listen(ctx, tracker, { range = () => GUITAR, mediaDevices 
   const buffer = new Float32Array(analyser.fftSize);
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(buffer);
-    tracker.frame(detect(buffer, ctx.sampleRate, range()), performance.now());
+    let rms = 0;
+    const sound = detect(buffer, ctx.sampleRate, range(), (x) => { rms = x; });
+    tracker.frame(sound, performance.now());
+    onFrame({ rms, hz: sound?.hz ?? null });
   }, FRAME_MS);
   return () => {
     clearInterval(timer);

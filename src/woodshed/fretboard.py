@@ -259,6 +259,6 @@ def state(answers: Iterable[Answer], now: datetime, instrument: str = GUITAR) ->
         "total": counts[-1][1],
         "rounds": rounds(answers),
         "limits": {"instant_s": INSTANT_S, "quick_s": QUICK_S, "slow_s": SLOW_S,
-                   "start_s": START_S, "fade_days": FADE_DAYS},
+                   "start_s": START_S, "fade_days": FADE_DAYS, "stage_share": STAGE_SHARE},
         "tunings": {name: offsets(name, instrument) for name in tuning.KNOWN_TUNINGS},
     }

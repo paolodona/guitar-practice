@@ -7,6 +7,8 @@ capture/
 *.flac
 *.m4a
 *.ogg
+# the neck pages' note recordings: openly licensed (web/vendor/README.md)
+!web/vendor/notes/**/*.mp3
 
 # Secrets
 credentials.json
