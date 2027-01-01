@@ -29,7 +29,7 @@
  */
 
 import { get } from './app.js';
-import { sendPatch as sendPatchViaAgent } from './devices.js';
+import { bridgeConnected, sendPatch as sendPatchViaAgent } from './devices.js';
 
 /** A bare Program Change is 7-bit, and this pedal never receives Bank
  *  Select (see the module doc) — 0-127 is the whole reachable range. */
@@ -91,6 +91,17 @@ export function resolvePatchAt(patchChanges, atS) {
   const applicable = (patchChanges || []).filter((c) => c.at_s <= atS);
   if (!applicable.length) return DEFAULT_MEMORY;
   return applicable.reduce((latest, c) => (c.at_s > latest.at_s ? c : latest)).patch;
+}
+
+/** How early a change is sent, in seconds of what is heard. A guess (the gig player uses the
+ *  same): to be measured on the pedal. */
+export const PATCH_LEAD_S = 0.12;
+
+/** The source position to resolve patches at while playing: a little ahead of the audio, by
+ *  {@link PATCH_LEAD_S} at the current speed, and never past the section it is looping. */
+export function patchPosition(sourceS, speedPct, section) {
+  const ahead = sourceS + (PATCH_LEAD_S * speedPct) / 100;
+  return Math.max(section.start_s, Math.min(ahead, section.end_s - 0.001));
 }
 
 // ---- sending ---------------------------------------------------------------
@@ -200,6 +211,13 @@ function findOutput() {
  * @returns {Promise<void>}
  */
 export async function sendProgramChange(memory) {
+  // The GX-100 Bridge selects any memory by SysEx, so the Program Change limit below
+  // does not apply to it.
+  if (bridgeConnected()) {
+    await sendPatchViaAgent(String(memory).trim().toUpperCase());
+    return;
+  }
+
   let index;
   try {
     index = memoryToIndex(memory);

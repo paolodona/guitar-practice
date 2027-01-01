@@ -15,6 +15,7 @@
  * DOM below is not exercised under node.
  */
 import { get, post, patch, del } from '../app.js';
+import bridge from '../bridge.js';
 import { onChange, syncPatches } from '../devices.js';
 import { confirmDialog } from '../confirm.js';
 import { barHtml, escapeHtml } from '../ui.js';
@@ -28,6 +29,17 @@ export const TWO_KEYS_NOTE = 'Program Changes switch the patch on your device wh
 
 export const SYNC_WARNING = 'This reads the name of every patch from the device. The device will step '
   + 'through all 128 memories while it does, and returns to the one it started on. Carry on?';
+
+/** One line on where the GX-100 Bridge stands, from bridge.state(). */
+export function bridgeStatusLine(s) {
+  if (!s.paired) return 'Not set up on this computer.';
+  if (s.refused) return 'The Bridge refused that code. Copy it again from its window.';
+  if (!s.connected) return 'Looking for the Bridge. Check that it is running on this computer.';
+  if (!s.pedal) return 'Connected to the Bridge. It cannot find the pedal.';
+  const at = s.memory ? ` on ${s.memory}${s.name ? ` ${s.name}` : ''}` : '';
+  if (!s.allowed) return `Connected, pedal${at}. Patch changes are switched off in the Bridge window.`;
+  return `Connected, pedal${at}. Patch changes are on.`;
+}
 
 /** The command to run on the computer the device is plugged into. */
 export function pairCommand(code) {
@@ -68,7 +80,7 @@ export function pcStatus(device) {
 
 /** @param {HTMLElement} el */
 export function mount(el) {
-  const state = { devices: null, pairing: null, cliPairing: null, error: '', progress: {} };
+  const state = { devices: null, pairing: null, cliPairing: null, error: '', progress: {}, code: '' };
   let unmounted = false;
   let tickTimer = null;
 
@@ -158,11 +170,30 @@ export function mount(el) {
       </div>`;
   }
 
+  function bridgeHtml() {
+    const s = bridge.state();
+    return `
+        <section class="ui-section ui-col">
+          <div class="ui-lbl">GX-100 Bridge on this computer</div>
+          <div class="ui-card ui-stack">
+            <div class="ui-sub">If the GX-100 is plugged into this computer, run the Bridge app and paste
+              the pairing code from its window here. Patch changes also have to be switched on there.</div>
+            <div class="ui-sub" data-bridge-status>${escapeHtml(bridgeStatusLine(s))}</div>
+            ${s.paired && !s.refused
+              ? '<div><button class="ui-btn" type="button" data-bridge-forget>Forget this Bridge</button></div>'
+              : `<input class="ui-field" type="text" data-bridge-code autocomplete="off" spellcheck="false"
+                   aria-label="Pairing code" placeholder="Pairing code" value="${escapeHtml(state.code)}">
+                 <div><button class="ui-btn ui-btn--primary ui-btn--block" type="button" data-bridge-connect>Connect</button></div>`}
+          </div>
+        </section>`;
+  }
+
   function render() {
     const list = state.devices;
     el.innerHTML = `
       <div class="ui-page ws-dev">
         ${barHtml({ back: '#/', backLabel: 'Back to setlists', title: 'Devices', sub: 'Settings' })}
+        ${bridgeHtml()}
         <section class="ui-section ui-col">
           <div class="ui-lbl">Pair a device</div>
           <div class="ui-card ui-stack">
@@ -197,6 +228,14 @@ export function mount(el) {
   }
 
   function wire() {
+    el.querySelector('[data-bridge-code]')?.addEventListener('input', (e) => { state.code = e.target.value; });
+    el.querySelector('[data-bridge-connect]')?.addEventListener('click', () => {
+      if (!state.code.trim()) return;
+      bridge.pair(state.code);
+      state.code = '';
+      render();
+    });
+    el.querySelector('[data-bridge-forget]')?.addEventListener('click', () => { bridge.forget(); render(); });
     el.querySelector('[data-pair]')?.addEventListener('click', () => run(async () => {
       state.pairing = await post('/me/pairing-codes', { kind: 'agent' });
     }));
@@ -235,6 +274,7 @@ export function mount(el) {
   render();
   reload();
   const off = onChange(() => { reload(); });
+  const offBridge = bridge.onChange(() => { if (!unmounted) render(); });
   // One tick a second, only while a code is showing: it moves the countdown and the expiry.
   tickTimer = setInterval(() => {
     const node = el.querySelector('[data-pair-countdown]');
@@ -254,6 +294,7 @@ export function mount(el) {
   return function unmount() {
     unmounted = true;
     off();
+    offBridge();
     clearInterval(tickTimer);
   };
 }

@@ -221,10 +221,11 @@ test('practice.js\'s tick() re-resolves the patch every frame while playing, fro
   assert.ok(match, 'tick not found in practice.js -- has it been renamed?');
   assert.ok(match[0].includes('engine.sourcePosition()'), 'tick() should read the engine\'s source-seconds position');
   assert.ok(
-    /applyPatchAt\(Math\.max\(section\.start_s, s\)\)/.test(match[0]),
-    'tick() must resolve the patch at the source position, clamped to the section start during the lead-in',
+    /applyPatchAt\(patchPosition\(s, audibleSpeedPct\(\), section\)\)/.test(match[0]),
+    'tick() must resolve the patch from the source position through patchPosition (the send-early lead, '
+      + 'clamped to the section; see test_bridge_client.mjs)',
   );
-  assert.ok(!match[0].includes('audibleSpeedPct'), 'no playback-time arithmetic belongs in tick() any more');
+  assert.ok(!match[0].includes('loopDurationPlayback'), 'no playback-time position arithmetic belongs in tick()');
 });
 
 // Hosted (docs/09 task 5.5): `POST /api/patch-change` is gone; the lane's cues are the user's own

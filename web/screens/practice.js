@@ -127,7 +127,7 @@ import { Ladder, nextRung, rungs, MIN_SPEED_PCT, MAX_SPEED_PCT } from '../ladder
 import { ACTIONS, on, dispatch } from '../actions.js';
 import { KEY_MAP } from '../keys.js';
 import { onConnectionChange } from '../midi.js';
-import { resolvePatchAt, sendProgramChange } from '../gx100.js';
+import { resolvePatchAt, sendProgramChange, patchPosition } from '../gx100.js';
 import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 
 // Human-readable form of the KeyboardEvent.key values KEY_MAP uses — for
@@ -1667,7 +1667,7 @@ export function mount(el, payload) {
     const caps = deviceCapabilities();
     midiStatusEl.style.display = deviceGates().footLegend ? '' : 'none';
     midiStatusEl.textContent = caps.footswitch
-      ? 'Foot pedal connected through your agent'
+      ? `Foot pedal connected through ${caps.bridge ? 'the GX-100 Bridge' : 'your agent'}`
       : webMidiConnected
         ? 'Foot pedal connected'
         : 'No foot pedal detected';
@@ -2152,7 +2152,7 @@ export function mount(el, payload) {
       // `patch_changes` are source seconds, and so is the position. The
       // lead-in resolves to the section's own start, not whatever precedes it.
       const s = engineReady ? engine.sourcePosition() : null;
-      if (s != null) applyPatchAt(Math.max(section.start_s, s));
+      if (s != null) applyPatchAt(patchPosition(s, audibleSpeedPct(), section));
     }
     renderCheap();
     if (ts - lastWaveDrawTs > 66) {

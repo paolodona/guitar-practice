@@ -1,5 +1,9 @@
 // web/devices.js — the browser's device layer (docs/09 sections 6.4-6.6, task 5.5).
 //
+// The GX-100 Bridge (bridge.js) comes first: once this computer is paired with it and it is
+// running, patches and the footswitch go through it, and the two routes below are ignored for
+// the pedal. Without it, everything here behaves as before.
+//
 // Two ways a foot controller can reach this page, and exactly one is ever listening:
 //
 //   * the AGENT: a small program on the player's own computer that talks to the pedal and
@@ -36,6 +40,7 @@ import { dispatch as realDispatch } from './actions.js';
 import { api } from './api.js';
 import * as realLive from './live.js';
 import * as realMidi from './midi.js';
+import realBridge from './bridge.js';
 
 export const PRESS_THRESHOLD = 64;
 export const DEBOUNCE_MS = 150;
@@ -106,6 +111,7 @@ export function normalizePatches(data) {
 export function createDevices(deps = {}) {
   const live = deps.live || realLive;
   const midi = deps.midi || realMidi;
+  const bridge = deps.bridge || null;
   const getJson = deps.get || ((path) => api(path));
   const dispatch = deps.dispatch || realDispatch;
   const now = deps.now || (() => globalThis.performance.now());
@@ -142,14 +148,19 @@ export function createDevices(deps = {}) {
     return (agent.devices || []).filter((d) => d && d.online !== false);
   }
   const hasCap = (d, cap) => Array.isArray(d.capabilities) && d.capabilities.includes(cap);
+  const bridgeState = () => (bridge ? bridge.state() : { connected: false, pedal: false });
+  const bridgeConnected = () => bridgeState().connected;
+  const bridgePedal = () => bridgeState().connected && bridgeState().pedal;
 
   function capabilities() {
     const devs = liveDevices();
     const agentOnline = agent.online && socketOpen;
+    const viaBridge = bridgePedal();
     return {
-      devices: agentOnline || webMidi,
-      footswitch: devs.some((d) => hasCap(d, 'footswitch')),
-      patches: devs.some((d) => hasCap(d, 'patches')),
+      devices: agentOnline || webMidi || viaBridge,
+      footswitch: viaBridge || devs.some((d) => hasCap(d, 'footswitch')),
+      patches: viaBridge || devs.some((d) => hasCap(d, 'patches')),
+      bridge: viaBridge,
       capture: devs.some((d) => hasCap(d, 'capture')),
       agent: agentOnline,
       webMidi,
@@ -232,6 +243,18 @@ export function createDevices(deps = {}) {
     changed();
   }
 
+  function onRelayedInput(msg) {
+    // The Bridge hears the same foot: never let one press arrive twice.
+    if (!bridgePedal()) onInput(msg);
+  }
+
+  function onBridge() {
+    lastNotice = null;
+    if (bridgePedal()) settle();
+    reconcileMidi();
+    changed();
+  }
+
   function onInput(msg) {
     // Only a tab whose screen asked for the pedal acts. The server already relays to the last
     // claimant only; this keeps a tab that has since moved to another screen from reacting.
@@ -291,7 +314,8 @@ export function createDevices(deps = {}) {
   }
 
   function reclaim() {
-    if (claims > 0) sendClaim();
+    if (claims > 0) { sendClaim(); bridge?.claimInput(); }
+    bridge?.wake();
   }
 
   function onVisibility() {
@@ -306,6 +330,7 @@ export function createDevices(deps = {}) {
   function claimInput() {
     claims += 1;
     sendClaim();
+    bridge?.claimInput();
     let released = false;
     return () => {
       if (released) return;
@@ -342,6 +367,13 @@ export function createDevices(deps = {}) {
    * `onNotice` listeners (once per distinct message).
    */
   async function sendPatch(patchId) {
+    // Connected to the Bridge: it is the only route, whatever it answers.
+    if (bridgeConnected()) {
+      const out = await bridge.select(patchId);
+      if (out.ok) { lastNotice = null; return { ok: true, data: null }; }
+      emitNotice({ code: out.code, message: out.message });
+      return out;
+    }
     const dev = patchDevice();
     if (!dev) return { ok: false, code: 'no_patch_device' };
     // Key 1 (the server toggle) and key 2 (the agent's local switch), as last reported.
@@ -360,6 +392,11 @@ export function createDevices(deps = {}) {
   }
 
   async function listPatches() {
+    if (bridgeConnected()) {
+      const out = await bridge.listPatches();
+      if (!out.ok) return out;
+      return { ok: true, patches: normalizePatches(out.patches.map((p) => ({ id: p.memory, name: p.name }))) };
+    }
     const out = await command('list_patches', {}, { notify: false });
     return out.ok ? { ok: true, patches: normalizePatches(out.data) } : out;
   }
@@ -389,7 +426,12 @@ export function createDevices(deps = {}) {
     if (started) return;
     started = true;
     offs.push(live.on('agent', onAgent));
-    offs.push(live.on('input', onInput));
+    offs.push(live.on('input', onRelayedInput));
+    if (bridge) {
+      offs.push(bridge.onChange(onBridge));
+      offs.push(bridge.onInput(onInput));
+      bridge.start();
+    }
     offs.push(live.on('agent_result', onResult));
     offs.push(live.on('agent_progress', onProgress));
     offs.push(live.onStatus(onStatus));
@@ -410,6 +452,7 @@ export function createDevices(deps = {}) {
     if (doc && doc.removeEventListener) doc.removeEventListener('visibilitychange', onVisibility);
     if (settleTimer !== null) { clearT(settleTimer); settleTimer = null; }
     failAllPending('agent_offline');
+    bridge?.close();
     reconcileMidi();
   }
 
@@ -419,6 +462,7 @@ export function createDevices(deps = {}) {
     capabilities,
     gates: () => uiGates(capabilities()),
     patchDevice,
+    bridgeConnected,
     agentDevices: () => liveDevices(),
     onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onNotice(cb) { noticeListeners.add(cb); return () => noticeListeners.delete(cb); },
@@ -433,12 +477,13 @@ export function createDevices(deps = {}) {
 }
 
 // The page's one instance. app.js starts it; screens import the helpers below.
-const devices = createDevices();
+const devices = createDevices({ bridge: realBridge });
 export const start = devices.start;
 export const stop = devices.stop;
 export const capabilities = devices.capabilities;
 export const gates = devices.gates;
 export const patchDevice = devices.patchDevice;
+export const bridgeConnected = devices.bridgeConnected;
 export const agentDevices = devices.agentDevices;
 export const onChange = devices.onChange;
 export const onNotice = devices.onNotice;

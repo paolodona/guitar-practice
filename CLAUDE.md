@@ -322,6 +322,8 @@ measurement. Verification done by hand belongs in `tests/`, not in a transcript.
   **and** the agent's own local toggle (`practice-agent allow-pc`), set only on
   the machine the pedal is plugged into. A compromised or buggy server can never
   change a gig pedal on its own.
+  Through the GX-100 Bridge (`web/bridge.js`, gx100 `docs/18`) the two keys are the
+  pairing code pasted in this browser and the Bridge's own "allow patch changes" switch.
 * Don't let the web app's capabilities lie: with no agent and no Web MIDI,
   device features are **hidden**, not shown disabled.
 
