@@ -34,7 +34,7 @@ export const SYNC_WARNING = 'This reads the name of every patch from the device.
 export function bridgeStatusLine(s) {
   if (!s.paired) return 'Not set up on this computer.';
   if (s.refused) return 'The Bridge refused that code. Copy it again from its window.';
-  if (!s.connected) return 'Looking for the Bridge. Check that it is running on this computer.';
+  if (!s.connected) return 'Looking for the Bridge. Check that it is running on this computer, and that this browser allows this site to reach the local network.';
   if (!s.pedal) return 'Connected to the Bridge. It cannot find the pedal.';
   const at = s.memory ? ` on ${s.memory}${s.name ? ` ${s.name}` : ''}` : '';
   if (!s.allowed) return `Connected, pedal${at}. Patch changes are switched off in the Bridge window.`;
