@@ -221,6 +221,12 @@ export const ROUTES = [
     loadModule: () => import('./screens/devices.js'),
     loadPayload: async () => ({}),
   },
+  {
+    // The songs the GX-100 Bridge recorded on this computer (screens/recordings.js).
+    pattern: /^\/recordings$/,
+    loadModule: () => import('./screens/recordings.js'),
+    loadPayload: async () => ({}),
+  },
   // The neck's four pages (2026-12-26 on), web/tools.js: about the instrument, not a song or a setlist.
   ...Object.entries({
     fretboard: () => import('./screens/fretboard.js'),

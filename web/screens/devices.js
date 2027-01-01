@@ -179,6 +179,7 @@ export function mount(el) {
             <div class="ui-sub">If the GX-100 is plugged into this computer, run the Bridge app and paste
               the pairing code from its window here. Patch changes also have to be switched on there.</div>
             <div class="ui-sub" data-bridge-status>${escapeHtml(bridgeStatusLine(s))}</div>
+            ${s.connected ? `<div><a class="ui-btn" href="#/recordings" data-recordings>Recordings${s.takes ? ` (${s.takes})` : ''}</a></div>` : ''}
             ${s.paired && !s.refused
               ? '<div><button class="ui-btn" type="button" data-bridge-forget>Forget this Bridge</button></div>'
               : `<input class="ui-field" type="text" data-bridge-code autocomplete="off" spellcheck="false"

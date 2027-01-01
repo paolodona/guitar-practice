@@ -71,6 +71,7 @@ export function createBridge(deps = {}) {
       name: status?.name ?? null,
       allowed: status?.allowed === true,
       busy: status?.busy ?? null,
+      takes: status?.takes ?? 0,
     };
   }
 
@@ -198,6 +199,29 @@ export function createBridge(deps = {}) {
       const out = await request({ type: 'list_patches' });
       return out.ok ? { ok: true, patches: out.data.patches || [] } : out;
     },
+    /** The songs the Bridge recorded on this computer. */
+    async listTakes() {
+      const out = await request({ type: 'list_takes' });
+      return out.ok ? { ok: true, takes: out.data.takes || [] } : out;
+    },
+    /** One of them as a WAV Blob, fetched in pieces. */
+    async getTake(take, onProgress) {
+      const parts = [];
+      let offset = 0;
+      let total = 1;
+      while (offset < total) {
+        const out = await request({ type: 'get_take', take, offset });
+        if (!out.ok) return out;
+        const bytes = Uint8Array.from(atob(out.data.data), (c) => c.charCodeAt(0));
+        total = out.data.total;
+        if (!bytes.length) return { ok: false, code: 'short', message: 'The recording could not be read whole.' };
+        parts.push(bytes);
+        offset += bytes.length;
+        onProgress?.(offset, total);
+      }
+      return { ok: true, blob: new Blob(parts, { type: 'audio/wav' }) };
+    },
+    deleteTake(take) { return request({ type: 'delete_take', take }); },
     onChange(cb) { changeListeners.add(cb); return () => changeListeners.delete(cb); },
     onInput(cb) { inputListeners.add(cb); return () => inputListeners.delete(cb); },
   };
