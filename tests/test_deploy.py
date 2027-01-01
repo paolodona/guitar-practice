@@ -28,10 +28,10 @@ def test_no_workflow_runs_for_a_pull_request() -> None:
         assert set(_load(path)["on"]) <= {"push", "workflow_dispatch"}, path.name
 
 
-def test_the_deploy_waits_for_tests_and_the_protected_environment() -> None:
+def test_the_deploy_is_run_by_hand_and_waits_for_tests_and_the_protected_environment() -> None:
     flow = _load(WORKFLOWS / "deploy.yml")
     deploy = flow["jobs"]["deploy"]
-    assert flow["on"]["push"]["branches"] == ["main"]
+    assert list(flow["on"]) == ["workflow_dispatch"]
     assert flow["permissions"] == {"contents": "read"}
     assert deploy["needs"] == "test"
     assert deploy["environment"]["name"] == "production"

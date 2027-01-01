@@ -324,3 +324,7 @@ measurement. Verification done by hand belongs in `tests/`, not in a transcript.
   change a gig pedal on its own.
 * Don't let the web app's capabilities lie: with no agent and no Web MIDI,
   device features are **hidden**, not shown disabled.
+
+## Deploying
+
+Read [docs/DEPLOYING.md](docs/DEPLOYING.md) before deploying. In short: push `main`, then `scripts/deploy.sh` (Linux/macOS) or `scripts/deploy-production.ps1` (Windows). Both run the tests (`scripts/gate.sh`) first. Pushing does not deploy. Do not skip the tests unless asked to.

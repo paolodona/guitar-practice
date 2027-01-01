@@ -30,11 +30,9 @@ if ($behind -ne "0") { Write-Host "origin/main has $behind newer commit(s): git 
 $expectedRef = git rev-parse --short=12 HEAD
 
 if (-not $SkipTests) {
-    Write-Host "=== Gate (ruff + pytest) ===" -ForegroundColor Cyan
-    uv run --extra dev ruff check .
-    if ($LASTEXITCODE -ne 0) { Write-Host "Lint failed: not deploying." -ForegroundColor Red; exit 1 }
-    uv run --extra dev pytest -q
-    if ($LASTEXITCODE -ne 0) { Write-Host "Tests failed: not deploying." -ForegroundColor Red; exit 1 }
+    Write-Host "=== Gate (scripts/gate.sh) ===" -ForegroundColor Cyan
+    & "$PSScriptRoot/run-gate.ps1"
+    if ($LASTEXITCODE -ne 0) { Write-Host "Gate failed: not deploying." -ForegroundColor Red; exit 1 }
 }
 
 . "$PSScriptRoot/op-auth.ps1"

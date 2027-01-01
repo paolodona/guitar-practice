@@ -35,3 +35,7 @@ GX-100's own footswitches drive this app over MIDI.
 **Practice is reps at a speed, and both numbers are the product.** Everything
 else — the waveform, the sections, the setlists, the dashboard — exists to get
 you to the next rep without touching the computer.
+
+## Deploying
+
+See [docs/DEPLOYING.md](docs/DEPLOYING.md).

@@ -8,12 +8,8 @@ State when this was written: `practice.rambass.com` is live at commit `77688e0` 
 
 ## How to deploy (it works; do not do it by hand)
 
-```powershell
-./scripts/deploy-production.ps1
-```
-
-Or, once set up, by approving the GitHub Actions run (docs/deploy-practice.md, "Deploy from
-anywhere"). The script refuses unpushed commits and uncommitted changes, **except** under `songs/`, `setlists/` and
+See [DEPLOYING.md](DEPLOYING.md): `scripts/deploy.sh` (Linux/macOS), `scripts/deploy-production.ps1`
+(Windows), or by hand from GitHub (Actions -> Deploy -> Run workflow). The script refuses unpushed commits and uncommitted changes, **except** under `songs/`, `setlists/` and
 `practice/` (Paolo's own data, kept out of the image by `.dockerignore`). It runs ruff and the
 tests, pulls and rebuilds on the VPS over SSH, then waits for `/api/v1/health` to report the new
 commit **and `ok: true`**. Do not pipe it through `Select-Object -First N`: that ends the

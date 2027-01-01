@@ -1,5 +1,7 @@
 # Deploying practice to practice.rambass.com
 
+How to deploy: [DEPLOYING.md](DEPLOYING.md). This page covers the server setup and running it.
+
 "practice" (Woodshed) runs on the existing Hetzner VPS next to whatevernote, ZibZib and the other
 stacks, using the same pattern (`discorso/docs/deploy.md`):
 
@@ -7,8 +9,8 @@ stacks, using the same pattern (`discorso/docs/deploy.md`):
 - practice is one compose stack on the external Docker network **`proxy`**, service `practice`,
   container `practice-prod-practice-1:8000`. No published ports.
 - **Cloudflare** is in front (proxied, SSL **Full**).
-- **Deploys go from GitHub Actions**, approved on GitHub ("Deploy from anywhere"), or **from the PC:**
-  `scripts/deploy-production.ps1` runs ruff + pytest, then over SSH does
+- **Deploys** ([DEPLOYING.md](DEPLOYING.md)): `scripts/deploy.sh`, or from Windows `scripts/deploy-production.ps1`, or
+  by hand from GitHub ("Deploy from anywhere"). The PowerShell script runs the gate, then over SSH does
   `git pull`, `docker compose build`, `up -d`, and checks `/api/v1/health` for the new commit.
 - **Data** lives on the named volume `practice-prod_practice_data` (`/data`: SQLite db, audio,
   `cache/`). The server writes a SQLite snapshot a day to `/opt/practice-backups` (newest 14 kept), and the PC pulls them.
@@ -165,23 +167,20 @@ NPM resolves the container name only once it exists, so save the host after the 
 
 ## Deploy from anywhere (GitHub Actions)
 
-A push to `main` runs ruff and the tests, then waits. You approve it on GitHub (website or mobile
-app), and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
-workflow, `scripts/vps-deploy.sh` the script on the VPS. A push that only touches docs, designs or
-your own data does not start it; **Actions -> Deploy -> Run workflow** always does. The PC script
-still works.
+Run by hand: **Actions -> Deploy -> Run workflow** on `main`. It runs `scripts/gate.sh`, and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
+workflow, `scripts/vps-deploy.sh` the script on the VPS. There is no approval step, and a push starts nothing.
 
 **Why it is safe on a public repo**
 
 - Only people with write access can push to `main` or start the workflow. It never runs for a pull
   request, and GitHub gives a pull request from a fork no secrets.
-- The SSH key lives in the `production` environment: only `main`, and only after you approve.
+- The SSH key lives in the `production` environment: only `main`. Running the workflow needs write access
+  to the repository.
 - On the VPS that key can run one command, `practice-deploy <commit>`: no shell, no port forwarding.
   It deploys only a commit that is on `main` and not older than the running one. So a leaked key
   could redeploy `main` and nothing else.
 - What still matters is **who can push to `main`**: that code runs in the container. Keep two-factor
-  sign-in on for GitHub. The approval stops accidents and strangers; it does not protect against
-  someone signed in as you.
+  sign-in on for GitHub.
 - Actions logs are public, so the build's output stays on the VPS, in `~/practice-deploy.log`.
 
 ### Set it up (once, from a phone or a PC)
@@ -218,7 +217,7 @@ if the Hetzner firewall limits port 22 to your IP, open it. Password login is be
 
 4. **GitHub -> Settings -> Environments -> New environment**, named `production` (on a phone, use the
    browser, with the desktop site if something is missing):
-   - **Required reviewers**: you. Leave "Prevent self-review" **off** (you approve your own pushes).
+   - **Required reviewers**: none.
    - **Allow administrators to bypass configured protection rules**: **off**.
    - **Deployment branches and tags** -> Selected -> add `main`.
    - **Environment secrets** (here, not under repository secrets):
@@ -233,14 +232,16 @@ if the Hetzner firewall limits port 22 to your IP, open it. Password login is be
 5. **Settings -> Secrets and variables -> Actions -> Variables -> New repository variable**:
    `DEPLOY_ENABLED` = `true`. Until then the workflow only runs the tests.
 
-6. **Try it**: Actions -> Deploy -> Run workflow, then approve. Once it has worked, delete the key
+6. **Try it**: Actions -> Deploy -> Run workflow. Once it has worked, delete the key
    files on the VPS: `rm ~/practice_actions ~/practice_actions.pub`. A lost key is replaced, not
    recovered.
 
 To switch it off, delete the line from `~/.ssh/authorized_keys` on the VPS. A later change to
 `scripts/vps-deploy.sh` does nothing until step 1's first three lines are run again, on purpose.
 
-## Deploy from the PC
+## Deploy from your machine
+
+See [DEPLOYING.md](DEPLOYING.md). On Linux or macOS: `scripts/deploy.sh`. On Windows:
 
 ```powershell
 scripts/deploy-production.ps1             # ruff + pytest, build and restart on the VPS, verify
