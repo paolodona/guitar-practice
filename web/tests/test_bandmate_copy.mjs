@@ -171,7 +171,8 @@ test('one app name on screen: Practice', () => {
   assert.match(read('../signin.html'), /<h1>Practice<\/h1>/);
   assert.match(read('../join.html'), /Practice<\/title>/);
   const dash = read('../screens/dashboard.js');
-  assert.equal((dash.match(/>PRACTICE<\/div>/g) || []).length, 2, 'both dashboard render paths');
+  assert.equal((dash.match(/>PRACTICE<\/div>/g) || []).length, 1, 'one shared top bar');
+  assert.equal((dash.match(/dashBarHtml\(/g) || []).length, 3, 'defined once, used by both dashboard render paths');
   assert.ok(!/WOODSHED/.test(dash));
   assert.equal(JSON.parse(read('../manifest.json')).name, 'Practice');
 });

@@ -17,7 +17,6 @@
 .d-logo { flex: none; font-size: 12px; letter-spacing: .26em; font-weight: 600; }
 .d-logo-other { flex: 1; min-width: 0; display: flex; gap: 11px; font-size: 14px; white-space: nowrap; }
 .d-logo-other a { display: flex; align-items: center; min-height: 44px; color: var(--ink-2); }
-.d-empty .d-logo-other { flex: none; }
 .d-menu .pill,
 .d-menu .link-btn {
   display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 6px;
@@ -165,7 +164,10 @@
 }
 
 /* ---------------------------------------------------------------- the empty state */
-.d-empty { align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.d-empty-body {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; text-align: center;
+}
 .d-empty [data-create-setlist] { width: min(100%, 40rem); text-align: left; }
 
 /* ---------------------------------------------------------------- wide screens add */

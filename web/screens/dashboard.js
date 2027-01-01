@@ -55,7 +55,9 @@
  * 3. No setlist on disk yet: `setlists` is `[]` and there is no
  *    `currentSetlist` to have fetched a dashboard payload for. Renders a
  *    "create your first setlist" form (`POST /api/setlist`) rather than a
- *    blank screen or a fabricated row.
+ *    blank screen or a fabricated row. The same top bar and ⋯ menu stay
+ *    on that screen, so Devices (pair the first pedal, or import a local
+ *    library) and Sign out are reachable before any setlist exists.
  *
  * 4. (post-Phase-1) Creating a setlist is a real, small inline form --
  *    `POST /api/setlist` -- rather than requiring a terminal.
@@ -232,6 +234,30 @@ export function menuHtml({ canEdit, currentSetlist, memberCount, captureEnabled,
           <button type="button" class="ui-menu-item" data-sign-out>Sign out</button>
           ${canEdit ? `<div class="ui-menu-sep"></div>
           <button type="button" class="ui-menu-item ui-menu-item--danger" data-delete-setlist>Delete this setlist</button>` : ''}`;
+}
+
+/** The ⋯ menu with no setlist yet: Devices and Sign out, nothing that needs a setlist. */
+export function emptyMenuHtml({ captureEnabled, devicesEnabled, user }) {
+  return `
+          ${captureEnabled ? '<a class="ui-menu-item" href="#/capture">Capture audio</a>' : ''}
+          ${devicesEnabled ? devicesLinkHtml(true) : ''}
+          <div class="ui-menu-sep"></div>
+          ${user ? `<div class="d-menu-user" data-user title="Signed in">Signed in as ${escapeHtml(user.display_name || user.email || '')}</div>` : ''}
+          ${devicesEnabled ? '' : devicesLinkHtml(false)}
+          <button type="button" class="ui-menu-item" data-sign-out>Sign out</button>`;
+}
+
+/** The dashboard top bar: app name, the neck's pages, and the ⋯ menu. */
+function dashBarHtml(menuInner) {
+  return `
+      <header class="ui-bar d-bar">
+        <div class="mono d-logo">PRACTICE</div>${TOOL_LINKS}
+        <div class="ui-menu-wrap">
+          <button type="button" class="ui-more" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false">&#8943;</button>
+          <div class="ui-menu d-menu" data-menu-list hidden>${menuInner}
+          </div>
+        </div>
+      </header>`;
 }
 
 /** The line under the pills. Weeks to the gig and how ready are the gig card's to say. */
@@ -799,14 +825,21 @@ let current = null;
 
 function renderEmpty(el) {
   current = null;
+  const captureEnabled = capabilities().capture === true;
+  const devicesEnabled = capabilities().devices === true;
+  const user = getSession().user;
   el.innerHTML = `
     <div class="ws-dash ui-page d-empty">
-      <div class="mono d-logo">PRACTICE</div>${TOOL_LINKS}
-      <div class="ui-prose">No setlists yet. Create your first one.</div>
-      <div data-create-setlist>${createSetlistFormHtml()}</div>
-      ${capabilities().capture === true ? `<a href="#/capture" class="ui-btn ui-btn--ghost">
-        Or capture some audio first &rarr;</a>` : ''}
+      ${dashBarHtml(emptyMenuHtml({ captureEnabled, devicesEnabled, user }))}
+      <div class="d-empty-body">
+        <div class="ui-prose">No setlists yet. Create your first one.</div>
+        <div data-create-setlist>${createSetlistFormHtml()}</div>
+        ${captureEnabled ? `<a href="#/capture" class="ui-btn ui-btn--ghost">
+          Or capture some audio first &rarr;</a>` : ''}
+      </div>
     </div>`;
+  el.querySelector('[data-sign-out]').addEventListener('click', () => { signOut(); });
+  wireMenu(el);
   wireCreateSetlistForm(el.querySelector('[data-create-setlist]'), async (id) => {
     setCurrentSetlist(id);
     const setlists = await get('/setlists');
@@ -935,15 +968,8 @@ function render(el, payload) {
   // Sections and Full song cells.
   el.innerHTML = `
     <div class="ws-dash ui-page">
-      <header class="ui-bar d-bar">
-        <div class="mono d-logo">PRACTICE</div>${TOOL_LINKS}
-        <div class="ui-menu-wrap">
-          <button type="button" class="ui-more" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false">&#8943;</button>
-          <div class="ui-menu d-menu" data-menu-list hidden>${menuHtml({
-            canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user })}
-          </div>
-        </div>
-      </header>
+      ${dashBarHtml(menuHtml({
+        canEdit, currentSetlist, memberCount, captureEnabled, devicesEnabled, user }))}
       <nav class="d-pills" data-pills aria-label="Setlists">${pills}<button type="button" class="d-pill d-pill--new" data-new-setlist-toggle>+ New setlist</button></nav>
       <div class="d-new-setlist" data-new-setlist-form hidden>
         ${createSetlistFormHtml()}

@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  rowView, rowHtml, menuHtml, nextUpHtml, summaryText,
+  rowView, rowHtml, menuHtml, emptyMenuHtml, nextUpHtml, summaryText,
 } from '../screens/dashboard.js';
 import { WIDE_QUERY } from '../layout.js';
 
@@ -150,6 +150,30 @@ test('Capture only with its capability; Devices a full entry only with a device'
   assert.ok(!/d-devices-small/.test(withDevice));
 });
 
+test('the empty dashboard menu still reaches Devices and Sign out, with no setlist actions', () => {
+  const html = emptyMenuHtml({ captureEnabled: false, devicesEnabled: false, user: { display_name: 'Ana' } });
+  assert.match(html, /data-user[^>]*>[^<]*Ana/);
+  assert.match(html, /d-devices-small" data-devices-link/, 'pairing the first device starts here');
+  assert.match(html, /href="#\/devices"/);
+  assert.match(html, /data-sign-out/);
+  assert.ok(!/data-share/.test(html), 'nothing to share yet');
+  assert.ok(!/data-delete-setlist/.test(html), 'nothing to delete yet');
+  const withDevice = emptyMenuHtml({ captureEnabled: true, devicesEnabled: true, user: { display_name: 'Ana' } });
+  assert.match(withDevice, /href="#\/capture"/);
+  assert.match(withDevice, /class="pill" data-devices-link/);
+  assert.ok(!/d-devices-small/.test(withDevice));
+});
+
+test('the empty dashboard draws the same top bar and ⋯ menu as a setlist', () => {
+  const src = read('../screens/dashboard.js');
+  const empty = src.slice(src.indexOf('function renderEmpty'), src.indexOf('async function refresh'));
+  assert.match(empty, /dashBarHtml\(/);
+  assert.match(empty, /emptyMenuHtml\(/);
+  assert.match(empty, /data-sign-out/);
+  assert.match(empty, /wireMenu\(el\)/);
+  assert.match(src, /function dashBarHtml[\s\S]*class="ui-more" data-menu/);
+});
+
 // ---- next up and the summary line ----------------------------------------------------------
 test('Next up is one block with a Practice button', () => {
   const html = nextUpHtml({ song_slug: 's', section_id: 'x', song_title: 'Snow', section_name: 'Solo',
@@ -197,6 +221,7 @@ test('css/dashboard.css is mobile-first: no nth-child, no !important, only the w
 test('the page uses the shared ui-* components and an ⋯ menu on every width', () => {
   const src = read('../screens/dashboard.js');
   assert.match(src, /class="ws-dash ui-page"/);
+  assert.match(src, /class="ws-dash ui-page d-empty"/);
   assert.match(src, /class="ui-more" data-menu/);
   assert.match(src, /class="ui-menu d-menu" data-menu-list hidden/);
   assert.match(src, /data-add-toggle/);

@@ -239,7 +239,8 @@ test('the pacer moves at my usual speed for each note', () => {
 test('the page is a route, linked from the dashboard title in both its states', () => {
   assert.ok(matchRoute('#/fretboard', normalizeCapabilities(null)));
   const dash = read('../screens/dashboard.js');
-  assert.equal((dash.match(/\$\{TOOL_LINKS\}/g) || []).length, 2);
+  assert.equal((dash.match(/\$\{TOOL_LINKS\}/g) || []).length, 1, 'one shared top bar');
+  assert.equal((dash.match(/dashBarHtml\(/g) || []).length, 3, 'defined once, used by both dashboard render paths');
   assert.match(read('../index.html'), /\/web\/css\/fretboard\.css/);
 });
 

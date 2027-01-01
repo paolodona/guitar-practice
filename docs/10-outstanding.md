@@ -71,7 +71,7 @@ crash on the song screen, render requests answered 429, an always-visible empty 
 
 ## Small follow-ups (no decision needed)
 
-- The dashboard's empty state (no setlists at all) shows no Devices link.
+- The dashboard's empty state (no setlists at all) now carries the same ⋯ menu as a setlist, so Devices and Sign out are reachable before the first setlist exists.
 - `GET /auth/me` reports `capabilities.devices` only for a user with a live agent that has reported a
   device; the browser merges in "agent online" and Web MIDI itself.
 - The song screen still carries old-409 handling and the practice banner should match on `song_id`
