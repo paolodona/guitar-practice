@@ -127,8 +127,8 @@ import { Ladder, nextRung, rungs, MIN_SPEED_PCT, MAX_SPEED_PCT } from '../ladder
 import { ACTIONS, on, dispatch } from '../actions.js';
 import { KEY_MAP } from '../keys.js';
 import { onConnectionChange } from '../midi.js';
-import { resolvePatchAt, sendProgramChange, patchPosition } from '../gx100.js';
-import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
+import { resolvePatchAt, sendProgramChange, patchPosition, patchTitle } from '../gx100.js';
+import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, onChange as onDevicesChange, onNotice as onDeviceNotice, listPatches } from '../devices.js';
 
 // Human-readable form of the KeyboardEvent.key values KEY_MAP uses — for
 // the help overlay only; keys.js itself never needs a display label.
@@ -1404,6 +1404,10 @@ export function mount(el, payload) {
   const playheadEl = root.querySelector('[data-playhead]');
   const playheadCapEl = root.querySelector('[data-playhead-cap]');
   const patchLaneEl = root.querySelector('[data-patch-lane]');
+  // Names for the dots' tooltips: asked of the device once, and again only if that failed.
+  let patchNames = new Map();
+  let patchNamesAsked = false;
+  let patchView = null;
   const footEl = root.querySelector('[data-foot]');
   const midiStatusEl = root.querySelector('[data-midi-status]');
   const statusBarEl = root.querySelector('[data-status-bar]');
@@ -1681,6 +1685,7 @@ export function mount(el, payload) {
   const noticeEl = root.querySelector('[data-device-notice]');
   const unsubDevices = onDevicesChange(() => {
     renderMidiStatus();
+    loadPatchNames(); // the device may only just have arrived
     // The device picture changed (a switch was flipped, an agent came or went): an old refusal
     // may no longer be true. The next one is announced afresh.
     if (noticeEl) noticeEl.style.display = 'none';
@@ -1774,12 +1779,24 @@ export function mount(el, payload) {
   // table" is about controls, not about every screen owning every edit),
   // this screen only needs to show which memory the section is currently
   // scheduled to cross, and where.
+  async function loadPatchNames() {
+    if (patchNamesAsked || !deviceGates().patchLane || !payload.patch_changes?.length) return;
+    patchNamesAsked = true;
+    const out = await listPatches();
+    if (unmounted) return;
+    if (!out.ok) { patchNamesAsked = false; return; }
+    patchNames = new Map(out.patches.map((x) => [x.id, x.name]));
+    if (patchView) renderPatchLane(patchView);
+  }
+
   function renderPatchLane(v) {
     if (!patchLaneEl) return;
+    patchView = v;
+    loadPatchNames();
     const dots = (payload.patch_changes || []).map((c) => {
       const x = viewX(c.at_s, v);
       if (x < -6 || x > v.widthPx + 6) return '';
-      return `<div title="${escapeHtml(c.patch)} at ${c.at_s.toFixed(2)}s" style="position:absolute;left:${x}px;top:2px;
+      return `<div title="${escapeHtml(patchTitle(c, patchNames))}" style="position:absolute;left:${x}px;top:2px;
         width:10px;height:10px;border-radius:50%;background:var(--accent,#E0913F);transform:translateX(-50%)"></div>`;
     }).join('');
     patchLaneEl.innerHTML = dots;

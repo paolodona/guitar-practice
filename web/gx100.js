@@ -104,6 +104,12 @@ export function patchPosition(sourceS, speedPct, section) {
   return Math.max(section.start_s, Math.min(ahead, section.end_s - 0.001));
 }
 
+/** A patch dot's tooltip. *names* maps a memory ("U13-1") to the name saved there. */
+export function patchTitle(change, names) {
+  const name = names.get(change.patch);
+  return `${change.patch}${name ? ` — ${name}` : ''} at ${change.at_s.toFixed(2)}s`;
+}
+
 // ---- sending ---------------------------------------------------------------
 
 /** Port names that look like the pedal itself — the same hints
