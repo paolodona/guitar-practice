@@ -92,6 +92,9 @@ extend-exclude = ["design"]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
+# /tmp is small on Linux: a passing test's files go at once, and only one old run is kept.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 testpaths = ["tests", "agent/tests"]
 # Parallel by file: the suite is ~2000 small tests and the quality gate has a time budget.
 addopts = "-n auto --dist loadfile"
