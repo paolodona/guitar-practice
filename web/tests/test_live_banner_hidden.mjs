@@ -16,7 +16,8 @@ function test(name, fn) {
   try { fn(); console.log(`ok - ${name}`); } catch (err) { failures += 1; console.error(`FAIL - ${name}`); console.error(err); }
 }
 
-const src = readFileSync(fileURLToPath(new URL('../screens/practice.js', import.meta.url)), 'utf8');
+// a Windows checkout may have CRLF; the patterns below are written with bare newlines
+const src = readFileSync(fileURLToPath(new URL('../screens/practice.js', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 /** The statement that sets liveBanner's inline style. */
 function bannerCss() {

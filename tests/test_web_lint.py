@@ -98,6 +98,6 @@ def test_web_node_tests_pass(script: str) -> None:
     that says whether the repo is green."""
     result = subprocess.run(
         [shutil.which("node"), str(WEB / "tests" / script)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

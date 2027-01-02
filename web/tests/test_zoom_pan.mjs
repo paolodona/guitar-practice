@@ -165,7 +165,10 @@ const songSrc = readFileSync(songJsPath, 'utf8');
 
 test('song.js imports the zoom/pan machinery from timeline.js rather than reimplementing it', () => {
   assert.ok(/import\s*\{[^}]*\bzoomBy\b[^}]*\}\s*from\s*['"]\.\.\/timeline\.js['"]/.test(songSrc));
-  assert.ok(songSrc.includes('panBy('), 'song.js should call timeline.js\'s panBy for alt/shift+wheel');
+  // alt/shift+wheel pans through timeline.js's createGlide, which steps with panBy
+  assert.ok(songSrc.includes('glide.pan('), 'song.js should pan alt/shift+wheel through the glide');
+  const timelineSrc = readFileSync(fileURLToPath(new URL('../timeline.js', import.meta.url)), 'utf8');
+  assert.match(timelineSrc, /function createGlide[\s\S]*?panBy\(/);
   assert.ok(songSrc.includes('followTo('), 'song.js should call timeline.js\'s followTo to keep a running playhead on screen');
 });
 

@@ -144,7 +144,8 @@ import { drawWave, SONG_WAVE_OPTS } from '../wave.js';
 import { renderSections, attachCreateHandler, attachDragHandlers } from '../sections.js';
 import {
   computeGrid, drawGrid, sizeCanvas, viewX, computeSeekPosition, slicePeaksToWindow,
-  FIT_ZOOM_PAN, zoomBy, panBy, followTo, zoomPanView, ZOOM_STEP, PAN_STEP, snapToGrid,
+  FIT_ZOOM_PAN, zoomBy, followTo, zoomPanView, ZOOM_STEP, PAN_STEP, snapToGrid,
+  attachScrollbar, wheelNotches, createGlide,
 } from '../timeline.js';
 import { on } from '../actions.js';
 import { createEngine } from '../player.js';
@@ -446,6 +447,12 @@ export function mount(el, payload) {
                       background:var(--good,#5FA88F);pointer-events:none"></div>
         </div>
 
+        <div data-wave-scroll title="Drag to move along a zoomed waveform (scroll over the waveform to zoom)"
+             style="position:relative;height:10px;cursor:pointer;touch-action:none;background:var(--surface,#131B19);border-radius:5px">
+          <div data-wave-thumb style="position:absolute;top:1px;bottom:1px;left:0;width:100%;
+                      background:var(--ink-3,#6A7873);border-radius:4px"></div>
+        </div>
+
         <div data-patch-lane title="Click to add a GX-100 patch change; click a dot to edit or delete it"
              style="position:relative;height:18px;cursor:pointer;background:var(--surface,#131B19);border-radius:3px"></div>
 
@@ -738,13 +745,28 @@ export function mount(el, payload) {
     // scale cancels out of a ratio of two viewport measurements.
     const anchorFrac = rect.width ? (event.clientX - rect.left) / rect.width : 0.5;
     const notches = event.deltaY > 0 ? 1 : -1;
-    const next = (event.altKey || event.shiftKey)
-      ? panBy(viewWindow, notches * PAN_STEP)
-      : zoomBy(viewWindow, notches > 0 ? 1 / ZOOM_STEP : ZOOM_STEP, anchorFrac);
+    if (event.altKey || event.shiftKey) { glide.pan(wheelNotches(event) * PAN_STEP); return; }
+    const next = zoomBy(viewWindow, notches > 0 ? 1 / ZOOM_STEP : ZOOM_STEP, anchorFrac);
     if (next === viewWindow) return; // already at a limit -- nothing moved
     viewWindow = next;
     repaintView();
   }
+
+  // Alt/shift+wheel pans by gliding, so the direction can be seen.
+  const glide = createGlide({
+    get: () => viewWindow,
+    set: (next) => { viewWindow = next; repaintView(); },
+  });
+
+  // The scrollbar under the waveform: where the window is, and a way to move it.
+  let scrollDragging = false;
+  const scrollbar = attachScrollbar(
+    root.querySelector('[data-wave-scroll]'), root.querySelector('[data-wave-thumb]'), {
+      get: () => viewWindow,
+      set: (next) => { viewWindow = next; repaintView(); },
+      onDrag: (dragging) => { scrollDragging = dragging; },
+    },
+  );
 
   // Roughly this many bar-number labels across the ruler, matching
   // design/SongPage.dc.html's own 7 (1 · 18 · 35 · 52 · 69 · 86 · 103 —
@@ -875,7 +897,7 @@ export function mount(el, payload) {
     // paused: a scrub or a nudge (seekToClientX, restartToSectionStart) is
     // a deliberate look somewhere, and paging the view out from under a
     // click is how a zoomed screen becomes unusable.
-    if (transportPlaying && !followingRepaint && playheadSourceS !== null && durationS > 0) {
+    if (transportPlaying && !scrollDragging && !glide.active() && !followingRepaint && playheadSourceS !== null && durationS > 0) {
       const next = followTo(viewWindow, playheadSourceS / durationS);
       if (next !== viewWindow) {
         viewWindow = next;
@@ -1459,6 +1481,7 @@ export function mount(el, payload) {
     renderWaveDrag();
     renderPlayhead();
     renderPatchLane();
+    scrollbar.render();
   }
 
   function redrawAll() {
@@ -1489,6 +1512,7 @@ export function mount(el, payload) {
 
   return function unmount() {
     resizeObserver.disconnect();
+    viewWindow = FIT_ZOOM_PAN; // ends a glide still in flight
     overlays.closeAny();
     clearTimeout(shiftPersistTimer);
     clearTimeout(nudgeTimer);

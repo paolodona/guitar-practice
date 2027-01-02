@@ -437,6 +437,122 @@ export function panBy(zoomPan, windows) {
   return { zoom: zoomPan.zoom, left };
 }
 
+// ---- the scrollbar under a zoomed waveform ----
+
+/** The thumb never gets narrower than this, so it can still be grabbed at MAX_ZOOM. */
+export const MIN_THUMB_PX = 24;
+
+/** Where the thumb sits in a track *trackPx* wide. */
+export function scrollThumb(zoomPan, trackPx) {
+  const span = zoomSpan(zoomPan);
+  const widthPx = Math.min(trackPx, Math.max(MIN_THUMB_PX, span * trackPx));
+  const leftPx = span < 1 ? (zoomPan.left / (1 - span)) * (trackPx - widthPx) : 0;
+  return { leftPx, widthPx };
+}
+
+/** The window after the thumb, taken at *zoomPan*, has been dragged *dxPx* along the track. */
+export function scrollDrag(zoomPan, dxPx, trackPx) {
+  const room = trackPx - scrollThumb(zoomPan, trackPx).widthPx;
+  if (room <= 0) return zoomPan;
+  const left = clampLeft(zoomPan.zoom, zoomPan.left + (dxPx / room) * (1 - zoomSpan(zoomPan)));
+  return left === zoomPan.left ? zoomPan : { zoom: zoomPan.zoom, left };
+}
+
+/** The window centred on *fraction* of the recording, as near as the ends allow. */
+export function scrollCentre(zoomPan, fraction) {
+  const left = clampLeft(zoomPan.zoom, fraction - zoomSpan(zoomPan) / 2);
+  return left === zoomPan.left ? zoomPan : { zoom: zoomPan.zoom, left };
+}
+
+/**
+ * Make *track* and its *thumb* a scrollbar over the window `get`/`set` hold. Every ratio is of
+ * viewport pixels, so a CSS-scaled page needs no correction. `onDrag(true/false)` brackets a drag.
+ * @returns {{render: () => void}} call render() whenever the window changes
+ */
+export function attachScrollbar(track, thumb, { get, set, onDrag = () => {} }) {
+  let drag = null; // { x, from } while the pointer is down
+  const move = (next) => { if (next !== get()) set(next); };
+  track.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const rect = track.getBoundingClientRect();
+    if (!rect.width) return;
+    if (e.target !== thumb) move(scrollCentre(get(), (e.clientX - rect.left) / rect.width));
+    drag = { x: e.clientX, from: get() };
+    track.setPointerCapture(e.pointerId);
+    onDrag(true);
+  });
+  track.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    move(scrollDrag(drag.from, e.clientX - drag.x, track.getBoundingClientRect().width));
+  });
+  const end = () => {
+    if (!drag) return;
+    drag = null;
+    onDrag(false);
+  };
+  track.addEventListener('pointerup', end);
+  track.addEventListener('pointercancel', end);
+  return {
+    render() {
+      const width = track.getBoundingClientRect().width || 1;
+      const { leftPx, widthPx } = scrollThumb(get(), width);
+      thumb.style.left = `${(leftPx / width) * 100}%`;
+      thumb.style.width = `${(widthPx / width) * 100}%`;
+    },
+  };
+}
+
+// ---- wheel panning that can be followed by eye ----
+
+/** A wheel event in notches, -1..1: a mouse notch is one, a trackpad's small deltas are parts. */
+export function wheelNotches(event) {
+  const delta = event.deltaY || event.deltaX; // shift+wheel arrives sideways in some browsers
+  const perNotch = event.deltaMode === 1 ? 100 / 33 : 100;
+  return Math.max(-1, Math.min(1, delta / perNotch));
+}
+
+/** How quickly a glide closes on its target: about 95% of the way in three of these. */
+const GLIDE_TAU_MS = 55;
+
+/**
+ * Pan over a few frames instead of jumping. Notches arriving meanwhile move the target on, and
+ * anything else that changes the window (zoom, the scrollbar, playback) ends the glide.
+ * @returns {{pan: (windows: number) => void, active: () => boolean}}
+ */
+export function createGlide({ get, set, requestFrame = (fn) => requestAnimationFrame(fn) }) {
+  let target = null;
+  let shown = null; // the window this glide last saw or set
+  let last = null;
+  function frame(now) {
+    if (target === null) return;
+    if (get() !== shown) { target = null; return; }
+    const dt = last === null ? 16 : Math.max(0, now - last);
+    last = now;
+    const rest = (target.left - shown.left) * Math.exp(-dt / GLIDE_TAU_MS);
+    const arrived = Math.abs(rest) < zoomSpan(target) * 0.002;
+    shown = arrived ? target : { zoom: target.zoom, left: target.left - rest };
+    if (arrived) target = null;
+    set(shown);
+    if (!arrived) requestFrame(frame);
+  }
+  const live = () => target !== null && get() === shown;
+  return {
+    active: live,
+    pan(windows) {
+      const running = live();
+      const next = panBy(running ? target : get(), windows);
+      if (!running) {
+        if (next === get()) return; // already at an end
+        shown = get();
+        last = null;
+        requestFrame(frame);
+      }
+      target = next;
+    },
+  };
+}
+
 /**
  * Keep *fraction* (typically the playhead, 0..1 of the recording) on
  * screen while it runs, console.html's own "Keep the playhead on screen

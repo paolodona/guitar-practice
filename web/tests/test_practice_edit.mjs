@@ -16,7 +16,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const src = readFileSync(fileURLToPath(new URL('../screens/practice.js', import.meta.url)), 'utf8');
+// a Windows checkout may have CRLF; the patterns below are written with bare newlines
+const src = readFileSync(fileURLToPath(new URL('../screens/practice.js', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 let failures = 0;
 function test(name, fn) {
