@@ -32,7 +32,7 @@ export const SYNC_WARNING = 'This reads the name of every patch from the device.
 
 /** One line on where the GX-100 Bridge stands, from bridge.state(). */
 export function bridgeStatusLine(s) {
-  if (!s.paired) return 'Not set up on this computer.';
+  if (!s.paired) return 'Not connected yet.';
   if (s.refused) return 'The Bridge refused that code. Copy it again from its window.';
   if (!s.connected) return 'Looking for the Bridge. Check that it is running on this computer, and that this browser allows this site to reach the local network.';
   if (!s.pedal) return 'Connected to the Bridge. It cannot find the pedal.';
@@ -80,7 +80,7 @@ export function pcStatus(device) {
 
 /** @param {HTMLElement} el */
 export function mount(el) {
-  const state = { devices: null, pairing: null, cliPairing: null, error: '', progress: {}, code: '' };
+  const state = { devices: null, pairing: null, cliPairing: null, error: '', progress: {}, code: '', oldOpen: false };
   let unmounted = false;
   let tickTimer = null;
 
@@ -176,14 +176,14 @@ export function mount(el) {
         <section class="ui-section ui-col">
           <div class="ui-lbl">GX-100 Bridge on this computer</div>
           <div class="ui-card ui-stack">
-            <div class="ui-sub">If the GX-100 is plugged into this computer, run the Bridge app and paste
-              the pairing code from its window here. Patch changes also have to be switched on there.</div>
+            <div class="ui-sub">This is all the GX-100 needs. Start the Bridge app on this computer, copy the
+              connection code from its window and paste it here, once. Patch changes are switched on there.</div>
             <div class="ui-sub" data-bridge-status>${escapeHtml(bridgeStatusLine(s))}</div>
             ${s.connected ? `<div><a class="ui-btn" href="#/recordings" data-recordings>Recordings${s.takes ? ` (${s.takes})` : ''}</a></div>` : ''}
             ${s.paired && !s.refused
               ? '<div><button class="ui-btn" type="button" data-bridge-forget>Forget this Bridge</button></div>'
               : `<input class="ui-field" type="text" data-bridge-code autocomplete="off" spellcheck="false"
-                   aria-label="Pairing code" placeholder="Pairing code" value="${escapeHtml(state.code)}">
+                   aria-label="Connection code" placeholder="Connection code" value="${escapeHtml(state.code)}">
                  <div><button class="ui-btn ui-btn--primary ui-btn--block" type="button" data-bridge-connect>Connect</button></div>`}
           </div>
         </section>`;
@@ -196,6 +196,17 @@ export function mount(el) {
         ${barHtml({ back: '#/', backLabel: 'Back to setlists', title: 'Devices', sub: 'Settings' })}
         ${bridgeHtml()}
         <section class="ui-section ui-col">
+          <div class="ui-lbl">Move your local library here</div>
+          <div class="ui-card ui-stack">
+            <div class="ui-sub">One-off: upload the songs, setlists and practice history from the old local
+              practice app on your computer. It only reads your files, and running it twice counts nothing twice.</div>
+            <div><button class="ui-btn ui-btn--primary ui-btn--block" type="button" data-pair-cli>Make a code for the import</button></div>
+            ${cliPairingHtml()}
+          </div>
+        </section>
+        <details class="ui-col" data-old-agent${state.oldOpen || (list && list.length) ? ' open' : ''}>
+          <summary class="ui-sub">Other pedals: the older agent program (not needed for the GX-100 Bridge)</summary>
+        <section class="ui-section ui-col">
           <div class="ui-lbl">Pair a device</div>
           <div class="ui-card ui-stack">
             <div class="ui-sub">Pair the small agent program that runs on the computer your foot controller or
@@ -206,15 +217,6 @@ export function mount(el) {
           </div>
         </section>
         <section class="ui-section ui-col">
-          <div class="ui-lbl">Move your local library here</div>
-          <div class="ui-card ui-stack">
-            <div class="ui-sub">One-off: upload the songs, setlists and practice history from the old local
-              practice app on your computer. It only reads your files, and running it twice counts nothing twice.</div>
-            <div><button class="ui-btn ui-btn--primary ui-btn--block" type="button" data-pair-cli>Make a code for the import</button></div>
-            ${cliPairingHtml()}
-          </div>
-        </section>
-        <section class="ui-section ui-col">
           <div class="ui-lbl">Your devices</div>
           <div class="ui-card">
             ${list === null ? '<div class="ui-sub">Loading…</div>'
@@ -222,13 +224,15 @@ export function mount(el) {
               : list.map(deviceHtml).join('')}
           </div>
           <div class="ui-sub ui-note" data-two-keys>${escapeHtml(TWO_KEYS_NOTE)}</div>
-          <div class="ui-err" data-error>${escapeHtml(state.error)}</div>
         </section>
+        </details>
+        <div class="ui-err" data-error>${escapeHtml(state.error)}</div>
       </div>`;
     wire();
   }
 
   function wire() {
+    el.querySelector('[data-old-agent]')?.addEventListener('toggle', (e) => { state.oldOpen = e.target.open; });
     el.querySelector('[data-bridge-code]')?.addEventListener('input', (e) => { state.code = e.target.value; });
     el.querySelector('[data-bridge-connect]')?.addEventListener('click', () => {
       if (!state.code.trim()) return;
