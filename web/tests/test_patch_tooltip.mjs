@@ -28,4 +28,15 @@ test('the practice screen asks the device for names and titles its dots with the
   assert.match(src, /escapeHtml\(patchTitle\(c, patchNames\)\)/);
 });
 
+const songSrc = readFileSync(fileURLToPath(new URL('../screens/song.js', import.meta.url)), 'utf8');
+
+test('the song screen titles its dots the same way, once the names arrive', () => {
+  assert.match(songSrc, /escapeHtml\(patchTitle\(c, names\)\)/);
+  assert.match(songSrc, /function loadTooltipNames\(/);
+});
+
+test('a failed read of the names is not remembered as an empty list', () => {
+  assert.match(songSrc, /if \(!out\.ok\) return patchNames \?\?/);
+});
+
 if (failures) process.exit(1);

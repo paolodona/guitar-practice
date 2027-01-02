@@ -153,7 +153,7 @@ import { createEngine } from '../player.js';
 // practice.js's foot strip already uses for the identical concept there
 // ("back to the top of THIS section, without touching play/pause").
 import { FOOT_ICONS } from './practice.js';
-import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange } from '../gx100.js';
+import { DEFAULT_MEMORY, resolvePatchAt, sendProgramChange, patchTitle } from '../gx100.js';
 import { capabilities as deviceCapabilities, claimInput, gates as deviceGates, listPatches, onChange as onDevicesChange, onNotice as onDeviceNotice } from '../devices.js';
 import { knownRecordingTuning, playsInLabel } from '../tuning.js';
 import { newSectionKey, newRepId } from '../ids.js';
@@ -1233,6 +1233,8 @@ export function mount(el, payload) {
   // Declared HERE, above applyDeviceGates(): that runs at mount and reaches closePatchPopup(),
   // which reads this. A let is not hoisted (found live 2026-12-21: blank song screen).
   let popupEl = null;
+  let patchNames = null; // see ensurePatchNames()
+  let patchNamesLoading = null;
   // A nudged patch change is shown at once and saved when the clicking pauses.
   let patchSaveTimer = null;
   let patchEdits = 0;
@@ -1243,7 +1245,7 @@ export function mount(el, payload) {
     if (!deviceGates().patchLane) closePatchPopup();
   }
   applyDeviceGates();
-  const unsubDevices = onDevicesChange(() => { applyDeviceGates(); renderPatchLane(); });
+  const unsubDevices = onDevicesChange(() => { applyDeviceGates(); renderPatchLane(); loadTooltipNames(); });
   const releaseInput = claimInput(); // this screen wants the pedal (relayed input goes to the last claimant)
   const unsubNotice = onDeviceNotice(({ message }) => {
     const note = root.querySelector('[data-device-notice]');
@@ -1264,15 +1266,20 @@ export function mount(el, payload) {
   /** The device's patch-name list, asked of the agent (`list_patches`) once and cached --
    *  "refresh" (below) asks again explicitly rather than a round trip happening on every popup
    *  open. Shaped {patches: [{memory, name}]} for patchOptionsHtml. */
-  let patchNames = null;
   async function ensurePatchNames(forceRefresh = false) {
     if (patchNames && !forceRefresh) return patchNames;
     const out = await listPatches();
-    patchNames = {
-      channel: 1,
-      patches: out.ok ? out.patches.map((p) => ({ memory: p.id, name: p.name })) : [],
-    };
+    // a failed read is not an empty pedal: keep what was known, and ask again next time
+    if (!out.ok) return patchNames ?? { channel: 1, patches: [] };
+    patchNames = { channel: 1, patches: out.patches.map((p) => ({ memory: p.id, name: p.name })) };
+    renderPatchLane(); // the dots' tooltips carry the names
     return patchNames;
+  }
+
+  /** Fetch the names for the dots' tooltips, if there are dots and a device to ask. */
+  function loadTooltipNames() {
+    if (patchNames || patchNamesLoading || !deviceGates().patchLane || !patchChanges.length) return;
+    patchNamesLoading = ensurePatchNames().finally(() => { patchNamesLoading = null; });
   }
 
   /** Replace this song's patch cues (`PUT /songs/{id}/cues` replaces the user's whole list, so
@@ -1534,10 +1541,11 @@ export function mount(el, payload) {
 
   function renderPatchLane() {
     const v = view();
+    const names = new Map((patchNames?.patches ?? []).map((p) => [p.memory, p.name]));
     const dots = patchChanges.map((c) => {
       const x = viewX(c.at_s, v);
       if (x < -6 || x > v.widthPx + 6) return ''; // off-screen at this zoom -- skip, don't clamp (timeline.js's own viewX trap)
-      return `<div data-at-s="${c.at_s}" title="${escapeHtml(c.patch)} at ${c.at_s.toFixed(2)}s" style="position:absolute;left:${x}px;top:2px;
+      return `<div data-at-s="${c.at_s}" title="${escapeHtml(patchTitle(c, names))}" style="position:absolute;left:${x}px;top:2px;
         width:10px;height:10px;border-radius:50%;background:var(--accent,#E0913F);cursor:pointer;transform:translateX(-50%)"></div>`;
     }).join('');
     patchLaneEl.innerHTML = dots + (patchChanges.length === 0 ? PATCH_HINT_HTML : '');
@@ -1567,6 +1575,7 @@ export function mount(el, payload) {
   }
 
   redrawAll();
+  loadTooltipNames();
 
   (payload.peaks_url ? get(payload.peaks_url) : Promise.reject(new Error('no audio yet')))
     .then((data) => { peaks = data; renderWave(); })
