@@ -235,8 +235,10 @@ test('the patch-change lane commits through one hosted write path (PUT /songs/{i
   const writes = songSrc.match(/put\(base, \{ cues:/g) || [];
   assert.equal(writes.length, 1, 'exactly one place writes the cue list');
   assert.ok(/async function savePatchChanges\(next\)/.test(songSrc));
-  const callers = songSrc.match(/patchChanges = await savePatchChanges\(/g) || [];
-  assert.equal(callers.length, 2, 'upsert and delete both go through savePatchChanges');
+  // one caller, so that a nudge, a change and a delete are saved in order
+  assert.equal((songSrc.match(/await savePatchChanges\(/g) || []).length, 1, 'only commitPatchChanges saves');
+  assert.match(songSrc, /function commitPatchChanges[\s\S]*?await savePatchChanges\(/);
+  assert.equal((songSrc.match(/const done = commitPatchChanges\(/g) || []).length, 2, 'upsert and delete both commit');
 });
 
 test('the document-level "click elsewhere closes the popup" listener is removed on unmount', () => {

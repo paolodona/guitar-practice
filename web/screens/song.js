@@ -145,7 +145,7 @@ import { renderSections, attachCreateHandler, attachDragHandlers } from '../sect
 import {
   computeGrid, drawGrid, sizeCanvas, viewX, computeSeekPosition, slicePeaksToWindow,
   FIT_ZOOM_PAN, zoomBy, followTo, zoomPanView, ZOOM_STEP, PAN_STEP, snapToGrid,
-  attachScrollbar, wheelNotches, createGlide,
+  attachScrollbar, wheelNotches, createGlide, positionLabel, stepBeat, movedCue,
 } from '../timeline.js';
 import { on } from '../actions.js';
 import { createEngine } from '../player.js';
@@ -1233,6 +1233,10 @@ export function mount(el, payload) {
   // Declared HERE, above applyDeviceGates(): that runs at mount and reaches closePatchPopup(),
   // which reads this. A let is not hoisted (found live 2026-12-21: blank song screen).
   let popupEl = null;
+  // A nudged patch change is shown at once and saved when the clicking pauses.
+  let patchSaveTimer = null;
+  let patchEdits = 0;
+  let patchSaving = Promise.resolve();
   // Hidden, not disabled, unless a device that reports `patches` is present.
   function applyDeviceGates() {
     patchLaneEl.style.display = deviceGates().patchLane ? '' : 'none';
@@ -1284,6 +1288,57 @@ export function mount(el, payload) {
       .sort((a, b) => a.at_s - b.at_s);
   }
 
+  /** Save the list as it now stands, one PUT at a time; a newer edit wins over an older reply. */
+  function commitPatchChanges(next) {
+    clearTimeout(patchSaveTimer);
+    patchSaveTimer = null;
+    patchChanges = next;
+    const edit = ++patchEdits;
+    patchSaving = patchSaving.then(async () => {
+      const saved = await savePatchChanges(next);
+      if (edit !== patchEdits) return;
+      patchChanges = saved;
+      renderPatchLane();
+    }).catch((err) => console.error('song.js: saving patch changes failed', err));
+    return patchSaving;
+  }
+
+  function flushPatchSave() {
+    if (patchSaveTimer !== null) commitPatchChanges(patchChanges);
+  }
+
+  const NUDGE_BTN = 'class="stepper-btn mono" style="min-width:34px;height:28px;font-size:11px;padding:0 4px"';
+
+  function patchNudgeHtml(existing) {
+    if (!existing) return '';
+    const beat = (dir, label, title) => (grid.beats.length
+      ? `<button data-patch-beat="${dir}" title="${title}" ${NUDGE_BTN}>${label}</button>` : '');
+    return `<div class="mono" data-patch-where style="font-size:12px;margin-top:8px;text-align:center;white-space:nowrap">${positionLabel(existing.at_s, payload.tempo)}</div>
+      <div style="display:flex;gap:4px;margin-top:4px;justify-content:center">
+        ${beat(-1, '&#9664; beat', 'Back to the previous beat')}
+        <button data-patch-nudge="-0.1" title="0.1 s earlier" ${NUDGE_BTN}>&minus;.1</button>
+        <button data-patch-nudge="-0.01" title="0.01 s earlier" ${NUDGE_BTN}>&minus;.01</button>
+        <button data-patch-nudge="0.01" title="0.01 s later" ${NUDGE_BTN}>+.01</button>
+        <button data-patch-nudge="0.1" title="0.1 s later" ${NUDGE_BTN}>+.1</button>
+        ${beat(1, 'beat &#9654;', 'On to the next beat')}
+      </div>`;
+  }
+
+  function movePatch(popup, existing, toS) {
+    const moved = movedCue(patchChanges, existing.at_s, toS, durationS);
+    if (!moved) return;
+    patchChanges = moved.cues;
+    patchEdits += 1; // a reply still on its way is now out of date
+    clearTimeout(patchSaveTimer);
+    patchSaveTimer = setTimeout(flushPatchSave, 400);
+    const cue = patchChanges.find((c) => c.at_s === moved.at_s);
+    renderPatchLane();
+    popup.dataset.atS = String(cue.at_s);
+    popup.querySelector('[data-patch-where]').textContent = positionLabel(cue.at_s, payload.tempo);
+    // the other controls must act on where the cue is now
+    attachPatchPopupHandlers(popup, cue.at_s, cue);
+  }
+
   function patchOptionsHtml(names, selected) {
     const known = names.patches ?? [];
     // The currently selected memory is always an option, even if it is
@@ -1333,38 +1388,50 @@ export function mount(el, payload) {
            <a href="#/devices" style="color:var(--accent,#E0913F)">Settings &rarr; Devices</a>.
          </div>`
       : '';
-    return `<div style="display:flex;gap:6px;align-items:center">${controls}${deleteBtn}</div>${hint}`;
+    return `<div style="display:flex;gap:6px;align-items:center">${controls}${deleteBtn}</div>${patchNudgeHtml(existing)}${hint}`;
   }
 
   /** Wires up whatever the current popup body actually contains -- called
    *  after every (re)render, loading shell included, so a click during a
    *  refresh (delete, say) still works. */
   function attachPatchPopupHandlers(popup, atS, existing) {
-    popup.querySelector('[data-patch-select]')?.addEventListener('change', async (e) => {
-      patchChanges = await savePatchChanges([
+    const select = popup.querySelector('[data-patch-select]');
+    if (select) select.onchange = async (e) => {
+      const done = commitPatchChanges([
         ...patchChanges.filter((c) => c.at_s !== atS),
         { at_s: atS, patch: e.target.value },
-      ]);
+      ].sort((x, y) => x.at_s - y.at_s));
       closePatchPopup();
       renderPatchLane();
-    });
+      await done;
+    };
     const refreshBtn = popup.querySelector('[data-patch-refresh]');
     if (!refreshBtn.disabled) {
-      refreshBtn.addEventListener('click', () => {
+      refreshBtn.onclick = () => {
         // Re-render the SAME popupEl as a loading shell first -- so the
         // click has a visible effect immediately, even when the fetch
         // that follows is fast enough (or, on a still-empty
         // config/gx100.yaml, unchanged enough) to look like nothing
         // happened otherwise -- then fetch and fill it back in.
-        popup.innerHTML = patchPopupBodyHtml(existing, { loading: true });
-        attachPatchPopupHandlers(popup, atS, existing);
-        fillPatchPopup(popup, atS, existing, /* forceRefresh */ true);
-      });
+        const now = patchChanges.find((c) => c.at_s === atS) ?? existing;
+        popup.innerHTML = patchPopupBodyHtml(now, { loading: true });
+        attachPatchPopupHandlers(popup, atS, now);
+        fillPatchPopup(popup, atS, now, /* forceRefresh */ true);
+      };
     }
-    popup.querySelector('[data-patch-delete]')?.addEventListener('click', async () => {
-      patchChanges = await savePatchChanges(patchChanges.filter((c) => c.at_s !== atS));
+    const del = popup.querySelector('[data-patch-delete]');
+    if (del) del.onclick = async () => {
+      const done = commitPatchChanges(patchChanges.filter((c) => c.at_s !== atS));
       closePatchPopup();
       renderPatchLane();
+      await done;
+    };
+    popup.querySelectorAll('[data-patch-nudge]').forEach((btn) => {
+      btn.onclick = () => movePatch(popup, existing, existing.at_s + Number(btn.dataset.patchNudge));
+    });
+    popup.querySelectorAll('[data-patch-beat]').forEach((btn) => {
+      btn.onclick = () => movePatch(popup, existing,
+        stepBeat(existing.at_s, Number(btn.dataset.patchBeat), payload.tempo));
     });
   }
 
@@ -1375,11 +1442,17 @@ export function mount(el, payload) {
   async function fillPatchPopup(popup, atS, existing, forceRefresh) {
     const names = await ensurePatchNames(forceRefresh);
     if (popupEl !== popup) return;
+    // nudged while the names were on their way: carry on from where the cue is now
+    if (popup.dataset.atS !== undefined) {
+      atS = Number(popup.dataset.atS);
+      existing = patchChanges.find((c) => c.at_s === atS) ?? existing;
+    }
     popup.innerHTML = patchPopupBodyHtml(existing, { loading: false, names });
     attachPatchPopupHandlers(popup, atS, existing);
   }
 
   function closePatchPopup() {
+    flushPatchSave();
     popupEl?.remove();
     popupEl = null;
   }
@@ -1409,6 +1482,9 @@ export function mount(el, payload) {
     // (cached, so usually instant after the first open) actually resolves.
     popupEl.innerHTML = patchPopupBodyHtml(existing, { loading: true });
     patchLaneEl.appendChild(popupEl);
+    const room = patchLaneEl.clientWidth - (existing ? 340 : 240);
+    popupEl.style.left = `${Math.max(0, Math.min(x - 60, room))}px`;
+    if (existing) popupEl.style.minWidth = '320px';
     attachPatchPopupHandlers(popupEl, atS, existing);
     // Stop a click inside the popup from bubbling to the document-level
     // "click elsewhere closes it" listener wired once, below.
@@ -1516,6 +1592,7 @@ export function mount(el, payload) {
     overlays.closeAny();
     clearTimeout(shiftPersistTimer);
     clearTimeout(nudgeTimer);
+    flushPatchSave();
     if (playheadRafId !== null) cancelAnimationFrame(playheadRafId);
     for (const unsub of unsubs) unsub();
     unsubDevices();

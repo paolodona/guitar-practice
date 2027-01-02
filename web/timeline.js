@@ -553,6 +553,53 @@ export function createGlide({ get, set, requestFrame = (fn) => requestAnimationF
   };
 }
 
+// ---- timing a patch change ----
+
+const ON_BEAT_S = 0.005;
+
+/** Beats from the start of bar 1 to *t*, as a fraction; null with no usable tempo. */
+function beatsAt(t, tempo) {
+  return tempo?.bpm > 0 ? ((t - (tempo.grid_offset_s ?? 0)) * tempo.bpm) / 60 : null;
+}
+
+/** "1:05.50 · bar 33 beat 2", with "+0.04s" when *t* is off the nearest beat. */
+export function positionLabel(t, tempo) {
+  const cs = Math.round(t * 100);
+  const clock = `${Math.floor(cs / 6000)}:${((cs % 6000) / 100).toFixed(2).padStart(5, '0')}`;
+  const beats = beatsAt(t, tempo);
+  if (beats === null) return clock;
+  const perBar = parseInt(String(tempo.time_signature ?? '4/4'), 10) || 4;
+  const nearest = Math.round(beats);
+  const off = t - ((tempo.grid_offset_s ?? 0) + (nearest * 60) / tempo.bpm);
+  const bar = Math.floor(nearest / perBar) + 1;
+  const beat = (((nearest % perBar) + perBar) % perBar) + 1;
+  const sign = off > 0 ? '+' : '−';
+  const drift = Math.abs(off) < ON_BEAT_S ? '' : ` ${sign}${Math.abs(off).toFixed(2)}s`;
+  return `${clock} · bar ${bar} beat ${beat}${drift}`;
+}
+
+/** The beat line after (dir 1) or before (dir -1) *t*. */
+export function stepBeat(t, dir, tempo) {
+  const beats = beatsAt(t, tempo);
+  if (beats === null) return t;
+  const slack = (ON_BEAT_S * tempo.bpm) / 60;
+  const next = dir > 0 ? Math.floor(beats + slack) + 1 : Math.ceil(beats - slack) - 1;
+  return (tempo.grid_offset_s ?? 0) + (next * 60) / tempo.bpm;
+}
+
+/**
+ * *cues* with the one at *fromS* moved to *toS*, kept inside the song. Null when it would not
+ * move or would land on another cue.
+ * @returns {{at_s: number, cues: {at_s: number, patch: string}[]} | null}
+ */
+export function movedCue(cues, fromS, toS, durationS) {
+  const at = Math.round(Math.min(durationS, Math.max(0, toS)) * 1000) / 1000;
+  const cue = cues.find((c) => c.at_s === fromS);
+  if (!cue || at === fromS || cues.some((c) => c.at_s === at)) return null;
+  const rest = cues.filter((c) => c !== cue);
+  return { at_s: at, cues: [...rest, { ...cue, at_s: at }].sort((a, b) => a.at_s - b.at_s) };
+}
+
 /**
  * Keep *fraction* (typically the playhead, 0..1 of the recording) on
  * screen while it runs, console.html's own "Keep the playhead on screen
